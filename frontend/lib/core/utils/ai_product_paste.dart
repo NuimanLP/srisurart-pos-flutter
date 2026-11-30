@@ -85,7 +85,7 @@ AiProductPaste parseAiProductPaste(
   for (var i = 0; i < lines.length; i++) {
     final m = _header.firstMatch(_clean(lines[i]));
     if (m == null) continue;
-    if (int.parse(m.group(1)!) != 1) {
+    if (int.tryParse(m.group(1)!) != 1) {
       return const AiProductPaste(status: AiPasteStatus.unsupportedVersion);
     }
     start = i + 1;
@@ -96,7 +96,8 @@ AiProductPaste parseAiProductPaste(
   for (var i = start; i < lines.length; i++) {
     final line = _clean(lines[i]);
     if (line.startsWith('```')) {
-      if (hasHeader) break;
+      // The block's closing fence (a header above an opening fence reads on).
+      if (hasHeader && values.isNotEmpty) break;
       continue;
     }
     final m = _keyLine.firstMatch(line);
@@ -139,7 +140,10 @@ String _value(String raw) {
     }
   }
   if (_blank.contains(v.toLowerCase())) return '';
-  return v.length > aiPasteMaxLength ? v.substring(0, aiPasteMaxLength) : v;
+  final runes = v.runes;
+  return runes.length > aiPasteMaxLength
+      ? String.fromCharCodes(runes.take(aiPasteMaxLength))
+      : v;
 }
 
 /// A barcode read with spaces ("8851 234 567 890") is one number; any other

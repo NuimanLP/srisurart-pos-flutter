@@ -2573,6 +2573,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         return;
       }
       _product = result;
+      // Saved: the form is no longer the new product's (its picture may
+      // turn it into the edit form), so the AI marks and warning go.
+      _clearAi();
       _savedAny = true;
       _addKnown(result);
     } else {
@@ -2645,10 +2648,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _saveError = null;
       _triedSave = false;
       _scanDup = null;
-      _aiFilled.clear();
-      _aiCategory = false;
-      _aiCheck = null;
-      _aiSummary = null;
+      _clearAi();
       _formGen++;
     });
     _focus[_partNo]?.requestFocus();
@@ -2685,13 +2685,22 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     return _known.where((x) => x.partNo.toLowerCase() == lower).firstOrNull;
   }
 
+  /// No field marked จาก AI, no CHECK warning, no paste summary. The
+  /// category pick and the kept brand stay (a run from one shelf).
+  void _clearAi() {
+    _aiFilled.clear();
+    _aiCategory = false;
+    _aiCheck = null;
+    _aiSummary = null;
+  }
+
   /// วางข้อมูลจาก AI: the paste sheet, then [_applyAiPaste].
   Future<void> _openAiPaste() async {
     final r = await showDialog<AiProductPaste>(
       context: context,
       builder: (_) => _AiPasteDialog(categories: _categories),
     );
-    if (r == null || !mounted || _saving) return;
+    if (r == null || !mounted || _saving || _photoBusy) return;
     _applyAiPaste(r);
   }
 
@@ -3189,7 +3198,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       child: OutlinedButton.icon(
         key: const Key('ai-paste-open'),
         style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-        onPressed: _saving || _uploadingImage || _deleting
+        onPressed: _saving || _uploadingImage || _deleting || _photoBusy
             ? null
             : _openAiPaste,
         icon: const Icon(Icons.auto_awesome, size: 20),

@@ -147,6 +147,22 @@ CHECK: ไม่ทราบ
     expect(r.partNo, '');
   });
 
+  test('a header written above the code block still reads the block', () {
+    final r = _parse(
+      '#SRI-PRODUCT v1\n```\nPART_NO: X-1\nBRAND: Denso\n```\nBRAND: Later',
+    );
+    expect(r.status, AiPasteStatus.ok);
+    expect(r.partNo, 'X-1');
+    expect(r.brand, 'Denso');
+  });
+
+  test('a huge version number is unsupported, not a crash', () {
+    expect(
+      _parse('#SRI-PRODUCT v99999999999999999999\nNAME_EN: X').status,
+      AiPasteStatus.unsupportedVersion,
+    );
+  });
+
   test('values are capped', () {
     final r = _parse('NAME_EN: ${'x' * 500}');
     expect(r.nameEn.length, aiPasteMaxLength);
