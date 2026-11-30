@@ -1,6 +1,7 @@
 // theme_controller — app-wide light/dark mode, persisted to shared_preferences.
 //
-// The AppShell topbar toggle flips [ThemeModeCubit]'s state; persistence
+// ตั้งค่า → 🎨 ธีม sets [ThemeModeCubit] (the AppShell topbar toggle moved
+// there on 2026-11-30); persistence
 // survives restarts under the key `sa_pos_theme` (mirrors the JS localStorage
 // key).
 //
