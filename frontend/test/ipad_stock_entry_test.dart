@@ -346,7 +346,7 @@ void main() {
         'สต็อก',
         'สต็อกขั้นต่ำ',
         'ราคาทุน ฿',
-        'ค่าขนส่ง ฿',
+        // ค่าขนส่ง is skipped: it is not saved anywhere (margin only).
         'ราคาขาย ฿ (รวม VAT)',
       ];
       await tester.tap(_field(order.first));
