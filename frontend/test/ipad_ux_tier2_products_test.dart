@@ -18,6 +18,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:srisurart_pos/core/errors/pos_exception.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
@@ -52,15 +53,19 @@ Future<FakeSyncFacade> _pump(
   WidgetTester tester,
   AppDatabase db, {
   Size screen = _landscape,
+  ProductsRepository? products,
+  SyncStatus status = SyncStatus.online,
 }) async {
   tester.view.physicalSize = screen;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
-  final sync = FakeSyncFacade();
+  final sync = FakeSyncFacade(initialStatus: status);
   await tester.pumpWidget(
     MultiRepositoryProvider(
       providers: [
         ...repositoryProviders(db, useApiRepositories: false),
+        if (products != null)
+          RepositoryProvider<ProductsRepository>.value(value: products),
         RepositoryProvider<SyncFacade>.value(value: sync),
       ],
       child: MultiBlocProvider(
@@ -149,6 +154,21 @@ Future<ProductRow> _insert(AppDatabase db, String partNo) async {
       minStock: 2,
     ),
   ))!;
+}
+
+/// deleteMany refuses every id with [reason], or throws [error].
+class _RefusingDelete extends ProductsRepository {
+  _RefusingDelete(super.db, {this.reason, this.error});
+  final String? reason;
+  final Object? error;
+  int calls = 0;
+
+  @override
+  Future<BulkDeleteResult> deleteMany(List<String> ids) async {
+    calls++;
+    if (error != null) throw error!;
+    return BulkDeleteResult(const [], {for (final id in ids) id: reason!});
+  }
 }
 
 /// The list narrowed to [partNo] (the seed holds 12 other products).
@@ -370,6 +390,26 @@ void main() {
         });
       });
 
+      testWidgets('$name: offline, a tap says why instead of nothing, and '
+          'opens no แก้ไข', (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(() async {
+          await _insert(db, 'TAP-OFF');
+          await _pump(tester, db, screen: size, status: SyncStatus.degraded);
+          await _searchFor(tester, 'TAP-OFF');
+          await tester.tap(find.text('Test TAP-OFF'));
+          await _settle(tester);
+          expect(find.byType(Dialog), findsNothing);
+          expect(
+            find.text(
+              'ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้',
+            ),
+            findsOneWidget,
+          );
+          await db.close();
+        });
+      });
+
       testWidgets('$name: no ลบ on the row/card any more', (tester) async {
         final db = AppDatabase(NativeDatabase.memory());
         await tester.runAsync(() async {
@@ -478,6 +518,109 @@ void main() {
         await db.close();
       });
     });
+
+    Future<void> confirmDelete(WidgetTester tester) async {
+      await tester.ensureVisible(_delete);
+      await tester.tap(_delete);
+      await _settle(tester);
+      await tester.tap(find.text('ตกลง'));
+      await _settle(tester);
+    }
+
+    final refusal = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byKey(const Key('product-save-error')),
+    );
+
+    testWidgets('a refused delete is said inside แก้ไขสินค้า, which stays '
+        'open with ลบ usable again', (tester) async {
+      const reason = 'ลบไม่ได้ มีรายการที่ยังไม่ได้ส่ง (ทดสอบ)';
+      final db = AppDatabase(NativeDatabase.memory());
+      final repo = _RefusingDelete(db, reason: reason);
+      await tester.runAsync(() async {
+        await _insert(db, 'DEL-NO');
+        await _pump(tester, db, products: repo);
+        await openEdit(tester, 'DEL-NO');
+        await confirmDelete(tester);
+        expect(repo.calls, 1);
+        expect(find.text('แก้ไขสินค้า'), findsOneWidget);
+        expect(refusal, findsOneWidget);
+        expect(tester.widget<Text>(refusal).data, reason);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(tester.widget<ButtonStyleButton>(_delete).onPressed, isNotNull);
+        await db.close();
+      });
+    });
+
+    testWidgets('a delete that throws is said inside the dialog and ลบ is '
+        'usable again (never stuck)', (tester) async {
+      const msg = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ (ทดสอบ)';
+      final db = AppDatabase(NativeDatabase.memory());
+      final repo = _RefusingDelete(
+        db,
+        error: const PosException('NETWORK_ERROR', msg),
+      );
+      await tester.runAsync(() async {
+        await _insert(db, 'DEL-THROW');
+        await _pump(tester, db, products: repo);
+        await openEdit(tester, 'DEL-THROW');
+        await confirmDelete(tester);
+        expect(find.text('แก้ไขสินค้า'), findsOneWidget);
+        expect(refusal, findsOneWidget);
+        expect(tester.widget<Text>(refusal).data, msg);
+        expect(tester.widget<ButtonStyleButton>(_delete).onPressed, isNotNull);
+        expect(
+          tester
+              .widget<ButtonStyleButton>(find.byKey(const Key('product-save')))
+              .onPressed,
+          isNotNull,
+        );
+        await db.close();
+      });
+    });
+
+    for (final (name, size) in [
+      ('landscape', _landscape),
+      ('portrait', _portrait),
+      ('split view', _split),
+    ]) {
+      testWidgets('$name: ลบ sits at the far left, apart from ยกเลิก / บันทึก', (
+        tester,
+      ) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(() async {
+          await _insert(db, 'DEL-POS');
+          await _pump(tester, db, screen: size);
+          await openEdit(tester, 'DEL-POS');
+          final del = tester.getRect(_delete);
+          final cancel = tester.getRect(
+            find.descendant(
+              of: find.byType(Dialog),
+              matching: find.widgetWithText(OutlinedButton, 'ยกเลิก'),
+            ),
+          );
+          final save = tester.getRect(find.byKey(const Key('product-save')));
+          // The dialog's card (Dialog itself spans its inset padding too).
+          final dialog = tester.getRect(
+            find
+                .descendant(
+                  of: find.byType(Dialog),
+                  matching: find.byType(Material),
+                )
+                .first,
+          );
+          expect(del.left - dialog.left, lessThanOrEqualTo(32),
+              reason: 'ลบ $del at the left edge of $dialog');
+          // Same line, with a clear gap before ยกเลิก.
+          expect((del.center.dy - cancel.center.dy).abs(), lessThan(4));
+          expect(cancel.left - del.right, greaterThanOrEqualTo(24),
+              reason: 'ลบ $del, ยกเลิก $cancel');
+          expect(save.left, greaterThan(cancel.left));
+          expect(save.right, lessThanOrEqualTo(dialog.right));
+          await db.close();
+        });
+      });
+    }
 
     testWidgets('not on the Add dialog', (tester) async {
       final db = AppDatabase(NativeDatabase.memory());

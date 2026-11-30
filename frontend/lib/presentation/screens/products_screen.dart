@@ -378,6 +378,8 @@ class _StockTabState extends State<_StockTab> {
       _showDegradedWarning();
       return;
     }
+    // A delete flow is running (a row tap reaches here; its buttons are off).
+    if (_busy) return;
     // A scanned code that already exists: the Add dialog closes and that
     // product's Edit opens instead.
     ProductRow? openInstead;
@@ -1109,9 +1111,10 @@ class _StockTabState extends State<_StockTab> {
       selected: _selecting && _selected.contains(p.id),
       // A tap on the row: toggles it while selecting, otherwise opens แก้ไข
       // (owner 2026-11-30). The row's own buttons take their taps first.
+      // Offline, _openEdit says why instead of the tap doing nothing.
       onSelectChanged: _selecting
           ? (_busy ? null : (on) => _toggleOne(p.id, on))
-          : (isDegraded || _busy ? null : (_) => _openEdit(p)),
+          : (_) => _openEdit(p),
       cells: [
         DataCell(
           Text(
@@ -1406,10 +1409,11 @@ class _StockTabState extends State<_StockTab> {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        // Toggles while selecting, otherwise opens แก้ไข (owner 2026-11-30).
+        // Toggles while selecting, otherwise opens แก้ไข (owner 2026-11-30);
+        // offline, _openEdit says why instead of the tap doing nothing.
         onTap: _selecting
             ? (canPick ? () => _toggleOne(p.id, !picked) : null)
-            : (isDegraded || _busy ? null : () => _openEdit(p)),
+            : () => _openEdit(p),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -2562,19 +2566,23 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// → say why here.
   Future<void> _deleteProduct() async {
     final onDelete = widget.onDelete;
-    if (onDelete == null || _saving || _deleting) return;
+    if (onDelete == null || _saving || _photoBusy || _deleting) return;
     setState(() {
       _deleting = true;
       _saveError = null;
     });
-    final deleted = await onDelete(_showSaveError);
-    if (!mounted) return;
-    // false: the list already reloaded after the delete.
-    if (deleted) {
-      Navigator.of(context).pop(false);
-      return;
+    var deleted = false;
+    try {
+      deleted = await onDelete(_showSaveError);
+    } catch (e) {
+      // A throw (the delete or the reload after it): say why here, and ลบ
+      // works again.
+      _showSaveError(ServerErrorResolver.resolveCounterError(e));
+    } finally {
+      if (mounted && !deleted) setState(() => _deleting = false);
     }
-    setState(() => _deleting = false);
+    // false: the list already reloaded after the delete.
+    if (deleted && mounted) Navigator.of(context).pop(false);
   }
 
   Future<void> _retryImage() async {
@@ -2672,7 +2680,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 onBusyChanged: (busy) {
                   if (mounted) setState(() => _photoBusy = busy);
                 },
-                enabled: !_saving && !_uploadingImage,
+                // Not while ลบ runs: a PUT racing the DELETE would 404 or
+                // leave the deleted product an orphan picture.
+                enabled: !_saving && !_uploadingImage && !_deleting,
               ),
               // Two columns that fill the dialog (one below 560 px): each
               // field used to be capped at 300 px, and 2 × 300 + 16 never fit
@@ -2863,15 +2873,15 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-              // Wraps on a narrow (split view) dialog instead of overflowing.
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   // Edit only: ลบ moved here from the list's row/card (owner
-                  // 2026-11-30), disabled offline as it was there.
-                  if (widget.onDelete != null)
+                  // 2026-11-30), disabled offline as it was there. Far left,
+                  // apart from ยกเลิก / บันทึก, so a missed tap never lands on
+                  // it; not during a picture upload (the PUT would race the
+                  // DELETE).
+                  if (widget.onDelete != null) ...[
                     SyncStatusBuilder(
                       builder: (context, _, isDegraded) => TextButton.icon(
                         key: const Key('product-delete'),
@@ -2880,13 +2890,26 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                           minimumSize: const Size(0, 48),
                         ),
                         onPressed:
-                            isDegraded || _saving || _uploadingImage || _deleting
+                            isDegraded ||
+                                _saving ||
+                                _uploadingImage ||
+                                _photoBusy ||
+                                _deleting
                             ? null
                             : _deleteProduct,
                         icon: const Icon(Icons.delete_outline, size: 20),
                         label: const Text('ลบ'),
                       ),
                     ),
+                    const SizedBox(width: 24),
+                  ],
+                  Expanded(
+              // Wraps on a narrow (split view) dialog instead of overflowing.
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 48),
@@ -2933,6 +2956,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                           ? _uploadingImageLabel
                           : 'บันทึก',
                     ),
+                  ),
+                ],
+              ),
                   ),
                 ],
               ),

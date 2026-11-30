@@ -302,7 +302,7 @@ String? _signedInName(BuildContext context) {
   AuthState? state;
   try {
     state = context.watch<AuthCubit>().state;
-  } catch (_) {
+  } on ProviderNotFoundException {
     return null; // no AuthCubit above (screen tests)
   }
   if (state is! Authenticated) return null;
