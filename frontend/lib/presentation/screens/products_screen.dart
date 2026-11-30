@@ -21,6 +21,7 @@ import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/ai_product_paste.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/supplier_name.dart';
 import '../../data/db/database.dart';
@@ -2028,6 +2029,137 @@ String _savedNote(String name) => 'บันทึก $name แล้ว';
 /// add() refused a part number that exists (the scan check says the same).
 String _partNoTaken(String partNo) => 'รหัส "$partNo" มีอยู่แล้วในระบบ';
 
+// ── Paste from AI (docs/ai-form-fill/instructions.md) ──
+// owner-requested 2026-11-30
+const _aiPasteLabel = 'วางข้อมูลจาก AI';
+// owner-requested 2026-11-30
+const _aiFillLabel = 'เติมข้อมูล';
+// agent ร่าง — owner approval
+const _aiPasteHint = 'วางคำตอบจาก Gemini / ChatGPT ที่นี่';
+// agent ร่าง — owner approval
+const _aiPasteEmpty =
+    'อ่านข้อมูลไม่ได้ — ต้องมีบรรทัดเช่น PART_NO: หรือ NAME_EN: (รูปแบบ #SRI-PRODUCT v1)';
+// agent ร่าง — owner approval
+const _aiPasteNewer =
+    'รูปแบบนี้ใหม่กว่าที่ POS รองรับ — ใช้คำสั่ง #SRI-PRODUCT v1';
+// agent ร่าง — owner approval
+const _aiFilledMark = 'จาก AI — ตรวจ';
+// agent ร่าง — owner approval
+String _aiFilledNote(List<String> fields) => 'เติมจาก AI: ${fields.join(', ')}';
+// agent ร่าง — owner approval
+String _aiSkippedNote(List<String> fields) =>
+    'ไม่ทับช่องที่มีข้อมูลแล้ว: ${fields.join(', ')}';
+// agent ร่าง — owner approval
+const _aiNothingNote = 'ไม่มีข้อมูลให้เติม';
+// agent ร่าง — owner approval
+String _aiUnknownCategoryNote(String cat) =>
+    'ไม่มีประเภท "$cat" ในร้าน — ยังไม่ได้เลือกประเภท';
+
+/// The paste sheet: the owner pastes the AI's answer; a readable one is
+/// returned, anything else is explained here and the text is kept to fix.
+/// Plain paste only — Safari asks permission on every clipboard read.
+class _AiPasteDialog extends StatefulWidget {
+  final List<String> categories;
+  const _AiPasteDialog({required this.categories});
+
+  @override
+  State<_AiPasteDialog> createState() => _AiPasteDialogState();
+}
+
+class _AiPasteDialogState extends State<_AiPasteDialog> {
+  final _text = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _apply() {
+    final r = parseAiProductPaste(_text.text, categories: widget.categories);
+    switch (r.status) {
+      case AiPasteStatus.ok:
+        Navigator.of(context).pop(r);
+      case AiPasteStatus.empty:
+        setState(() => _error = _aiPasteEmpty);
+      case AiPasteStatus.unsupportedVersion:
+        setState(() => _error = _aiPasteNewer);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      alignment: formDialogAlignment(),
+      scrollable: true,
+      title: const Text(_aiPasteLabel),
+      content: SizedBox(
+        width: 520,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const Key('ai-paste-field'),
+              controller: _text,
+              autofocus: true,
+              minLines: 6,
+              maxLines: 10,
+              keyboardType: TextInputType.multiline,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: const InputDecoration(
+                hintText: _aiPasteHint,
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (_error case final e?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  e,
+                  key: const Key('ai-paste-error'),
+                  style: const TextStyle(
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('ยกเลิก'),
+        ),
+        FilledButton(
+          key: const Key('ai-paste-apply'),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.orange,
+            foregroundColor: AppColors.white,
+            minimumSize: const Size(0, 48),
+          ),
+          onPressed: _apply,
+          child: const Text(_aiFillLabel),
+        ),
+      ],
+    );
+  }
+}
+
+/// A field วางข้อมูลจาก AI filled, until the owner edits it.
+const _aiBorder = OutlineInputBorder(
+  borderSide: BorderSide(color: AppColors.orange, width: 2),
+);
+const _aiMarkStyle = TextStyle(
+  color: AppColors.orange,
+  fontWeight: FontWeight.w700,
+);
+
 const _priceUnsetStyle = TextStyle(
   fontSize: 12,
   color: AppColors.error,
@@ -2166,6 +2298,19 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
 
   /// The scanned part number belongs to this product already.
   ProductRow? _scanDup;
+
+  /// Fields the last วางข้อมูลจาก AI filled: marked จาก AI — ตรวจ until the
+  /// owner edits them.
+  final _aiFilled = <TextEditingController>{};
+  bool _aiCategory = false;
+
+  /// The owner chose the category (dropdown or a new one): AI never
+  /// changes it. Add's own default does not count.
+  bool _categoryPicked = false;
+
+  /// The AI's CHECK line (a warning, never saved) and what the paste did.
+  String? _aiCheck;
+  String? _aiSummary;
 
   /// Number fields: their text is selected on focus, so typing replaces the
   /// "0" / "1" instead of appending to it.
@@ -2343,6 +2488,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     setState(() {
       _categories = cats;
       _category = v;
+      _categoryPicked = true;
+      _aiCategory = false;
       _newCatCtrl.clear();
     });
   }
@@ -2498,6 +2645,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _saveError = null;
       _triedSave = false;
       _scanDup = null;
+      _aiFilled.clear();
+      _aiCategory = false;
+      _aiCheck = null;
+      _aiSummary = null;
       _formGen++;
     });
     _focus[_partNo]?.requestFocus();
@@ -2517,16 +2668,75 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   void _onScanned(String scanned) {
     final code = scanned.trim(); // BarcodeScanButton trims too
     if (code.isEmpty) return;
-    final lower = code.toLowerCase();
-    final dup = _known
-        .where((x) => x.partNo.toLowerCase() == lower)
-        .firstOrNull;
+    final dup = _dupOf(code);
     setState(() {
       _partNo.text = code;
+      _aiFilled.remove(_partNo);
       _scanDup = dup;
       _saveError = null;
     });
     if (dup == null) _focusNext(_partNo);
+  }
+
+  /// The known product that already has part number [code], if any (the
+  /// scan and the AI paste check alike).
+  ProductRow? _dupOf(String code) {
+    final lower = code.toLowerCase();
+    return _known.where((x) => x.partNo.toLowerCase() == lower).firstOrNull;
+  }
+
+  /// วางข้อมูลจาก AI: the paste sheet, then [_applyAiPaste].
+  Future<void> _openAiPaste() async {
+    final r = await showDialog<AiProductPaste>(
+      context: context,
+      builder: (_) => _AiPasteDialog(categories: _categories),
+    );
+    if (r == null || !mounted || _saving) return;
+    _applyAiPaste(r);
+  }
+
+  /// Fills only the empty fields (never what the owner typed or scanned),
+  /// marks them, and says what was filled and what was skipped. Price, cost
+  /// and stock are never touched; CHECK is shown, never saved.
+  void _applyAiPaste(AiProductPaste r) {
+    final filled = <String>[];
+    final skipped = <String>[];
+    void put(TextEditingController c, String value, String label) {
+      if (value.isEmpty) return;
+      if (c.text.trim().isNotEmpty) {
+        skipped.add(label);
+        return;
+      }
+      c.text = value;
+      _aiFilled.add(c);
+      filled.add(label);
+    }
+
+    setState(() {
+      put(_partNo, r.partNo, 'รหัสสินค้า');
+      // The same check as a scan: an existing code shows its note.
+      if (_aiFilled.contains(_partNo)) _scanDup = _dupOf(_partNo.text.trim());
+      put(_name, r.nameEn, 'ชื่อ (EN)');
+      put(_nameTH, r.nameTh, 'ชื่อ (TH)');
+      put(_brand, r.brand, 'แบรนด์');
+      if (r.category.isNotEmpty && _categories.contains(r.category)) {
+        if (_categoryPicked) {
+          skipped.add('ประเภทสินค้า');
+        } else {
+          _category = r.category;
+          _aiCategory = true;
+          filled.add('ประเภทสินค้า');
+        }
+      }
+      put(_compat, r.compat, 'ใช้กับรถรุ่น');
+      _aiCheck = r.check.isEmpty ? null : r.check;
+      _aiSummary = [
+        filled.isEmpty ? _aiNothingNote : _aiFilledNote(filled),
+        if (skipped.isNotEmpty) _aiSkippedNote(skipped),
+        if (r.unknownCategory case final c?) _aiUnknownCategoryNote(c),
+      ].join('\n');
+      _saveError = null;
+    });
   }
 
   /// The new product's picture, after add(): closes the dialog when it is
@@ -2665,6 +2875,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+              // Add only: fill the empty fields from an AI's answer.
+              if (_isNew) ..._aiPasteBlock(theme),
               // The picture (API build only). A new product's is kept here
               // until บันทึก sends it — also while that upload runs or after
               // it failed (never the edit-mode editor with a PUT of its own).
@@ -2969,6 +3181,57 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     );
   }
 
+  /// วางข้อมูลจาก AI (secondary, top of the Add form), the AI's CHECK
+  /// warning and what the last paste filled.
+  List<Widget> _aiPasteBlock(ThemeData theme) => [
+    Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        key: const Key('ai-paste-open'),
+        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+        onPressed: _saving || _uploadingImage || _deleting
+            ? null
+            : _openAiPaste,
+        icon: const Icon(Icons.auto_awesome, size: 20),
+        label: const Text(_aiPasteLabel),
+      ),
+    ),
+    if (_aiCheck case final check?)
+      Container(
+        key: const Key('ai-paste-check'),
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.warning.withValues(alpha: 0.12),
+          border: Border.all(color: AppColors.warning),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.warning_amber, color: AppColors.warning),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                check,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    if (_aiSummary case final note?)
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          note,
+          key: const Key('ai-paste-summary'),
+          style: theme.textTheme.bodySmall,
+        ),
+      ),
+    const SizedBox(height: 12),
+  ];
+
   Widget _saveIcon(bool busy, IconData icon) => busy
       ? const SizedBox(
           width: 20,
@@ -3106,6 +3369,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     List<String>? suggestions,
   }) {
     final theme = Theme.of(context);
+    final fromAi = _aiFilled.contains(ctrl);
     Widget input = TextField(
       controller: ctrl,
       enabled: enabled,
@@ -3125,12 +3389,15 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       // clears the last refusal (and a scanned code's "already exists").
       onChanged: (_) => setState(() {
         _saveError = null;
+        _aiFilled.remove(ctrl);
         if (ctrl == _partNo) _scanDup = null;
       }),
       decoration: InputDecoration(
         isDense: true,
         border: const OutlineInputBorder(),
-        helperText: hint,
+        enabledBorder: fromAi ? _aiBorder : null,
+        helperText: fromAi ? _aiFilledMark : hint,
+        helperStyle: fromAi ? _aiMarkStyle : null,
         helperMaxLines: 2,
         errorText: error,
         errorMaxLines: 2,
@@ -3146,7 +3413,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         focusNode: _focus[ctrl],
         optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
         // A pick does not fire onChanged: clear the last refusal here too.
-        onSelected: (_) => setState(() => _saveError = null),
+        onSelected: (_) => setState(() {
+          _saveError = null;
+          _aiFilled.remove(ctrl);
+        }),
         optionsBuilder: (v) {
           final q = v.text.trim().toLowerCase();
           if (q.isEmpty) return const <String>[];
@@ -3226,14 +3496,21 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                     ? _category
                     : null,
                 isDense: true,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
+                  enabledBorder: _aiCategory ? _aiBorder : null,
+                  helperText: _aiCategory ? _aiFilledMark : null,
+                  helperStyle: _aiMarkStyle,
                 ),
                 items: _categories
                     .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                     .toList(),
-                onChanged: (v) => setState(() => _category = v ?? _category),
+                onChanged: (v) => setState(() {
+                  _category = v ?? _category;
+                  _categoryPicked = true;
+                  _aiCategory = false;
+                }),
               ),
             ),
             const SizedBox(width: 6),
