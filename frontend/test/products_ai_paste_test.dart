@@ -247,6 +247,65 @@ void main() {
     });
   });
 
+  /// One product saved with บันทึกและเพิ่มต่อ, the owner having typed brand
+  /// WD-40 and picked น้ำยาอเนกประสงค์: both are carried to the next item.
+  Future<void> saveNextWithCarry(WidgetTester tester, AppDatabase db) async {
+    await ProductsRepository(db).addCategory('น้ำยาอเนกประสงค์');
+    await _pump(tester, db);
+    await _type(tester, 'รหัสสินค้า', 'CARRY-1');
+    await _type(tester, 'ชื่อ (TH)', 'สเปรย์อเนกประสงค์');
+    await _type(tester, 'แบรนด์', 'WD-40');
+    final dropdown = find.byType(DropdownButtonFormField<String>);
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await _settle(tester);
+    await tester.tap(find.text('น้ำยาอเนกประสงค์').last);
+    await _settle(tester);
+    final saveNext = find.byKey(const Key('product-save-next'));
+    await tester.ensureVisible(saveNext);
+    await tester.tap(saveNext);
+    await _settle(tester);
+    expect(find.byKey(const Key('product-saved-note')), findsOneWidget);
+    expect(_text(tester, 'แบรนด์'), 'WD-40');
+    expect(_category(tester), 'น้ำยาอเนกประสงค์');
+  }
+
+  const castrol = '#SRI-PRODUCT v1\nBRAND: Castrol\nCATEGORY: น้ำมัน';
+
+  testWidgets('after บันทึกและเพิ่มต่อ a paste replaces the carried brand '
+      'and category', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(() async {
+      await saveNextWithCarry(tester, db);
+      await _paste(tester, castrol);
+      expect(_text(tester, 'แบรนด์'), 'Castrol');
+      expect(_category(tester), 'น้ำมัน');
+      expect(
+        tester.widget<Text>(find.byKey(const Key('ai-paste-summary'))).data,
+        'เติมจาก AI: แบรนด์, ประเภทสินค้า',
+      );
+      await db.close();
+    });
+  });
+
+  testWidgets('after the carry-over, a brand the owner edits is kept; the '
+      'category is still replaced', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(() async {
+      await saveNextWithCarry(tester, db);
+      await _type(tester, 'แบรนด์', 'Sonax');
+      await _paste(tester, castrol);
+      expect(_text(tester, 'แบรนด์'), 'Sonax');
+      expect(_category(tester), 'น้ำมัน');
+      final summary = tester
+          .widget<Text>(find.byKey(const Key('ai-paste-summary')))
+          .data!;
+      expect(summary, contains('เติมจาก AI: ประเภทสินค้า'));
+      expect(summary, contains('ไม่ทับช่องที่มีข้อมูลแล้ว: แบรนด์'));
+      await db.close();
+    });
+  });
+
   testWidgets('an unreadable paste errors inside the sheet and keeps the '
       'text', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());

@@ -2304,9 +2304,15 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   final _aiFilled = <TextEditingController>{};
   bool _aiCategory = false;
 
-  /// The owner chose the category (dropdown or a new one): AI never
-  /// changes it. Add's own default does not count.
+  /// The owner chose the category (dropdown or a new one) for THIS item:
+  /// AI never changes it. Add's own default and the category carried over
+  /// by บันทึกและเพิ่มต่อ do not count.
   bool _categoryPicked = false;
+
+  /// แบรนด์ holds the brand carried over by บันทึกและเพิ่มต่อ, untouched
+  /// since: an AI paste may replace it (owner 2026-11-30). The owner's
+  /// first edit clears it.
+  bool _brandCarried = false;
 
   /// The AI's CHECK line (a warning, never saved) and what the paste did.
   String? _aiCheck;
@@ -2649,6 +2655,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _triedSave = false;
       _scanDup = null;
       _clearAi();
+      // Category and brand are carried over, not chosen for the next item:
+      // an AI paste may replace them until the owner edits them.
+      _categoryPicked = false;
+      _brandCarried = _brand.text.trim().isNotEmpty;
       _formGen++;
     });
     _focus[_partNo]?.requestFocus();
@@ -2685,8 +2695,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     return _known.where((x) => x.partNo.toLowerCase() == lower).firstOrNull;
   }
 
-  /// No field marked จาก AI, no CHECK warning, no paste summary. The
-  /// category pick and the kept brand stay (a run from one shelf).
+  /// No field marked จาก AI, no CHECK warning, no paste summary.
   void _clearAi() {
     _aiFilled.clear();
     _aiCategory = false;
@@ -2712,7 +2721,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     final skipped = <String>[];
     void put(TextEditingController c, String value, String label) {
       if (value.isEmpty) return;
-      if (c.text.trim().isNotEmpty) {
+      if (c == _brand && _brandCarried) {
+        _brandCarried = false;
+      } else if (c.text.trim().isNotEmpty) {
         skipped.add(label);
         return;
       }
@@ -3399,6 +3410,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       onChanged: (_) => setState(() {
         _saveError = null;
         _aiFilled.remove(ctrl);
+        if (ctrl == _brand) _brandCarried = false;
         if (ctrl == _partNo) _scanDup = null;
       }),
       decoration: InputDecoration(
@@ -3425,6 +3437,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         onSelected: (_) => setState(() {
           _saveError = null;
           _aiFilled.remove(ctrl);
+          if (ctrl == _brand) _brandCarried = false;
         }),
         optionsBuilder: (v) {
           final q = v.text.trim().toLowerCase();
