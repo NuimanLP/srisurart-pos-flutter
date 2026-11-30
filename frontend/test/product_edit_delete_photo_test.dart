@@ -5,11 +5,14 @@
 // - While the editor shrinks / uploads a picked photo, ลบ is disabled.
 // - While ลบ runs (its confirm answered, the delete in flight), picking a
 //   photo is disabled.
+// - Removing the picture is blocked the same way, while ลบ runs and while
+//   บันทึก saves.
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -41,6 +44,7 @@ import 'support/fake_sync_facade.dart';
 import 'support/product_image_test_auth.dart';
 
 const _tenant = '0199c3a0-1111-7abc-8def-0123456789ab';
+const _key = 'aaaaaaaabbbbbbbbccccccccdddddddd';
 
 /// The API repository with the list read from Drift (no pull), and the
 /// picture PUT / the delete each held by a gate.
@@ -49,6 +53,7 @@ class _GatedApiProducts extends ApiProductsRepository {
 
   Completer<void>? imageGate;
   Completer<void>? deleteGate;
+  Completer<void>? updateGate;
   int imagePuts = 0;
   int deletes = 0;
 
@@ -59,6 +64,12 @@ class _GatedApiProducts extends ApiProductsRepository {
   Future<void> setImage(String productId, Uint8List jpeg) async {
     imagePuts++;
     if (imageGate != null) await imageGate!.future;
+  }
+
+  @override
+  Future<bool> update(String id, ProductsCompanion patch) async {
+    if (updateGate != null) await updateGate!.future;
+    return true; // no PATCH: the save itself is not under test
   }
 
   @override
@@ -109,8 +120,9 @@ void main() {
   /// แก้ไขสินค้า of one product, as the owner on the API build.
   Future<void> run(
     WidgetTester tester,
-    Future<void> Function(AppDatabase db, _GatedApiProducts repo) body,
-  ) async {
+    Future<void> Function(AppDatabase db, _GatedApiProducts repo) body, {
+    String? imageKey,
+  }) async {
     tester.view.physicalSize = const Size(1180, 820);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -148,6 +160,7 @@ void main() {
           cost: 10,
           stock: 1,
           minStock: 1,
+          imageKey: Value(imageKey),
         ),
       );
       final cubit = AuthCubit(authRepository: SignedInAs('owner'));
@@ -233,6 +246,45 @@ void main() {
       repo.deleteGate!.complete();
       await settle(tester, () => find.byType(Dialog).evaluate().isEmpty);
       expect(find.byType(Dialog), findsNothing);
+    });
+  });
+
+  testWidgets('removing the picture is blocked while ลบ runs and while '
+      'บันทึก saves', (tester) async {
+    final remove = find.byKey(const Key('product-image-remove'));
+    await run(tester, imageKey: _key, (db, repo) async {
+      expect(remove, findsOneWidget);
+      expect(enabled(tester, remove), isTrue);
+
+      // บันทึก in flight.
+      repo.updateGate = Completer<void>();
+      final save = find.byKey(const Key('product-save'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pump();
+      expect(enabled(tester, remove), isFalse, reason: 'while saving');
+      repo.updateGate!.complete();
+      await settle(tester, () => find.byType(Dialog).evaluate().isEmpty);
+      expect(find.byType(Dialog), findsNothing);
+
+      // Open it again; ลบ in flight.
+      await tester.tap(find.text('Test PIC-DEL'));
+      await settle(tester);
+      allowCategoryOverflow(tester);
+      expect(enabled(tester, remove), isTrue);
+      repo.deleteGate = Completer<void>();
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
+      await settle(tester);
+      await tester.tap(find.text('ตกลง'));
+      await settle(tester, () => repo.deletes > 0);
+      await tester.pump();
+      expect(enabled(tester, remove), isFalse, reason: 'while deleting');
+      await tester.tap(remove, warnIfMissed: false);
+      await settle(tester);
+      expect(find.text('ลบรูปสินค้า?'), findsNothing);
+      repo.deleteGate!.complete();
+      await settle(tester, () => find.byType(Dialog).evaluate().isEmpty);
     });
   });
 }
