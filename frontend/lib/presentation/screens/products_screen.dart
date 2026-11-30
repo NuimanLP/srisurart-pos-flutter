@@ -2025,6 +2025,9 @@ const _priceUnsetLabel = 'ยังไม่ตั้งราคา';
 // agent ร่าง — owner approval
 String _savedNote(String name) => 'บันทึก $name แล้ว';
 
+/// add() refused a part number that exists (the scan check says the same).
+String _partNoTaken(String partNo) => 'รหัส "$partNo" มีอยู่แล้วในระบบ';
+
 const _priceUnsetStyle = TextStyle(
   fontSize: 12,
   color: AppColors.error,
@@ -2033,14 +2036,17 @@ const _priceUnsetStyle = TextStyle(
 
 class _ProductEditDialog extends StatefulWidget {
   final ProductRow? product; // null = new
+
   /// A new product's รหัสสินค้า to start with (an unmatched search).
   final String? partNo;
+
   /// The list's products: a scanned code is checked against them, and
   /// แบรนด์ suggests their brands.
   final List<ProductRow> products;
   final List<String> categories;
   final Future<void> Function() onCategoriesChanged;
   final Future<void> Function() onImageChanged;
+
   /// A scanned code that already exists: open this product's Edit (the
   /// dialog closes itself first).
   final ValueChanged<ProductRow>? onOpenExisting;
@@ -2064,6 +2070,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// บันทึก is then an update, never a second product).
   late ProductRow? _product = widget.product;
   bool get _isNew => _product == null;
+
+  /// Still the Add form: also while a new product's picture uploads after
+  /// add() (`_product` is set by then), but not once that upload failed.
+  bool get _addFlow => _isNew || (_uploadingImage && !_imageFailed);
   late List<String> _categories;
 
   /// เพิ่มสินค้าใหม่: the picked photo (shrunk), uploaded after add().
@@ -2125,8 +2135,16 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// Bumped on each reset for the next product: a fresh picture block.
   int _formGen = 0;
 
+  /// The form body: back to the top for the next product.
+  final _formScroll = ScrollController();
+
   /// The list's products plus the ones saved here (scan check, brands).
   late final List<ProductRow> _known = List.of(widget.products);
+
+  /// แบรนด์ suggestions: the distinct non-empty brands of [_known] (first
+  /// spelling wins, case-insensitive), sorted. Built once; [_addKnown] keeps
+  /// it up to date.
+  late final List<String> _brands = _brandsOf(_known);
 
   /// The scanned part number belongs to this product already.
   ProductRow? _scanDup;
@@ -2258,6 +2276,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     for (final n in _focus.values) {
       n.dispose();
     }
+    _formScroll.dispose();
     super.dispose();
   }
 
@@ -2381,12 +2400,12 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
       if (!mounted) return;
       if (result == null) {
-        _showSaveError('รหัส "$partNo" มีอยู่แล้วในระบบ');
+        _showSaveError(_partNoTaken(partNo));
         return;
       }
       _product = result;
       _savedAny = true;
-      _known.add(result);
+      _addKnown(result);
     } else {
       // Strip stock + partNo from the patch (parity with the JSX).
       final patch = ProductsCompanion(
@@ -2434,7 +2453,15 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// of parts from one shelf); the rest goes back to how Add opens.
   void _resetForNext() {
     final saved = _product!;
-    for (final c in [_partNo, _name, _nameTH, _compat, _cost, _freight, _price]) {
+    for (final c in [
+      _partNo,
+      _name,
+      _nameTH,
+      _compat,
+      _cost,
+      _freight,
+      _price,
+    ]) {
       c.clear();
     }
     _stock.text = '0';
@@ -2452,6 +2479,11 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _formGen++;
     });
     _focus[_partNo]?.requestFocus();
+    // The web build does not scroll a programmatically focused field into
+    // view: show the top of the form (รหัสสินค้า), not the empty price box.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _formScroll.hasClients) _formScroll.jumpTo(0);
+    });
   }
 
   /// What closing the dialog tells the list: reload when a product was
@@ -2460,9 +2492,13 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
 
   /// A camera scan into รหัสสินค้า (Add only): an existing code is said at
   /// once, with its Edit a tap away; a new one moves on to the name.
-  void _onScanned(String code) {
+  void _onScanned(String scanned) {
+    final code = scanned.trim(); // BarcodeScanButton trims too
+    if (code.isEmpty) return;
     final lower = code.toLowerCase();
-    final dup = _known.where((x) => x.partNo.toLowerCase() == lower).firstOrNull;
+    final dup = _known
+        .where((x) => x.partNo.toLowerCase() == lower)
+        .firstOrNull;
     setState(() {
       _partNo.text = code;
       _scanDup = dup;
@@ -2500,6 +2536,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
     }
     _pendingJpeg = null;
+    if (mounted) setState(() => _uploadingImage = false);
     _done(next);
   }
 
@@ -2559,13 +2596,13 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
               child: Row(
                 children: [
                   Icon(
-                    _isNew ? Icons.add_box_outlined : Icons.edit_note,
+                    _addFlow ? Icons.add_box_outlined : Icons.edit_note,
                     color: AppColors.orange,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      _isNew ? 'เพิ่มสินค้าใหม่' : 'แก้ไขสินค้า',
+                      _addFlow ? 'เพิ่มสินค้าใหม่' : 'แก้ไขสินค้า',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -2577,6 +2614,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
             const Divider(height: 1),
             Flexible(
               child: SingleChildScrollView(
+                controller: _formScroll,
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2797,7 +2835,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   ),
                   // Add only (never once the form turned into an edit after
                   // a failed picture): save, then the next product.
-                  if (widget.product == null && _isNew)
+                  if (widget.product == null && _addFlow)
                     OutlinedButton.icon(
                       key: const Key('product-save-next'),
                       style: OutlinedButton.styleFrom(
@@ -2855,7 +2893,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       children: [
         Expanded(
           child: Text(
-            'รหัส "${_partNo.text}" มีอยู่แล้วในระบบ',
+            _partNoTaken(_partNo.text),
             style: const TextStyle(
               color: AppColors.error,
               fontWeight: FontWeight.w700,
@@ -2879,17 +2917,28 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     );
   }
 
-  /// Distinct non-empty brands of the known products (first spelling wins,
-  /// case-insensitive), sorted.
-  List<String> get _brands {
+  static List<String> _brandsOf(List<ProductRow> products) {
     final seen = <String>{};
     final out = <String>[];
-    for (final p in _known) {
+    for (final p in products) {
       final b = p.brand.trim();
       if (b.isNotEmpty && seen.add(b.toLowerCase())) out.add(b);
     }
-    out.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    out.sort(_byLower);
     return out;
+  }
+
+  static int _byLower(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
+
+  /// A product saved here: known to the scan check, its brand suggested.
+  void _addKnown(ProductRow p) {
+    _known.add(p);
+    final b = p.brand.trim();
+    final lower = b.toLowerCase();
+    if (b.isEmpty || _brands.any((x) => x.toLowerCase() == lower)) return;
+    final i = _brands.indexWhere((x) => _byLower(x, b) > 0);
+    _brands.insert(i < 0 ? _brands.length : i, b);
   }
 
   /// The product is saved, its picture is not: retry the same picture, or
@@ -2968,6 +3017,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     Widget input = TextField(
       controller: ctrl,
       enabled: enabled,
+      // A save is running: what is typed now would be lost to the reset
+      // (บันทึกและเพิ่มต่อ) or not be saved.
+      readOnly: _saving,
       focusNode: _focus[ctrl],
       textInputAction: TextInputAction.next,
       onEditingComplete: () => _focusNext(ctrl),
@@ -3001,6 +3053,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         textEditingController: ctrl,
         focusNode: _focus[ctrl],
         optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
+        // A pick does not fire onChanged: clear the last refusal here too.
+        onSelected: (_) => setState(() => _saveError = null),
         optionsBuilder: (v) {
           final q = v.text.trim().toLowerCase();
           if (q.isEmpty) return const <String>[];
@@ -3309,6 +3363,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         TextField(
           controller: ctrl,
           focusNode: _focus[ctrl],
+          readOnly: _saving,
           textInputAction: TextInputAction.next,
           onEditingComplete: () => _focusNext(ctrl),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),

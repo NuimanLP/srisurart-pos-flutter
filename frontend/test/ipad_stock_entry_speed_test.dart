@@ -161,9 +161,9 @@ Future<void> _tapSaveNext(WidgetTester tester) async {
   await _settle(tester);
 }
 
-Future<ProductRow?> _byPartNo(AppDatabase db, String partNo) =>
-    (db.select(db.products)..where((t) => t.partNo.equals(partNo)))
-        .getSingleOrNull();
+Future<ProductRow?> _byPartNo(AppDatabase db, String partNo) => (db.select(
+  db.products,
+)..where((t) => t.partNo.equals(partNo))).getSingleOrNull();
 
 Future<ProductRow> _insert(
   AppDatabase db, {
@@ -172,18 +172,20 @@ Future<ProductRow> _insert(
   String brand = '',
 }) async {
   final cat = (await ProductsRepository(db).getCategories()).first;
-  return (await ProductsRepository(db).add(ProductsCompanion.insert(
-    id: '',
-    partNo: partNo,
-    name: 'Test $partNo',
-    nameTH: 'ทดสอบ $partNo',
-    category: cat,
-    brand: brand,
-    price: price,
-    cost: 10,
-    stock: 3,
-    minStock: 1,
-  )))!;
+  return (await ProductsRepository(db).add(
+    ProductsCompanion.insert(
+      id: '',
+      partNo: partNo,
+      name: 'Test $partNo',
+      nameTH: 'ทดสอบ $partNo',
+      category: cat,
+      brand: brand,
+      price: price,
+      cost: 10,
+      stock: 3,
+      minStock: 1,
+    ),
+  ))!;
 }
 
 void main() {
@@ -269,8 +271,9 @@ void main() {
       });
     });
 
-    testWidgets('a double tap during a slow save adds one product',
-        (tester) async {
+    testWidgets('a double tap during a slow save adds one product', (
+      tester,
+    ) async {
       final db = AppDatabase(NativeDatabase.memory());
       final repo = _CountingProducts(db)..gate = Completer<void>();
       await tester.runAsync(() async {
@@ -287,16 +290,18 @@ void main() {
           reason: 'held while saving',
         );
         await tester.tap(_saveNext, warnIfMissed: false);
-        await tester.tap(find.byKey(const Key('product-save')),
-            warnIfMissed: false);
+        await tester.tap(
+          find.byKey(const Key('product-save')),
+          warnIfMissed: false,
+        );
         await tester.pump();
         repo.gate!.complete();
         await _settle(tester);
         expect(repo.adds, 1);
         expect(
-          await (db.select(db.products)
-                ..where((t) => t.partNo.equals('NEXT-DBL')))
-              .get(),
+          await (db.select(
+            db.products,
+          )..where((t) => t.partNo.equals('NEXT-DBL'))).get(),
           hasLength(1),
         );
         expect(_text(tester, 'รหัสสินค้า'), '');
@@ -317,15 +322,97 @@ void main() {
           await _tapSaveNext(tester);
         }
         expect(repo.loads, before, reason: 'no reload while adding');
-        await tester.tap(find.descendant(
-          of: find.byType(Dialog),
-          matching: find.text('ยกเลิก'),
-        ));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Dialog),
+            matching: find.text('ยกเลิก'),
+          ),
+        );
         await _settle(tester);
         expect(find.byType(Dialog), findsNothing);
         expect(repo.loads, before + 1);
         expect(find.text('NEXT-L1'), findsOneWidget);
         expect(find.text('NEXT-L2'), findsOneWidget);
+        await db.close();
+      });
+    });
+
+    testWidgets('the reset scrolls the form back to รหัสสินค้า', (
+      tester,
+    ) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      await tester.runAsync(() async {
+        await _pump(tester, db);
+        await _openAdd(tester);
+        await _type(tester, 'รหัสสินค้า', 'NEXT-TOP');
+        await _type(tester, 'ชื่อ (TH)', 'ลูกปืน');
+        await _type(tester, 'ราคาขาย ฿ (รวม VAT)', '80'); // scrolls down
+        final body = find
+            .ancestor(
+              of: _field('รหัสสินค้า'),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first;
+        final scroll = tester.widget<SingleChildScrollView>(body);
+        expect(
+          scroll.controller?.offset ?? 1,
+          greaterThan(0),
+          reason: 'the price box is below the fold',
+        );
+        await _tapSaveNext(tester);
+        expect(scroll.controller!.offset, 0);
+        final r = tester.getRect(_field('รหัสสินค้า'));
+        final view = tester.getRect(body);
+        expect(
+          r.top >= view.top && r.bottom <= view.bottom,
+          isTrue,
+          reason: 'รหัสสินค้า $r outside the form view $view',
+        );
+        await db.close();
+      });
+    });
+
+    testWidgets('fields are read-only while a save runs (typing is not lost '
+        'to the reset)', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final repo = _CountingProducts(db)..gate = Completer<void>();
+      await tester.runAsync(() async {
+        await _pump(tester, db, products: repo);
+        await _openAdd(tester);
+        await _type(tester, 'รหัสสินค้า', 'NEXT-RO');
+        await _type(tester, 'ชื่อ (TH)', 'ยางรัด');
+        await tester.ensureVisible(_saveNext);
+        await tester.tap(_saveNext);
+        await tester.pump();
+        for (final l in [
+          'รหัสสินค้า',
+          'ชื่อ (EN)',
+          'แบรนด์',
+          'สต็อก',
+          'ราคาขาย ฿ (รวม VAT)',
+        ]) {
+          expect(_edit(tester, l).readOnly, isTrue, reason: l);
+        }
+        repo.gate!.complete();
+        await _settle(tester);
+        expect(_edit(tester, 'ชื่อ (EN)').readOnly, isFalse);
+        await db.close();
+      });
+    });
+
+    testWidgets('a brand saved here is suggested for the next product', (
+      tester,
+    ) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      await tester.runAsync(() async {
+        await _pump(tester, db);
+        await _openAdd(tester);
+        await _type(tester, 'รหัสสินค้า', 'NEXT-BR');
+        await _type(tester, 'ชื่อ (TH)', 'หลอดไฟ');
+        await _type(tester, 'แบรนด์', 'Zzlite');
+        await _tapSaveNext(tester);
+        await _type(tester, 'แบรนด์', 'zzl');
+        expect(find.byKey(const Key('brand-option-Zzlite')), findsOneWidget);
         await db.close();
       });
     });
@@ -348,12 +435,13 @@ void main() {
 
   group('scan in the Add dialog', () {
     Finder scanButton() => find.descendant(
-          of: find.byType(Dialog),
-          matching: find.byType(BarcodeScanButton),
-        );
+      of: find.byType(Dialog),
+      matching: find.byType(BarcodeScanButton),
+    );
 
-    testWidgets('an existing code is said at once, with a button to its Edit',
-        (tester) async {
+    testWidgets('an existing code is said at once, with a button to its Edit', (
+      tester,
+    ) async {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
         final existing = await _insert(db, partNo: 'SCAN-OLD');
@@ -382,7 +470,7 @@ void main() {
     testWidgets('a new code moves the focus to ชื่อ (EN)', (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
-        barcodeScanner = (_) async => 'SCAN-NEW-1';
+        barcodeScanner = (_) async => '  SCAN-NEW-1 ';
         await _pump(tester, db);
         await _openAdd(tester);
         await tester.tap(scanButton());
@@ -397,14 +485,18 @@ void main() {
 
   group('search with no result', () {
     Future<void> search(WidgetTester tester, String q) async {
-      await tester.enterText(find.widgetWithText(TextField, 'ค้นหา ชื่อ / รหัส…'), q);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'ค้นหา ชื่อ / รหัส…'),
+        q,
+      );
       await _settle(tester);
     }
 
     final addHere = find.byKey(const Key('products-add-from-search'));
 
-    testWidgets('เพิ่มสินค้ารหัสนี้ opens Add with the code filled in',
-        (tester) async {
+    testWidgets('เพิ่มสินค้ารหัสนี้ opens Add with the code filled in', (
+      tester,
+    ) async {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
         await _pump(tester, db);
@@ -419,8 +511,9 @@ void main() {
       });
     });
 
-    testWidgets('not offered when products cannot be added (offline)',
-        (tester) async {
+    testWidgets('not offered when products cannot be added (offline)', (
+      tester,
+    ) async {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
         await _pump(tester, db, status: SyncStatus.degraded);
@@ -434,8 +527,9 @@ void main() {
 
   group('price ฿0', () {
     for (final (name, size) in [('table', _landscape), ('card', _portrait)]) {
-      testWidgets('$name: a ฿0 price is red with ยังไม่ตั้งราคา',
-          (tester) async {
+      testWidgets('$name: a ฿0 price is red with ยังไม่ตั้งราคา', (
+        tester,
+      ) async {
         final db = AppDatabase(NativeDatabase.memory());
         await tester.runAsync(() async {
           final free = await _insert(db, partNo: 'ZERO-1', price: 0);
@@ -454,18 +548,18 @@ void main() {
             find.descendant(of: flag, matching: find.text('ยังไม่ตั้งราคา')),
             findsOneWidget,
           );
-          final price = tester.widget<Text>(find.descendant(
-            of: flag,
-            matching: find.text('฿0'),
-          ));
+          final price = tester.widget<Text>(
+            find.descendant(of: flag, matching: find.text('฿0')),
+          );
           expect(price.style?.color, AppColors.error);
           await db.close();
         });
       });
     }
 
-    testWidgets('dialog: warns under ราคาขาย while it is 0, never blocks',
-        (tester) async {
+    testWidgets('dialog: warns under ราคาขาย while it is 0, never blocks', (
+      tester,
+    ) async {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
         await _pump(tester, db);
@@ -503,49 +597,56 @@ void main() {
       TargetPlatform.windows,
     });
 
-    testWidgets('a tap selects the whole number (typing replaces 0 / 5)',
-        variant: platforms, (tester) async {
-      final db = AppDatabase(NativeDatabase.memory());
-      await tester.runAsync(() async {
-        await _pump(tester, db);
-        await _openAdd(tester);
-        for (final l in ['สต็อก', 'สต็อกขั้นต่ำ']) {
-          await tester.ensureVisible(_field(l));
-          await tester.tap(_field(l));
+    testWidgets(
+      'a tap selects the whole number (typing replaces 0 / 5)',
+      variant: platforms,
+      (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(() async {
+          await _pump(tester, db);
+          await _openAdd(tester);
+          for (final l in ['สต็อก', 'สต็อกขั้นต่ำ']) {
+            await tester.ensureVisible(_field(l));
+            await tester.tap(_field(l));
+            await _settle(tester);
+            expect(allSelected(tester, l), isTrue, reason: l);
+          }
+          await db.close();
+        });
+      },
+    );
+
+    testWidgets(
+      'a slow mouse click still ends with the number selected',
+      variant: platforms,
+      (tester) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        await tester.runAsync(() async {
+          await _pump(tester, db);
+          await _openAdd(tester);
+          await _type(tester, 'ราคาทุน ฿', '250');
+          await tester.ensureVisible(_field('สต็อก'));
+          await tester.tap(_field('สต็อก'));
           await _settle(tester);
-          expect(allSelected(tester, l), isTrue, reason: l);
-        }
-        await db.close();
-      });
-    });
+          await tester.ensureVisible(_field('ราคาทุน ฿'));
+          await _settle(tester);
+          final g = await tester.startGesture(
+            tester.getCenter(_field('ราคาทุน ฿')),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump(const Duration(milliseconds: 120));
+          await g.up();
+          await _settle(tester);
+          expect(_edit(tester, 'ราคาทุน ฿').focusNode.hasFocus, isTrue);
+          expect(allSelected(tester, 'ราคาทุน ฿'), isTrue);
+          await db.close();
+        });
+      },
+    );
 
-    testWidgets('a slow mouse click still ends with the number selected',
-        variant: platforms, (tester) async {
-      final db = AppDatabase(NativeDatabase.memory());
-      await tester.runAsync(() async {
-        await _pump(tester, db);
-        await _openAdd(tester);
-        await _type(tester, 'ราคาทุน ฿', '250');
-        await tester.ensureVisible(_field('สต็อก'));
-        await tester.tap(_field('สต็อก'));
-        await _settle(tester);
-        await tester.ensureVisible(_field('ราคาทุน ฿'));
-        await _settle(tester);
-        final g = await tester.startGesture(
-          tester.getCenter(_field('ราคาทุน ฿')),
-          kind: PointerDeviceKind.mouse,
-        );
-        await tester.pump(const Duration(milliseconds: 120));
-        await g.up();
-        await _settle(tester);
-        expect(_edit(tester, 'ราคาทุน ฿').focusNode.hasFocus, isTrue);
-        expect(allSelected(tester, 'ราคาทุน ฿'), isTrue);
-        await db.close();
-      });
-    });
-
-    testWidgets('Next selects the number it lands on; ค่าขนส่ง is skipped',
-        (tester) async {
+    testWidgets('Next selects the number it lands on; ค่าขนส่ง is skipped', (
+      tester,
+    ) async {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
         await _pump(tester, db);
@@ -562,8 +663,11 @@ void main() {
         expect(_edit(tester, 'ราคาทุน ฿').focusNode.hasFocus, isTrue);
         await tester.testTextInput.receiveAction(TextInputAction.next);
         await _settle(tester);
-        expect(_edit(tester, 'ราคาขาย ฿ (รวม VAT)').focusNode.hasFocus, isTrue,
-            reason: 'Next from ราคาทุน skips ค่าขนส่ง');
+        expect(
+          _edit(tester, 'ราคาขาย ฿ (รวม VAT)').focusNode.hasFocus,
+          isTrue,
+          reason: 'Next from ราคาทุน skips ค่าขนส่ง',
+        );
         expect(allSelected(tester, 'ราคาขาย ฿ (รวม VAT)'), isTrue);
         // ค่าขนส่ง itself still works and still feeds the margin.
         expect(_field('ค่าขนส่ง ฿'), findsOneWidget);
@@ -583,9 +687,25 @@ void main() {
         await _type(tester, 'แบรนด์', 'ens');
         final option = find.byKey(const Key('brand-option-Denso'));
         expect(option, findsOneWidget);
+        // The list sits under the field, no wider than it, inside the dialog.
+        final fieldRect = tester.getRect(_field('แบรนด์'));
+        final optRect = tester.getRect(option);
+        final dialog = tester.getRect(find.byType(Dialog));
+        expect(optRect.left, greaterThanOrEqualTo(fieldRect.left - 16));
+        expect(optRect.right, lessThanOrEqualTo(fieldRect.right + 16));
+        expect(optRect.top, greaterThanOrEqualTo(fieldRect.bottom - 1));
+        expect(optRect.right, lessThanOrEqualTo(dialog.right));
+
+        // A refusal shown meanwhile is cleared by picking a suggestion too.
+        await tester.tap(find.byKey(const Key('product-save')));
+        await _settle(tester);
+        final refusal = find.byKey(const Key('product-save-error'));
+        expect(refusal, findsOneWidget);
+        expect(option, findsOneWidget, reason: 'the list is still open');
         await tester.tap(option);
         await _settle(tester);
         expect(_text(tester, 'แบรนด์'), 'Denso');
+        expect(refusal, findsNothing);
 
         // A new brand is kept as typed; Next goes on to ใช้กับรถรุ่น.
         await _type(tester, 'แบรนด์', 'Densoo Plus');

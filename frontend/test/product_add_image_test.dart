@@ -301,6 +301,40 @@ void main() {
           reason: 'the pending picture is cleared');
       expect(find.text('รูปจะอัปโหลดเมื่อกดบันทึก'), findsNothing);
       expect(banner, findsNothing);
+
+      // Product 2: the upload is over, so บันทึก reads บันทึก again and a
+      // picture can be picked.
+      expect(
+        find.descendant(of: save, matching: find.text('บันทึก')),
+        findsOneWidget,
+      );
+      expect(find.text('กำลังอัปโหลดรูป…'), findsNothing);
+      await settle(tester, () => pick.evaluate().isNotEmpty); // fresh block loads
+      await tester.ensureVisible(pick);
+      await tester.tap(pick);
+      await settle(tester,
+          () => find.byKey(const Key('product-image-local-preview')).evaluate().isNotEmpty);
+      expect(find.byKey(const Key('product-image-local-preview')), findsOneWidget);
+    });
+  });
+
+  testWidgets('บันทึกและเพิ่มต่อ: while its picture uploads it is still the Add form',
+      (tester) async {
+    await run(tester, body: (db, server) async {
+      server.imageGate = Completer<void>();
+      await fillAndPickPhoto(tester);
+      await tester.ensureVisible(saveNext);
+      await tester.tap(saveNext);
+      await settle(tester, () => server.where('PUT', '/image').isNotEmpty);
+      expect(find.text('เพิ่มสินค้าใหม่'), findsOneWidget);
+      expect(find.text('แก้ไขสินค้า'), findsNothing);
+      expect(saveNext, findsOneWidget);
+      expect(find.descendant(of: saveNext, matching: find.text('กำลังอัปโหลดรูป…')),
+          findsOneWidget);
+      server.imageGate!.complete();
+      await settle(tester, () => tester.widget<ButtonStyleButton>(save).onPressed != null);
+      allowCategoryOverflow(tester);
+      expect(find.text('เพิ่มสินค้าใหม่'), findsOneWidget);
     });
   });
 
