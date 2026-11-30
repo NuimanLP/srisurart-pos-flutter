@@ -2045,6 +2045,10 @@ const _aiPasteNewer =
 // agent ร่าง — owner approval
 const _aiFilledMark = 'จาก AI — ตรวจ';
 // agent ร่าง — owner approval
+const _aiCopyPromptLabel = 'คัดลอกคำสั่งสำหรับ AI';
+// agent ร่าง — owner approval
+const _aiPromptCopied = 'คัดลอกแล้ว — วางใน Gemini Gem / ChatGPT Project';
+// agent ร่าง — owner approval
 String _aiFilledNote(List<String> fields) => 'เติมจาก AI: ${fields.join(', ')}';
 // agent ร่าง — owner approval
 String _aiSkippedNote(List<String> fields) =>
@@ -2069,6 +2073,18 @@ class _AiPasteDialog extends StatefulWidget {
 class _AiPasteDialogState extends State<_AiPasteDialog> {
   final _text = TextEditingController();
   String? _error;
+
+  /// The prompt was copied (said here: a SnackBar sits under the dialog).
+  bool _copied = false;
+
+  /// คัดลอกคำสั่งสำหรับ AI: the Gem / Project instructions with this shop's
+  /// categories. A write on a tap; Safari only prompts for clipboard reads.
+  Future<void> _copyPrompt() async {
+    await Clipboard.setData(
+      ClipboardData(text: aiProductPrompt(widget.categories)),
+    );
+    if (mounted) setState(() => _copied = true);
+  }
 
   @override
   void dispose() {
@@ -2100,6 +2116,29 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  key: const Key('ai-prompt-copy'),
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                  onPressed: _copyPrompt,
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text(_aiCopyPromptLabel),
+                ),
+                if (_copied)
+                  const Text(
+                    _aiPromptCopied,
+                    key: Key('ai-prompt-copied'),
+                    style: TextStyle(
+                      color: AppColors.successLight,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
             TextField(
               key: const Key('ai-paste-field'),
               controller: _text,

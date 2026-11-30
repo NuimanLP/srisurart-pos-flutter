@@ -1,6 +1,8 @@
 // The "#SRI-PRODUCT v1" answer a Gemini Gem / ChatGPT Project gives for a
 // product photo (docs/ai-form-fill/instructions.md), as phone apps paste it.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:srisurart_pos/core/utils/ai_product_paste.dart';
@@ -160,6 +162,22 @@ CHECK: ไม่ทราบ
     expect(
       _parse('#SRI-PRODUCT v99999999999999999999\nNAME_EN: X').status,
       AiPasteStatus.unsupportedVersion,
+    );
+  });
+
+  test("the copied prompt is the doc's ## คำสั่ง block (no drift)", () {
+    final doc = File(
+      '../docs/ai-form-fill/instructions.md',
+    ).readAsStringSync().replaceAll('\r\n', '\n');
+    final start = doc.indexOf('```text\n', doc.indexOf('## คำสั่ง')) + 8;
+    final block = doc.substring(start, doc.indexOf('\n```', start));
+    expect(aiProductPrompt(_cats), block);
+  });
+
+  test('the prompt names the live categories', () {
+    expect(
+      aiProductPrompt(['เบรก', ' ไฟฟ้า ']),
+      contains('CATEGORY: <exactly one of: เบรก | ไฟฟ้า ; if none fits ->'),
     );
   });
 

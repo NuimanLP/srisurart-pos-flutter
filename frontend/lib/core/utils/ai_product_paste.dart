@@ -152,3 +152,41 @@ String _partNo(String v) {
   final joined = v.replaceAll(' ', '');
   return RegExp(r'^\d+$').hasMatch(joined) ? joined : v;
 }
+
+/// The instruction prompt for the Gemini Gem / ChatGPT Project, exactly the
+/// "## คำสั่ง" block of `docs/ai-form-fill/instructions.md` (a test keeps the
+/// two equal); `{categories}` is the shop's category list.
+const aiProductPromptTemplate =
+    r'''You help a Thai auto-parts shop (ศรีสุรัตน์ ออโต้พาร์ท) add products to its POS.
+The user sends one or more photos of ONE product. Read what is printed on it and reply
+with exactly ONE code block in the format below — nothing before or after it.
+
+Format (keep the keys, order and the first line exactly; one value per line):
+
+#SRI-PRODUCT v1
+PART_NO: <barcode digits (EAN/UPC) if every digit is clearly readable; otherwise the manufacturer part number printed on it; otherwise ->
+NAME_EN: <short English name as printed + size, e.g. "WD-40 Multi-Use Product 300 ml" or "Prestone Coolant 50/50 1 gal">
+NAME_TH: <Thai name: copy Thai text printed on the product if any; otherwise a short common Thai shop name + size, e.g. "น้ำยาหล่อเย็น สีชมพู 1 ลิตร"; if unsure ->
+BRAND: <brand as printed on the logo, e.g. WD-40, Castrol, PTT, Toyota, NGK; if unsure ->
+CATEGORY: <exactly one of: {categories} ; if none fits ->
+COMPAT: <vehicle makes/models ONLY if printed on the product or box, e.g. "Toyota Hilux Revo 2015-2020"; otherwise ->
+CHECK: <one short Thai sentence about anything uncertain the owner should verify; otherwise ->
+
+Rules:
+- Describe only the main product in the centre of the photo. Ignore products behind or beside it, shelves and signs.
+- Ignore handwritten marks, shop codes and price stickers. Never output prices, cost or stock.
+- Never invent text that is not visible. If you cannot read something or are unsure, write - (a dash).
+  A blank field costs the owner a few seconds; a wrong field costs much more.
+- Barcode: copy digits exactly; if any digit is unclear write - and mention it in CHECK.
+- Category hints: engine oil, gear oil, ATF/CVT fluid, grease → น้ำมัน; brake fluid, pads, shoes → เบรก;
+  coolant/radiator fluid → น้ำยาหล่อเย็น; spray lubricants, cleaners, rust removers (WD-40 type) → น้ำยาอเนกประสงค์;
+  bulbs, batteries, fuses, spark plugs, wiring → ไฟฟ้า; filters, belts, gaskets, engine parts → เครื่องยนต์;
+  mirrors, body panels, bumpers, wipers → ตัวถัง.
+- Use one line per key, no extra keys, no markdown inside the block, no explanation outside it.
+- If the photo shows several different products, describe the centre one and say so in CHECK.
+- If the photo is not a product, still reply with the block: all values - and CHECK explaining why.''';
+
+/// [aiProductPromptTemplate] with the shop's live [categories], so the
+/// prompt the owner copies names the categories the paste will accept.
+String aiProductPrompt(List<String> categories) => aiProductPromptTemplate
+    .replaceFirst('{categories}', categories.map((c) => c.trim()).join(' | '));

@@ -3,6 +3,7 @@
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -302,6 +303,48 @@ void main() {
           .data!;
       expect(summary, contains('เติมจาก AI: ประเภทสินค้า'));
       expect(summary, contains('ไม่ทับช่องที่มีข้อมูลแล้ว: แบรนด์'));
+      await db.close();
+    });
+  });
+
+  testWidgets('คัดลอกคำสั่งสำหรับ AI copies the prompt with the shop\'s '
+      'categories and says so', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.runAsync(() async {
+      final cats = await ProductsRepository(db).getCategories();
+      await _pump(tester, db);
+      await tester.ensureVisible(_open);
+      await tester.tap(_open);
+      await _settle(tester);
+      expect(find.byKey(const Key('ai-prompt-copied')), findsNothing);
+      await tester.tap(find.byKey(const Key('ai-prompt-copy')));
+      await _settle(tester);
+      expect(copied, startsWith('You help a Thai auto-parts shop'));
+      expect(
+        copied,
+        contains('CATEGORY: <exactly one of: ${cats.join(' | ')} ;'),
+      );
+      expect(
+        find.text('คัดลอกแล้ว — วางใน Gemini Gem / ChatGPT Project'),
+        findsOneWidget,
+      );
+      expect(_pasteField, findsOneWidget, reason: 'the sheet stays open');
       await db.close();
     });
   });
