@@ -99,7 +99,8 @@ class ProductImageEditor extends StatefulWidget {
   /// the Add dialog holds its บันทึก meanwhile.
   final ValueChanged<bool>? onBusyChanged;
 
-  /// False: picking is off (the dialog is saving / uploading this picture).
+  /// False: picking and removing are off (the dialog is saving, deleting the
+  /// product, or uploading this picture).
   final bool enabled;
 
   /// Seams for tests; the defaults are the real picker and shrink.
@@ -374,7 +375,12 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
                         if (hasServerImage && !isNew)
                           TextButton.icon(
                             key: const Key('product-image-remove'),
-                            onPressed: canWrite && !working ? _remove : null,
+                            // Like picking: not while the dialog saves or
+                            // deletes the product (a DELETE of the picture
+                            // racing the product's).
+                            onPressed: canWrite && !working && widget.enabled
+                                ? _remove
+                                : null,
                             style: TextButton.styleFrom(
                               foregroundColor: AppColors.error,
                             ),

@@ -459,10 +459,11 @@ confirmations through `showConfirm`, never `showDialog` ad-hoc for yes/no.
 | `thai_format.dart` | top-level fns: `String thaiInt(num)`; `String thaiDate(DateTime)` (พ.ศ.); `String thaiDateTime(DateTime)`; `String thaiTime(DateTime)`; `String thaiDateSlash(DateTime)` (numeric "23/06/2569", CSV/receipt shape); `String thaiDateTimeSlash(DateTime)` — dates only; money stays in `baht()` | `Text(thaiDate(sale.date))` |
 | `theme_controller.dart` | `ThemeModeCubit extends Cubit<ThemeMode> { Future<void> toggle(); Future<void> set(ThemeMode) }`; persists to shared_preferences key `sa_pos_theme` | `context.read<ThemeModeCubit>().toggle()` |
 | `ui_zoom.dart` | `UiZoom({required double zoom, required Widget child})` — whole-screen zoom wrapper (scales text, buttons, spacing); wrapped around the app in `MaterialApp.builder` (`lib/app.dart`); `zoom` is `effectiveUiZoom(...)` of `UiZoomCubit` | `builder: (context, child) => UiZoom(zoom: z, child: child!)` |
-| `app_shell.dart` | `AppShell({required Widget child})` — Contract+UIKit owned nav frame; topbar (shop name/cashier/date + theme toggle) + NavigationRail(>=1000px)/Drawer; do not edit | router `ShellRoute → AppShell(child: ...)` |
+| `app_shell.dart` | `AppShell({required Widget child})` — Contract+UIKit owned nav frame; topbar (shop name, signed-in user (else cashier name), sync pill, date; the light/dark toggle is in ตั้งค่า → ธีม since 2026-11-30) + NavigationRail(>=1000px)/Drawer; do not edit | router `ShellRoute → AppShell(child: ...)` |
 
-**Coordination note (theme toggle):** the topbar toggle flips
-`ThemeModeCubit` and persists it; the root `MaterialApp` in `lib/app.dart`
+**Coordination note (theme toggle):** ตั้งค่า → ธีม sets
+`ThemeModeCubit` (`set()`; the topbar toggle was removed 2026-11-30, so
+`toggle()` is unused) and persists it; the root `MaterialApp` in `lib/app.dart`
 (Contract-owned) reads it via `themeMode: context.watch<ThemeModeCubit>().state`
 so the switch repaints the app. Read and write sides must stay on the same
 Cubit — converting one without the other compiles clean but breaks silently
