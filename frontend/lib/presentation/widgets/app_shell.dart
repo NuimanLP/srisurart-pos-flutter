@@ -1,7 +1,8 @@
 // AppShell — the persistent topbar + nav frame around every routed screen.
 //
 // Ports the POS.html shell: a navy topbar with a 3px orange bottom border
-// (shop name on the left, cashier + date on the right, a theme toggle), plus
+// (shop name on the left, who is signed in + date on the right; the theme
+// toggle moved to ตั้งค่า → ธีม on 2026-11-30), plus
 // the 11-destination nav. NavigationRail on wide (>=1000px); a Drawer on narrow.
 // The router passes the active child via the `child` parameter (ShellRoute).
 // The active route is highlighted via GoRouterState.
@@ -18,9 +19,9 @@ import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/sync/sync_facade.dart';
+import '../blocs/auth_cubit.dart';
 import 'password_changed_banner.dart';
 import 'thai_format.dart';
-import 'theme_controller.dart';
 
 class _NavDest {
   final String path;
@@ -294,6 +295,21 @@ class _TopBar extends StatefulWidget {
   State<_TopBar> createState() => _TopBarState();
 }
 
+/// Who is signed in, for the header: the display name, else the username.
+/// Null when nobody is (the Drift build never signs in), so the header keeps
+/// the settings' cashier name, else "Cashier".
+String? _signedInName(BuildContext context) {
+  AuthState? state;
+  try {
+    state = context.watch<AuthCubit>().state;
+  } catch (_) {
+    return null; // no AuthCubit above (screen tests)
+  }
+  if (state is! Authenticated) return null;
+  final display = state.user.displayName?.trim() ?? '';
+  return display.isNotEmpty ? display : state.user.username;
+}
+
 class _TopBarState extends State<_TopBar> {
   late DateTime _now;
   Timer? _timer;
@@ -322,7 +338,6 @@ class _TopBarState extends State<_TopBar> {
   @override
   Widget build(BuildContext context) {
     final settings = context.read<SettingsRepository>().watchSettings();
-    final mode = context.watch<ThemeModeCubit>().state;
     final now = _now;
 
     final topPadding = MediaQuery.of(context).padding.top;
@@ -333,6 +348,7 @@ class _TopBarState extends State<_TopBar> {
     final narrow = MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
 
     return Container(
+      key: const Key('app-shell-top-bar'),
       constraints: BoxConstraints(minHeight: 68 + topPadding),
       decoration: const BoxDecoration(
         color: AppColors.navyDeep,
@@ -390,15 +406,7 @@ class _TopBarState extends State<_TopBar> {
             compact: narrow,
             crowded: MediaQuery.sizeOf(context).width < AppBreakpoints.expanded,
           ),
-          SizedBox(width: narrow ? 0 : 8),
-          IconButton(
-            tooltip: mode == ThemeMode.dark ? 'โหมดสว่าง' : 'โหมดมืด',
-            icon: Icon(
-              mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode,
-              color: AppColors.white,
-            ),
-            onPressed: () => context.read<ThemeModeCubit>().toggle(),
-          ),
+          // Dark mode lives in ตั้งค่า → ธีม now (owner 2026-11-30).
           SizedBox(width: narrow ? 0 : 8),
           // Fixed-size (NOT Flexible): a Flexible here would share the Row's
           // free space 50/50 with the Expanded shop name and float the cluster
@@ -410,7 +418,7 @@ class _TopBarState extends State<_TopBar> {
             child: StreamBuilder(
               stream: settings,
               builder: (context, snap) {
-                final cashier = snap.data?.cashierName;
+                final cashier = _signedInName(context) ?? snap.data?.cashierName;
                 final fullDate = '${DateFormat('EEE', 'th').format(now)} '
                     '${thaiDate(now)} · ${thaiTime(now)}';
                 const dateStyle = TextStyle(

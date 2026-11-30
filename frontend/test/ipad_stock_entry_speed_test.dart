@@ -7,7 +7,7 @@
 //   open that product; a new one moves on to ชื่อ (EN).
 // - A search with no result offers to add a product with that code.
 // - A selling price of ฿0 is flagged (warned, never blocked).
-// - Number fields select their text on focus, so typing replaces "0" / "5";
+// - Number fields select their text on focus, so typing replaces "0" / "1";
 //   ค่าขนส่ง (not saved anywhere) is out of the Next order.
 // - แบรนด์ suggests the brands already in the list (free text still allowed).
 
@@ -244,7 +244,7 @@ void main() {
         expect(_text(tester, 'ชื่อ (TH)'), '');
         expect(_text(tester, 'ใช้กับรถรุ่น'), '');
         expect(_text(tester, 'สต็อก'), '0');
-        expect(_text(tester, 'สต็อกขั้นต่ำ'), '5');
+        expect(_text(tester, 'สต็อกขั้นต่ำ'), '1'); // owner 2026-11-30 (was 5)
         expect(_text(tester, 'ราคาทุน ฿'), '');
         expect(_text(tester, 'ราคาขาย ฿ (รวม VAT)'), '');
         expect(_text(tester, 'แบรนด์'), 'Bendix');
@@ -264,7 +264,7 @@ void main() {
         expect(second!.category, cat);
         expect(second.brand, 'Bendix');
         expect(second.stock, 0);
-        expect(second.minStock, 5);
+        expect(second.minStock, 1);
         expect(find.text('บันทึก Rear pad แล้ว'), findsOneWidget);
         expect(find.text('บันทึก ผ้าเบรกหน้า แล้ว'), findsNothing);
         await db.close();
@@ -598,7 +598,7 @@ void main() {
     });
 
     testWidgets(
-      'a tap selects the whole number (typing replaces 0 / 5)',
+      'a tap selects the whole number (typing replaces 0 / 1)',
       variant: platforms,
       (tester) async {
         final db = AppDatabase(NativeDatabase.memory());
@@ -651,24 +651,28 @@ void main() {
       await tester.runAsync(() async {
         await _pump(tester, db);
         await _openAdd(tester);
-        await _type(tester, 'ราคาขาย ฿ (รวม VAT)', '199');
-        await tester.ensureVisible(_field('สต็อก'));
-        await tester.tap(_field('สต็อก'));
+        await _type(tester, 'ราคาทุน ฿', '120');
+        // Order since 2026-11-30: ราคาขาย → ราคาทุน → สต็อก → … → สต็อกขั้นต่ำ.
+        await tester.ensureVisible(_field('ราคาขาย ฿ (รวม VAT)'));
+        await tester.tap(_field('ราคาขาย ฿ (รวม VAT)'));
+        await _settle(tester);
+        await tester.testTextInput.receiveAction(TextInputAction.next);
+        await _settle(tester);
+        expect(_edit(tester, 'ราคาทุน ฿').focusNode.hasFocus, isTrue);
+        expect(allSelected(tester, 'ราคาทุน ฿'), isTrue);
+        await tester.testTextInput.receiveAction(TextInputAction.next);
+        await _settle(tester);
+        expect(
+          _edit(tester, 'สต็อก').focusNode.hasFocus,
+          isTrue,
+          reason: 'Next from ราคาทุน skips ค่าขนส่ง',
+        );
+        expect(allSelected(tester, 'สต็อก'), isTrue);
+        await tester.testTextInput.receiveAction(TextInputAction.next);
         await _settle(tester);
         await tester.testTextInput.receiveAction(TextInputAction.next);
         await _settle(tester);
         expect(allSelected(tester, 'สต็อกขั้นต่ำ'), isTrue);
-        await tester.testTextInput.receiveAction(TextInputAction.next);
-        await _settle(tester);
-        expect(_edit(tester, 'ราคาทุน ฿').focusNode.hasFocus, isTrue);
-        await tester.testTextInput.receiveAction(TextInputAction.next);
-        await _settle(tester);
-        expect(
-          _edit(tester, 'ราคาขาย ฿ (รวม VAT)').focusNode.hasFocus,
-          isTrue,
-          reason: 'Next from ราคาทุน skips ค่าขนส่ง',
-        );
-        expect(allSelected(tester, 'ราคาขาย ฿ (รวม VAT)'), isTrue);
         // ค่าขนส่ง itself still works and still feeds the margin.
         expect(_field('ค่าขนส่ง ฿'), findsOneWidget);
         await db.close();
@@ -707,12 +711,13 @@ void main() {
         expect(_text(tester, 'แบรนด์'), 'Denso');
         expect(refusal, findsNothing);
 
-        // A new brand is kept as typed; Next goes on to ใช้กับรถรุ่น.
+        // A new brand is kept as typed; Next goes on to ราคาขาย (the
+        // owner's order since 2026-11-30).
         await _type(tester, 'แบรนด์', 'Densoo Plus');
         await tester.testTextInput.receiveAction(TextInputAction.next);
         await _settle(tester);
         expect(_text(tester, 'แบรนด์'), 'Densoo Plus');
-        expect(_edit(tester, 'ใช้กับรถรุ่น').focusNode.hasFocus, isTrue);
+        expect(_edit(tester, 'ราคาขาย ฿ (รวม VAT)').focusNode.hasFocus, isTrue);
         await db.close();
       });
     });

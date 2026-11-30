@@ -337,17 +337,19 @@ void main() {
     await tester.runAsync(() async {
       await _pump(tester, db, const ProductsScreen());
       await _openAdd(tester);
+      // The owner's order (2026-11-30): prices right after the category,
+      // the less-used fields last.
       const order = [
         'รหัสสินค้า',
         'ชื่อ (EN)',
         'ชื่อ (TH)',
         'แบรนด์',
-        'ใช้กับรถรุ่น',
-        'สต็อก',
-        'สต็อกขั้นต่ำ',
+        'ราคาขาย ฿ (รวม VAT)',
         'ราคาทุน ฿',
         // ค่าขนส่ง is skipped: it is not saved anywhere (margin only).
-        'ราคาขาย ฿ (รวม VAT)',
+        'สต็อก',
+        'ใช้กับรถรุ่น',
+        'สต็อกขั้นต่ำ',
       ];
       await tester.tap(_field(order.first));
       await tester.pump();
