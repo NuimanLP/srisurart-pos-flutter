@@ -270,6 +270,15 @@ class _StockTabState extends State<_StockTab> {
   bool get _hasFilter =>
       _search.isNotEmpty || _filterCat != 'All' || _filterStatus != 'All';
 
+  /// The trimmed search text when no product has it as its part number
+  /// (case-insensitive, as add() checks); null when blank or taken.
+  String? get _unmatchedCode {
+    final code = _search.trim();
+    if (code.isEmpty) return null;
+    final lower = code.toLowerCase();
+    return _products.any((p) => p.partNo.toLowerCase() == lower) ? null : code;
+  }
+
   /// Back to the full list: the same state as a fresh tab.
   void _clearFilters() {
     _searchCtrl.clear();
@@ -363,24 +372,44 @@ class _StockTabState extends State<_StockTab> {
     await _load();
   }
 
-  Future<void> _openEdit(ProductRow? p) async {
+  /// [partNo] pre-fills a new product's รหัสสินค้า (an unmatched search).
+  Future<void> _openEdit(ProductRow? p, {String? partNo}) async {
     if (context.isDegraded) {
       _showDegradedWarning();
       return;
     }
+    // A delete flow is running (a row tap reaches here; its buttons are off).
+    if (_busy) return;
+    // A scanned code that already exists: the Add dialog closes and that
+    // product's Edit opens instead.
+    ProductRow? openInstead;
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => _ProductEditDialog(
         product: p,
+        partNo: partNo,
+        products: _products,
         categories: _categories,
         onCategoriesChanged: _load,
         // A picture change is saved on its own, even if the form is cancelled.
         onImageChanged: _load,
+        onOpenExisting: (existing) => openInstead = existing,
+        // ลบ lives in แก้ไขสินค้า (owner 2026-11-30); never on Add.
+        onDelete: p == null
+            ? null
+            : (onRefused) => _delete(p, onRefused: onRefused),
       ),
     );
     // null = dismissed (tap outside / Esc): after an add whose picture failed
-    // the product exists, so reload as ยกเลิก does.
+    // the product exists, so reload as ยกเลิก does. Once per dialog, however
+    // many products บันทึกและเพิ่มต่อ saved.
     if (saved == true || (p == null && saved == null)) await _load();
+    final other = openInstead;
+    if (other != null && mounted) {
+      await _openEdit(
+        _products.where((x) => x.id == other.id).firstOrNull ?? other,
+      );
+    }
   }
 
   Future<void> _openAdjust(ProductRow p) async {
@@ -414,12 +443,18 @@ class _StockTabState extends State<_StockTab> {
     }
   }
 
-  Future<void> _delete(ProductRow p) async {
+  /// ลบ in แก้ไขสินค้า: confirm, then delete. True when it was deleted.
+  /// [onRefused] says why it was not (the open dialog shows it; a SnackBar
+  /// would sit under it).
+  Future<bool> _delete(
+    ProductRow p, {
+    required void Function(String reason) onRefused,
+  }) async {
     if (context.isDegraded) {
-      _showDegradedWarning();
-      return;
+      onRefused(_degradedMessage);
+      return false;
     }
-    if (_busy) return;
+    if (_busy) return false;
     setState(() => _busy = true);
     try {
       final repo = context.read<ProductsRepository>();
@@ -429,22 +464,21 @@ class _StockTabState extends State<_StockTab> {
         'ลบสินค้า "${p.name}" (${p.partNo}) ?\nการลบจะไม่สามารถกู้คืนได้',
         danger: true,
       );
-      if (!ok || !mounted) return;
+      if (!ok || !mounted) return false;
       if (context.isDegraded) {
-        _showDegradedWarning();
-        return;
+        onRefused(_degradedMessage);
+        return false;
       }
       // Same guard + per-id error handling as the bulk path: an outbox
       // reference or a server refusal reaches the counter as Thai text.
       final result = await repo.deleteMany([p.id]);
       await _load();
-      if (!mounted) return;
       final reason = result.failed[p.id];
       if (reason != null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(reason)));
+        onRefused(reason);
+        return false;
       }
+      return true;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -588,11 +622,12 @@ class _StockTabState extends State<_StockTab> {
     );
   }
 
+  static const _degradedMessage =
+      'ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้';
+
   void _showDegradedWarning() {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้'),
-      ),
+      const SnackBar(content: Text(_degradedMessage)),
     );
   }
 
@@ -940,6 +975,23 @@ class _StockTabState extends State<_StockTab> {
                             ),
                           ),
                         ],
+                        // A searched code that is not in the list: add it
+                        // with the code filled in (same gating as เพิ่มสินค้า).
+                        if (_unmatchedCode case final code?
+                            when !isDegraded && !_busy) ...[
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            key: const Key('products-add-from-search'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.orange,
+                              foregroundColor: AppColors.white,
+                              minimumSize: const Size(0, 48),
+                            ),
+                            onPressed: () => _openEdit(null, partNo: code),
+                            icon: const Icon(Icons.add, size: 20),
+                            label: const Text(_addFromSearchLabel),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1057,9 +1109,12 @@ class _StockTabState extends State<_StockTab> {
     final (statusLabel, statusColor) = _stockStatus(p);
     return DataRow(
       selected: _selecting && _selected.contains(p.id),
-      onSelectChanged: _selecting && !_busy
-          ? (on) => _toggleOne(p.id, on)
-          : null,
+      // A tap on the row: toggles it while selecting, otherwise opens แก้ไข
+      // (owner 2026-11-30). The row's own buttons take their taps first.
+      // Offline, _openEdit says why instead of the tap doing nothing.
+      onSelectChanged: _selecting
+          ? (_busy ? null : (on) => _toggleOne(p.id, on))
+          : (_) => _openEdit(p),
       cells: [
         DataCell(
           Text(
@@ -1116,9 +1171,9 @@ class _StockTabState extends State<_StockTab> {
           ),
         ),
         DataCell(
-          Text(
-            baht(p.price),
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+          _priceText(
+            p,
+            const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
           ),
         ),
         DataCell(
@@ -1237,23 +1292,26 @@ class _StockTabState extends State<_StockTab> {
                   ),
                   onPressed: () => _printLabels(_products, [p.id]),
                 ),
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: 'ลบ',
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                  color: AppColors.error,
-                  style: IconButton.styleFrom(
-                    backgroundColor: AppColors.error.withValues(alpha: 0.1),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onPressed: isDegraded || _busy ? null : () => _delete(p),
-                ),
+                // ลบ is in แก้ไขสินค้า now (owner 2026-11-30).
               ],
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  /// The selling price; ฿0 in red with ยังไม่ตั้งราคา under it (a warning
+  /// only: whether a ฿0 price may be saved is the owner's call).
+  Widget _priceText(ProductRow p, TextStyle style) {
+    if (p.price != 0) return Text(baht(p.price), style: style);
+    return Column(
+      key: Key('price-unset-${p.id}'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(baht(p.price), style: style.copyWith(color: AppColors.error)),
+        const Text(_priceUnsetLabel, style: _priceUnsetStyle),
       ],
     );
   }
@@ -1351,7 +1409,11 @@ class _StockTabState extends State<_StockTab> {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: canPick ? () => _toggleOne(p.id, !picked) : null,
+        // Toggles while selecting, otherwise opens แก้ไข (owner 2026-11-30);
+        // offline, _openEdit says why instead of the tap doing nothing.
+        onTap: _selecting
+            ? (canPick ? () => _toggleOne(p.id, !picked) : null)
+            : () => _openEdit(p),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -1454,9 +1516,9 @@ class _StockTabState extends State<_StockTab> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  Text(
-                    baht(p.price),
-                    style: const TextStyle(
+                  _priceText(
+                    p,
+                    const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 20,
                       color: AppColors.orange,
@@ -1515,14 +1577,7 @@ class _StockTabState extends State<_StockTab> {
                       color: theme.colorScheme.primary,
                       onPressed: () => _printLabels(_products, [p.id]),
                     ),
-                    IconButton(
-                      tooltip: 'ลบ',
-                      icon: const Icon(Icons.delete_outline, size: 20),
-                      color: AppColors.error,
-                      onPressed: isDegraded || _busy
-                          ? null
-                          : () => _delete(p),
-                    ),
+                    // ลบ is in แก้ไขสินค้า now (owner 2026-11-30).
                   ],
                 ),
               ],
@@ -1961,16 +2016,54 @@ String productNameOrThai(String nameEn, String nameTh) {
   return en.isNotEmpty ? en : nameTh.trim();
 }
 
+// agent ร่าง — owner approval (iPad stock entry speed, 2026-11-30).
+const _saveNextLabel = 'บันทึกและเพิ่มต่อ';
+// agent ร่าง — owner approval
+const _addFromSearchLabel = 'เพิ่มสินค้ารหัสนี้';
+// agent ร่าง — owner approval
+const _priceUnsetLabel = 'ยังไม่ตั้งราคา';
+// agent ร่าง — owner approval
+String _savedNote(String name) => 'บันทึก $name แล้ว';
+
+/// add() refused a part number that exists (the scan check says the same).
+String _partNoTaken(String partNo) => 'รหัส "$partNo" มีอยู่แล้วในระบบ';
+
+const _priceUnsetStyle = TextStyle(
+  fontSize: 12,
+  color: AppColors.error,
+  fontWeight: FontWeight.w700,
+);
+
 class _ProductEditDialog extends StatefulWidget {
   final ProductRow? product; // null = new
+
+  /// A new product's รหัสสินค้า to start with (an unmatched search).
+  final String? partNo;
+
+  /// The list's products: a scanned code is checked against them, and
+  /// แบรนด์ suggests their brands.
+  final List<ProductRow> products;
   final List<String> categories;
   final Future<void> Function() onCategoriesChanged;
   final Future<void> Function() onImageChanged;
+
+  /// A scanned code that already exists: open this product's Edit (the
+  /// dialog closes itself first).
+  final ValueChanged<ProductRow>? onOpenExisting;
+
+  /// Edit only: ลบ (the list's own confirm and gating). Resolves true when
+  /// the product was deleted; a refusal is handed to the callback it gets.
+  final Future<bool> Function(void Function(String reason) onRefused)?
+  onDelete;
   const _ProductEditDialog({
     required this.product,
+    this.partNo,
+    this.products = const [],
     required this.categories,
     required this.onCategoriesChanged,
     required this.onImageChanged,
+    this.onOpenExisting,
+    this.onDelete,
   });
 
   @override
@@ -1983,6 +2076,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// บันทึก is then an update, never a second product).
   late ProductRow? _product = widget.product;
   bool get _isNew => _product == null;
+
+  /// Still the Add form: also while a new product's picture uploads after
+  /// add() (`_product` is set by then), but not once that upload failed.
+  bool get _addFlow => _isNew || (_uploadingImage && !_imageFailed);
   late List<String> _categories;
 
   /// เพิ่มสินค้าใหม่: the picked photo (shrunk), uploaded after add().
@@ -2004,6 +2101,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   static const _imageFailedBanner = 'บันทึกสินค้าแล้ว แต่อัปโหลดรูปไม่สำเร็จ';
   static const _skipImageLabel = 'ข้ามไปก่อน';
 
+  // agent ร่าง — owner approval (2026-11-30): the heading over ใช้กับรถรุ่น
+  // and สต็อกขั้นต่ำ, now at the end of the form.
+  static const _moreInfoTitle = 'ข้อมูลเพิ่มเติม';
+
   late final TextEditingController _partNo;
   late final TextEditingController _name;
   late final TextEditingController _nameTH;
@@ -2011,6 +2112,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   late final TextEditingController _compat;
   late final TextEditingController _stock;
   late final TextEditingController _minStock;
+
+  /// A new product's สต็อกขั้นต่ำ (owner 2026-11-30: 1, was 5). Add opens
+  /// with it and บันทึกและเพิ่มต่อ resets to it; existing products keep theirs.
+  static const _newMinStock = 1;
   late final TextEditingController _cost;
   late final TextEditingController _freight; // UI-only (margin calc)
   late final TextEditingController _price;
@@ -2031,6 +2136,47 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// under the dialog (and under the keyboard-shrunk dialog it is hidden).
   String? _saveError;
 
+  /// บันทึกและเพิ่มต่อ is the save running (its button shows the spinner).
+  bool _savingNext = false;
+
+  /// ลบ is running (its confirm is open, or the delete): no second one, no
+  /// save meanwhile.
+  bool _deleting = false;
+
+  /// บันทึกและเพิ่มต่อ saved at least one product here: the list reloads when
+  /// the dialog closes, whichever way.
+  bool _savedAny = false;
+
+  /// The name of the product บันทึกและเพิ่มต่อ saved last (the inline note).
+  String? _lastSaved;
+
+  /// Bumped on each reset for the next product: a fresh picture block.
+  int _formGen = 0;
+
+  /// The form body: back to the top for the next product.
+  final _formScroll = ScrollController();
+
+  /// The list's products plus the ones saved here (scan check, brands).
+  late final List<ProductRow> _known = List.of(widget.products);
+
+  /// แบรนด์ suggestions: the distinct non-empty brands of [_known] (first
+  /// spelling wins, case-insensitive), sorted. Built once; [_addKnown] keeps
+  /// it up to date.
+  late final List<String> _brands = _brandsOf(_known);
+
+  /// The scanned part number belongs to this product already.
+  ProductRow? _scanDup;
+
+  /// Number fields: their text is selected on focus, so typing replaces the
+  /// "0" / "1" instead of appending to it.
+  late final Set<TextEditingController> _selectOnFocus = {
+    _stock,
+    _minStock,
+    _cost,
+    _freight,
+    _price,
+  };
+
   /// Return/Next on the on-screen keyboard walks the text fields in this
   /// order (default traversal stops on the scan button / category dropdown
   /// and drops the keyboard). Filled in initState.
@@ -2045,7 +2191,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     super.initState();
     final p = widget.product;
     _categories = List<String>.from(widget.categories);
-    _partNo = TextEditingController(text: p?.partNo ?? '');
+    _partNo = TextEditingController(text: p?.partNo ?? widget.partNo ?? '');
     // A Thai-only product stores its Thai name in `name` too (see
     // productNameOrThai); show EN blank so editing doesn't look like the user typed it.
     // Lossless: saving with EN blank re-derives the same `name`.
@@ -2056,34 +2202,54 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     _brand = TextEditingController(text: p?.brand ?? '');
     _compat = TextEditingController(text: p?.compat ?? '');
     _stock = TextEditingController(text: p == null ? '0' : '${p.stock}');
-    _minStock = TextEditingController(text: '${p?.minStock ?? 5}');
+    _minStock = TextEditingController(
+      text: '${p?.minStock ?? _newMinStock}',
+    );
     _cost = TextEditingController(text: p == null ? '' : _numText(p.cost));
     _freight = TextEditingController(); // products carry no freight column
     _price = TextEditingController(text: p == null ? '' : _numText(p.price));
     _category =
         p?.category ??
         (_categories.isNotEmpty ? _categories.first : 'เครื่องยนต์');
+    // The form's order (owner 2026-11-30): the price fields right after
+    // the category, the less-used fields last.
     _nextOrder = [
       if (_isNew) _partNo,
       _name,
       _nameTH,
       _brand,
-      _compat,
-      if (_isNew) _stock,
-      _minStock,
-      _cost,
-      _freight,
       _price,
+      _cost,
+      // ค่าขนส่ง is skipped: it is not saved anywhere (margin only).
+      if (_isNew) _stock,
+      _compat,
+      _minStock,
     ];
-    for (final c in _nextOrder) {
+    for (final c in [..._nextOrder, _freight]) {
       _focus[c] = FocusNode();
+    }
+    for (final c in _selectOnFocus) {
+      final node = _focus[c];
+      if (node == null) continue; // สต็อก on edit: locked, no node
+      node.addListener(() {
+        if (!node.hasFocus) return;
+        // After the frame: the tap that focused the field places its caret
+        // first (the web build too), and would undo an earlier selection.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && node.hasFocus) _selectAll(c);
+        });
+      });
     }
     _loadTax();
   }
 
+  void _selectAll(TextEditingController c) =>
+      c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+
   /// The field after [c] in [_nextOrder] takes the focus (keyboard stays up).
   void _focusNext(TextEditingController c) {
-    final i = _nextOrder.indexOf(c);
+    // ค่าขนส่ง is out of the order; Next from it goes where ราคาทุน's does.
+    final i = _nextOrder.indexOf(c == _freight ? _cost : c);
     if (i < 0 || i + 1 >= _nextOrder.length) {
       _focus[c]?.unfocus();
       return;
@@ -2132,6 +2298,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     for (final n in _focus.values) {
       n.dispose();
     }
+    _formScroll.dispose();
     super.dispose();
   }
 
@@ -2180,11 +2347,14 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     });
   }
 
-  Future<void> _save() async {
+  /// [next] = บันทึกและเพิ่มต่อ: on success the form resets for the next
+  /// product instead of closing.
+  Future<void> _save({bool next = false}) async {
     if (_saving) return;
     setState(() {
       _triedSave = true;
       _saveError = null;
+      _lastSaved = null;
     });
     final partNo = _partNo.text.trim();
     final nameTH = _nameTH.text.trim();
@@ -2199,18 +2369,26 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _showSaveError('กรุณากรอกชื่อสินค้า');
       return;
     }
-    // A blank count is not a number: saving it as 0 / 5 would store what the
+    // A blank count is not a number: saving it as 0 / 1 would store what the
     // screen does not show.
     if (_countsMissing) {
       _showSaveError(_countsHint);
       return;
     }
     final repo = context.read<ProductsRepository>();
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _savingNext = next;
+    });
     try {
-      await _write(repo, partNo, name, nameTH);
+      await _write(repo, partNo, name, nameTH, next: next);
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _savingNext = false;
+        });
+      }
     }
   }
 
@@ -2218,8 +2396,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     ProductsRepository repo,
     String partNo,
     String name,
-    String nameTH,
-  ) async {
+    String nameTH, {
+    bool next = false,
+  }) async {
     if (_isNew) {
       final companion = ProductsCompanion.insert(
         id: '', // repo's add() overrides this with newUuid()
@@ -2243,10 +2422,12 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
       if (!mounted) return;
       if (result == null) {
-        _showSaveError('รหัส "$partNo" มีอยู่แล้วในระบบ');
+        _showSaveError(_partNoTaken(partNo));
         return;
       }
       _product = result;
+      _savedAny = true;
+      _addKnown(result);
     } else {
       // Strip stock + partNo from the patch (parity with the JSX).
       final patch = ProductsCompanion(
@@ -2273,16 +2454,88 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
     }
     if (_pendingJpeg != null) {
-      await _uploadPendingImage(repo);
+      await _uploadPendingImage(repo, next: next);
       return;
     }
-    if (mounted) Navigator.of(context).pop(true);
+    _done(next);
+  }
+
+  /// Saved (and its picture, if any): close, or for บันทึกและเพิ่มต่อ start
+  /// the next product in place.
+  void _done(bool next) {
+    if (!mounted) return;
+    if (next) {
+      _resetForNext();
+    } else {
+      Navigator.of(context).pop(true);
+    }
+  }
+
+  /// A fresh add for the next product: category and brand are kept (a run
+  /// of parts from one shelf); the rest goes back to how Add opens.
+  void _resetForNext() {
+    final saved = _product!;
+    for (final c in [
+      _partNo,
+      _name,
+      _nameTH,
+      _compat,
+      _cost,
+      _freight,
+      _price,
+    ]) {
+      c.clear();
+    }
+    _stock.text = '0';
+    _minStock.text = '$_newMinStock';
+    setState(() {
+      _lastSaved = saved.name;
+      _product = null;
+      _pendingJpeg = null;
+      _photoBusy = false;
+      _imageFailed = false;
+      _imageError = null;
+      _saveError = null;
+      _triedSave = false;
+      _scanDup = null;
+      _formGen++;
+    });
+    _focus[_partNo]?.requestFocus();
+    // The web build does not scroll a programmatically focused field into
+    // view: show the top of the form (รหัสสินค้า), not the empty price box.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _formScroll.hasClients) _formScroll.jumpTo(0);
+    });
+  }
+
+  /// What closing the dialog tells the list: reload when a product was
+  /// added here (also one whose picture failed).
+  bool get _closeResult => widget.product == null && (!_isNew || _savedAny);
+
+  /// A camera scan into รหัสสินค้า (Add only): an existing code is said at
+  /// once, with its Edit a tap away; a new one moves on to the name.
+  void _onScanned(String scanned) {
+    final code = scanned.trim(); // BarcodeScanButton trims too
+    if (code.isEmpty) return;
+    final lower = code.toLowerCase();
+    final dup = _known
+        .where((x) => x.partNo.toLowerCase() == lower)
+        .firstOrNull;
+    setState(() {
+      _partNo.text = code;
+      _scanDup = dup;
+      _saveError = null;
+    });
+    if (dup == null) _focusNext(_partNo);
   }
 
   /// The new product's picture, after add(): closes the dialog when it is
   /// up; otherwise the dialog stays open as the product's edit form, with the
   /// banner. A retry sends the same JPEG (the same idempotency key).
-  Future<void> _uploadPendingImage(ProductsRepository repo) async {
+  Future<void> _uploadPendingImage(
+    ProductsRepository repo, {
+    bool next = false,
+  }) async {
     final jpeg = _pendingJpeg!;
     setState(() {
       _uploadingImage = true;
@@ -2305,7 +2558,31 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
     }
     _pendingJpeg = null;
-    if (mounted) Navigator.of(context).pop(true);
+    if (mounted) setState(() => _uploadingImage = false);
+    _done(next);
+  }
+
+  /// ลบ: the list's confirm opens over this dialog; deleted → close, refused
+  /// → say why here.
+  Future<void> _deleteProduct() async {
+    final onDelete = widget.onDelete;
+    if (onDelete == null || _saving || _photoBusy || _deleting) return;
+    setState(() {
+      _deleting = true;
+      _saveError = null;
+    });
+    var deleted = false;
+    try {
+      deleted = await onDelete(_showSaveError);
+    } catch (e) {
+      // A throw (the delete or the reload after it): say why here, and ลบ
+      // works again.
+      _showSaveError(ServerErrorResolver.resolveCounterError(e));
+    } finally {
+      if (mounted && !deleted) setState(() => _deleting = false);
+    }
+    // false: the list already reloaded after the delete.
+    if (deleted && mounted) Navigator.of(context).pop(false);
   }
 
   Future<void> _retryImage() async {
@@ -2364,13 +2641,13 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
               child: Row(
                 children: [
                   Icon(
-                    _isNew ? Icons.add_box_outlined : Icons.edit_note,
+                    _addFlow ? Icons.add_box_outlined : Icons.edit_note,
                     color: AppColors.orange,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      _isNew ? 'เพิ่มสินค้าใหม่' : 'แก้ไขสินค้า',
+                      _addFlow ? 'เพิ่มสินค้าใหม่' : 'แก้ไขสินค้า',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -2382,6 +2659,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
             const Divider(height: 1),
             Flexible(
               child: SingleChildScrollView(
+                controller: _formScroll,
                 padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2391,6 +2669,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
               // until บันทึก sends it — also while that upload runs or after
               // it failed (never the edit-mode editor with a PUT of its own).
               ProductImageEditor(
+                // A new key per reset: the next product starts with no
+                // picture of the last one.
+                key: ValueKey(_formGen),
                 product: _isNew || _imageFailed || _pendingJpeg != null
                     ? null
                     : _product,
@@ -2399,7 +2680,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 onBusyChanged: (busy) {
                   if (mounted) setState(() => _photoBusy = busy);
                 },
-                enabled: !_saving && !_uploadingImage,
+                // Not while ลบ runs: a PUT racing the DELETE would 404 or
+                // leave the deleted product an orphan picture.
+                enabled: !_saving && !_uploadingImage && !_deleting,
               ),
               // Two columns that fill the dialog (one below 560 px): each
               // field used to be capped at 300 px, and 2 × 300 + 16 never fit
@@ -2431,13 +2714,15 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                               : 'รหัสไม่สามารถแก้ไขได้ (ผูกกับประวัติการขาย)',
                           // Camera scan fills the part number (new product only).
                           suffix: _isNew
-                              ? BarcodeScanButton(
-                                  onScanned: (v) =>
-                                      setState(() => _partNo.text = v),
-                                )
+                              ? BarcodeScanButton(onScanned: _onScanned)
                               : null,
                         ),
                       ),
+                      if (_scanDup case final dup?)
+                        SizedBox(
+                          width: c.maxWidth,
+                          child: _scanDupNote(dup),
+                        ),
                       // Either name is enough, so the pair is marked once.
                       SizedBox(
                         width: c.maxWidth,
@@ -2482,20 +2767,17 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                       ),
                       SizedBox(
                         width: w,
-                        child: _field('แบรนด์', _brand),
+                        child: _field('แบรนด์', _brand, suggestions: _brands),
                       ),
                       SizedBox(
                         width: w,
                         child: _categoryField(theme),
                       ),
+                      // ราคาขาย, ราคาทุน + ค่าขนส่ง and the margin, right
+                      // after the category (owner 2026-11-30).
                       SizedBox(
                         width: c.maxWidth,
-                        child: _field(
-                          'ใช้กับรถรุ่น',
-                          _compat,
-                          // owner-ratified 2026-10-12 — the vehicle search reads this text.
-                          hint: 'เช่น Toyota Hilux 2015-2020, Isuzu D-Max',
-                        ),
+                        child: _priceCalcBox(theme),
                       ),
                       SizedBox(
                         width: c.maxWidth,
@@ -2516,6 +2798,20 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                               : 'ใช้ปุ่ม "ปรับสต็อก" เพื่อเปลี่ยนสต็อกอย่างถูกต้อง',
                         ),
                       ),
+                      // The less-used fields, last.
+                      SizedBox(
+                        width: c.maxWidth,
+                        child: _sectionTitle(_moreInfoTitle),
+                      ),
+                      SizedBox(
+                        width: c.maxWidth,
+                        child: _field(
+                          'ใช้กับรถรุ่น',
+                          _compat,
+                          // owner-ratified 2026-10-12 — the vehicle search reads this text.
+                          hint: 'เช่น Toyota Hilux 2015-2020, Isuzu D-Max',
+                        ),
+                      ),
                       SizedBox(
                         width: w,
                         child: _field(
@@ -2531,14 +2827,38 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   );
                 },
               ),
-              const SizedBox(height: 16),
-              _priceCalcBox(theme),
                   ],
                 ),
               ),
             ),
             const Divider(height: 1),
             if (_imageFailed) _imageFailedBox(theme),
+            if (_lastSaved case final name?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle,
+                      size: 18,
+                      color: AppColors.successLight,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _savedNote(name),
+                        key: const Key('product-saved-note'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.successLight,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (_saveError != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
@@ -2554,19 +2874,72 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  // Edit only: ลบ moved here from the list's row/card (owner
+                  // 2026-11-30), disabled offline as it was there. Far left,
+                  // apart from ยกเลิก / บันทึก, so a missed tap never lands on
+                  // it; not during a picture upload (the PUT would race the
+                  // DELETE).
+                  if (widget.onDelete != null) ...[
+                    SyncStatusBuilder(
+                      builder: (context, _, isDegraded) => TextButton.icon(
+                        key: const Key('product-delete'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.error,
+                          minimumSize: const Size(0, 48),
+                        ),
+                        onPressed:
+                            isDegraded ||
+                                _saving ||
+                                _uploadingImage ||
+                                _photoBusy ||
+                                _deleting
+                            ? null
+                            : _deleteProduct,
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                        label: const Text('ลบ'),
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                  ],
+                  Expanded(
+              // Wraps on a narrow (split view) dialog instead of overflowing.
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 48),
                     ),
-                    // A product saved here (its picture failed) is in the
-                    // list now: reload it even on ยกเลิก.
-                    onPressed: () =>
-                        Navigator.of(context).pop(widget.product == null && !_isNew),
+                    // A product saved here (its picture failed, or by
+                    // บันทึกและเพิ่มต่อ) is in the list now: reload it even
+                    // on ยกเลิก.
+                    onPressed: () => Navigator.of(context).pop(_closeResult),
                     child: const Text('ยกเลิก'),
                   ),
-                  const SizedBox(width: 8),
+                  // Add only (never once the form turned into an edit after
+                  // a failed picture): save, then the next product.
+                  if (widget.product == null && _addFlow)
+                    OutlinedButton.icon(
+                      key: const Key('product-save-next'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.orange,
+                        side: const BorderSide(color: AppColors.orange),
+                        minimumSize: const Size(0, 48),
+                      ),
+                      onPressed: _saving || _photoBusy
+                          ? null
+                          : () => _save(next: true),
+                      icon: _saveIcon(_savingNext, Icons.playlist_add),
+                      label: Text(
+                        _uploadingImage && _savingNext
+                            ? _uploadingImageLabel
+                            : _saveNextLabel,
+                      ),
+                    ),
                   FilledButton.icon(
                     key: const Key('product-save'),
                     style: FilledButton.styleFrom(
@@ -2574,15 +2947,18 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                       foregroundColor: AppColors.white,
                       minimumSize: const Size(0, 48),
                     ),
-                    onPressed: _saving || _photoBusy ? null : _save,
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.check, size: 20),
-                    label: Text(_uploadingImage ? _uploadingImageLabel : 'บันทึก'),
+                    onPressed: _saving || _photoBusy || _deleting
+                        ? null
+                        : _save,
+                    icon: _saveIcon(_saving && !_savingNext, Icons.check),
+                    label: Text(
+                      _uploadingImage && !_savingNext
+                          ? _uploadingImageLabel
+                          : 'บันทึก',
+                    ),
+                  ),
+                ],
+              ),
                   ),
                 ],
               ),
@@ -2591,6 +2967,70 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         ),
       ),
     );
+  }
+
+  Widget _saveIcon(bool busy, IconData icon) => busy
+      ? const SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        )
+      : Icon(icon, size: 20);
+
+  /// The scanned code is taken: say so (the same words add() refuses with)
+  /// and offer that product's Edit.
+  Widget _scanDupNote(ProductRow dup) {
+    return Row(
+      key: const Key('product-scan-duplicate'),
+      children: [
+        Expanded(
+          child: Text(
+            _partNoTaken(_partNo.text),
+            style: const TextStyle(
+              color: AppColors.error,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          key: const Key('product-scan-open-existing'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+          onPressed: _saving
+              ? null
+              : () {
+                  widget.onOpenExisting?.call(dup);
+                  Navigator.of(context).pop(_closeResult);
+                },
+          icon: const Icon(Icons.edit, size: 18),
+          label: const Text('แก้ไข'),
+        ),
+      ],
+    );
+  }
+
+  static List<String> _brandsOf(List<ProductRow> products) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final p in products) {
+      final b = p.brand.trim();
+      if (b.isNotEmpty && seen.add(b.toLowerCase())) out.add(b);
+    }
+    out.sort(_byLower);
+    return out;
+  }
+
+  static int _byLower(String a, String b) =>
+      a.toLowerCase().compareTo(b.toLowerCase());
+
+  /// A product saved here: known to the scan check, its brand suggested.
+  void _addKnown(ProductRow p) {
+    _known.add(p);
+    final b = p.brand.trim();
+    final lower = b.toLowerCase();
+    if (b.isEmpty || _brands.any((x) => x.toLowerCase() == lower)) return;
+    final i = _brands.indexWhere((x) => _byLower(x, b) > 0);
+    _brands.insert(i < 0 ? _brands.length : i, b);
   }
 
   /// The product is saved, its picture is not: retry the same picture, or
@@ -2663,8 +3103,88 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     String? hint,
     String? error,
     Widget? suffix,
+    List<String>? suggestions,
   }) {
     final theme = Theme.of(context);
+    Widget input = TextField(
+      controller: ctrl,
+      enabled: enabled,
+      // A save is running: what is typed now would be lost to the reset
+      // (บันทึกและเพิ่มต่อ) or not be saved.
+      readOnly: _saving,
+      focusNode: _focus[ctrl],
+      textInputAction: TextInputAction.next,
+      onEditingComplete: () => _focusNext(ctrl),
+      // A count: digits only, so what the field shows is what is saved
+      // ("12.5" / "1,000" used to show and save as 0).
+      keyboardType: wholeNumber ? TextInputType.number : null,
+      inputFormatters: wholeNumber
+          ? [FilteringTextInputFormatter.digitsOnly]
+          : null,
+      // Re-check the marked fields as the user fixes them; an edit also
+      // clears the last refusal (and a scanned code's "already exists").
+      onChanged: (_) => setState(() {
+        _saveError = null;
+        if (ctrl == _partNo) _scanDup = null;
+      }),
+      decoration: InputDecoration(
+        isDense: true,
+        border: const OutlineInputBorder(),
+        helperText: hint,
+        helperMaxLines: 2,
+        errorText: error,
+        errorMaxLines: 2,
+        suffixIcon: suffix,
+      ),
+    );
+    if (suggestions != null) {
+      final field = input;
+      // Free text stays: Next/Return only moves on (never picks a
+      // suggestion); a tap on one fills it in.
+      input = RawAutocomplete<String>(
+        textEditingController: ctrl,
+        focusNode: _focus[ctrl],
+        optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
+        // A pick does not fire onChanged: clear the last refusal here too.
+        onSelected: (_) => setState(() => _saveError = null),
+        optionsBuilder: (v) {
+          final q = v.text.trim().toLowerCase();
+          if (q.isEmpty) return const <String>[];
+          return suggestions.where(
+            (b) => b.toLowerCase().contains(q) && b != v.text.trim(),
+          );
+        },
+        fieldViewBuilder: (_, _, _, _) => field,
+        optionsViewBuilder: (context, onSelected, options) => Material(
+          elevation: 4,
+          borderRadius: BorderRadius.circular(8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: SizedBox(
+              width: double.infinity,
+              child: ListView(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                children: [
+                  for (final o in options)
+                    InkWell(
+                      key: Key('brand-option-$o'),
+                      onTap: () => onSelected(o),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        child: Text(o),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -2686,31 +3206,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
           style: theme.textTheme.labelMedium,
         ),
         const SizedBox(height: 4),
-        TextField(
-          controller: ctrl,
-          enabled: enabled,
-          focusNode: _focus[ctrl],
-          textInputAction: TextInputAction.next,
-          onEditingComplete: () => _focusNext(ctrl),
-          // A count: digits only, so what the field shows is what is saved
-          // ("12.5" / "1,000" used to show and save as 0).
-          keyboardType: wholeNumber ? TextInputType.number : null,
-          inputFormatters: wholeNumber
-              ? [FilteringTextInputFormatter.digitsOnly]
-              : null,
-          // Re-check the marked fields as the user fixes them; an edit also
-          // clears the last refusal.
-          onChanged: (_) => setState(() => _saveError = null),
-          decoration: InputDecoration(
-            isDense: true,
-            border: const OutlineInputBorder(),
-            helperText: hint,
-            helperMaxLines: 2,
-            errorText: error,
-            errorMaxLines: 2,
-            suffixIcon: suffix,
-          ),
-        ),
+        input,
       ],
     );
   }
@@ -2802,21 +3298,44 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
             ],
           ),
           const SizedBox(height: 20),
-          Wrap(
-            spacing: 16,
-            runSpacing: 16,
+          // ราคาขาย first, then ราคาทุน with ค่าขนส่ง beside it (owner
+          // 2026-11-30); a Row, so ค่าขนส่ง never wraps away from ราคาทุน.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 396),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _calcInput('ราคาขาย ฿ (รวม VAT)', _price, accent: true),
+                  // A warning only: a ฿0 price still saves (owner's call).
+                  if (_fSell == 0)
+                    const Padding(
+                      key: Key('product-price-unset'),
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text(_priceUnsetLabel, style: _priceUnsetStyle),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                constraints: const BoxConstraints(minWidth: 160, maxWidth: 190),
-                child: _calcInput('ราคาทุน ฿', _cost),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 190),
+                  child: _calcInput('ราคาทุน ฿', _cost),
+                ),
               ),
-              Container(
-                constraints: const BoxConstraints(minWidth: 160, maxWidth: 190),
-                child: _calcInput('ค่าขนส่ง ฿', _freight),
-              ),
-              Container(
-                constraints: const BoxConstraints(minWidth: 160, maxWidth: 210),
-                child: _calcInput('ราคาขาย ฿ (รวม VAT)', _price, accent: true),
+              const SizedBox(width: 16),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 190),
+                  child: _calcInput('ค่าขนส่ง ฿', _freight),
+                ),
               ),
             ],
           ),
@@ -2946,6 +3465,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         TextField(
           controller: ctrl,
           focusNode: _focus[ctrl],
+          readOnly: _saving,
           textInputAction: TextInputAction.next,
           onEditingComplete: () => _focusNext(ctrl),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
