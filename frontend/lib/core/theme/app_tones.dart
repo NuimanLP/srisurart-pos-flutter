@@ -18,6 +18,9 @@ class AppTones {
     required this.success,
     required this.warning,
     required this.danger,
+    required this.action,
+    required this.onAction,
+    required this.disabledFill,
   });
 
   /// Secondary text: labels, part numbers, timestamps, hints.
@@ -35,12 +38,24 @@ class AppTones {
   /// Money short, errors, delete.
   final Color danger;
 
+  /// Fill and label of the "next step" button; the fill is at least 3:1 on
+  /// every surface, so on dark it is a light orange with a navy label.
+  final Color action;
+  final Color onAction;
+
+  /// Fill of a disabled button (its label is [muted]): close to the surface,
+  /// so it never stands out more than an enabled one.
+  final Color disabledFill;
+
   static const light = AppTones._(
     muted: AppColors.gray500,
     accent: AppColors.actionText,
     success: AppColors.forestGreen,
     warning: AppColors.warningText,
     danger: AppColors.error,
+    action: AppColors.action,
+    onAction: AppColors.white,
+    disabledFill: AppColors.gray200,
   );
 
   static const dark = AppTones._(
@@ -49,6 +64,9 @@ class AppTones {
     success: Color(0xFF8FD062),
     warning: AppColors.warningTextOnDark,
     danger: AppColors.errorTextOnDark,
+    action: Color(0xFFFF9A5C),
+    onAction: AppColors.navyDeep,
+    disabledFill: AppColors.navyLight,
   );
 
   static AppTones of(BuildContext context) =>

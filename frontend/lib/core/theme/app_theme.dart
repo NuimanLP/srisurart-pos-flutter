@@ -22,6 +22,9 @@ class AppTheme {
       onPrimary: AppColors.white,
       secondary: AppColors.navy,
       onSecondary: AppColors.white,
+      // Selected chips and segments.
+      secondaryContainer: AppColors.navy,
+      onSecondaryContainer: AppColors.white,
       surface: AppColors.surfaceLight,
       onSurface: AppColors.navy,
       onSurfaceVariant: AppTones.light.muted,
@@ -34,7 +37,10 @@ class AppTheme {
       error: AppTones.light.danger,
       onError: AppColors.white,
     );
-    return _base(scheme).copyWith(scaffoldBackgroundColor: AppColors.offWhite);
+    return _base(
+      scheme,
+      AppTones.light,
+    ).copyWith(scaffoldBackgroundColor: AppColors.offWhite);
   }
 
   static ThemeData get dark {
@@ -45,15 +51,20 @@ class AppTheme {
       onPrimary: AppColors.navy,
       secondary: AppTones.dark.muted,
       onSecondary: AppColors.navy,
+      secondaryContainer: AppColors.gray300,
+      onSecondaryContainer: AppColors.navy,
       surface: AppColors.surfaceDark,
       onSurfaceVariant: AppTones.dark.muted,
       error: AppTones.dark.danger,
       onError: AppColors.navyDeep,
     );
-    return _base(scheme).copyWith(scaffoldBackgroundColor: AppColors.bgDark);
+    return _base(
+      scheme,
+      AppTones.dark,
+    ).copyWith(scaffoldBackgroundColor: AppColors.bgDark);
   }
 
-  static ThemeData _base(ColorScheme scheme) {
+  static ThemeData _base(ColorScheme scheme, AppTones tones) {
     // Same shape google_fonts' `sarabunTextTheme()` produced: every Material
     // TextTheme role keeps its own size/weight/spacing, only the font family
     // changes. `Sarabun` is declared in pubspec.yaml with the 400/500 faces
@@ -105,10 +116,10 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.action,
-          foregroundColor: AppColors.white,
-          disabledBackgroundColor: AppColors.gray200,
-          disabledForegroundColor: AppColors.gray500,
+          backgroundColor: tones.action,
+          foregroundColor: tones.onAction,
+          disabledBackgroundColor: tones.disabledFill,
+          disabledForegroundColor: tones.muted,
         ).merge(button),
       ),
       outlinedButtonTheme: const OutlinedButtonThemeData(style: button),

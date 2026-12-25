@@ -49,7 +49,7 @@ lib/
   core/
     router/app_router.dart        ← GoRouter + AppRoutes constants (Contract — frozen)
     theme/app_theme.dart          ← AppTheme.light / AppTheme.dark (Schema)
-    theme/app_tones.dart          ← AppTones.of(context): text colours ≥ 4.5:1 in either theme; filled orange (AppColors.action) = the next step only
+    theme/app_tones.dart          ← AppTones.of(context): text colours ≥ 4.5:1 in either theme; fills of the "next step" (orange, the only filled orange) and disabled buttons
     theme/app_colors.dart         ← brand colors (Schema)
     utils/ids.dart                ← newUuid() (UUIDv7), docNo(prefix) (Schema); `newIdempotencyKey(prefix)` (idempotency keys only; was `newId`, #620)
     utils/money.dart              ← baht(), round2(), pointsFor() (Schema)
@@ -450,7 +450,7 @@ confirmations through `showConfirm`, never `showDialog` ad-hoc for yes/no.
 | `app_button.dart` | `AppButton({required String label, required VoidCallback? onPressed, AppButtonVariant variant = primary, IconData? icon, bool busy=false, bool fullWidth=false})`; named ctors `AppButton.secondary(...)`, `AppButton.danger(...)`; enum `AppButtonVariant { primary, secondary, danger }` | `AppButton(label: 'บันทึก', onPressed: _save, icon: Icons.save)` |
 | `app_card.dart` | `AppCard({String? title, Widget? trailing, required Widget child, EdgeInsetsGeometry padding = EdgeInsets.all(16)})` | `AppCard(title: 'สรุป', child: ...)` |
 | `app_text_field.dart` | `AppTextField({String? label, hint, TextEditingController? controller, String? initialValue, ValueChanged<String>? onChanged, VoidCallback? onSubmitted, bool numeric=false, autofocus=false, enabled=true, String? errorText, Widget? suffix, TextInputAction? textInputAction, int? maxLines=1})`; named ctor `AppTextField.numeric(...)` (decimal keyboard, digit/`.` filter) | `AppTextField.numeric(label: 'ราคา', controller: _price)` |
-| `payment_step.dart` | `PaymentStep({total, method, onMethodChanged, cashText, onCashChanged, onConfirm, onBack, mechanic, accounts, selectedAccount, onAccountSelected, submitting})` — values in, callbacks out; also `PaymentMethod`, `cashChange()`, `quickCashAmounts()` | checkout's payment step |
+| `payment_step.dart` | `PaymentStep({total, method, onMethodChanged, cashText, onCashChanged, onConfirm, onBack, mechanic, accounts, selectedAccount, onAccountSelected, submitting})` — values in, callbacks out; `onConfirm` is `Future<void> Function()?` and further presses are ignored until it completes; takes the physical keyboard for cash (Enter never confirms, scanner bursts are refused); also `PaymentMethod`, `cashChange()`, `quickCashAmounts()` | checkout's payment step |
 | `money_text.dart` | `MoneyText(num value, {bool emphasis=false, TextStyle? style, Color? color})` — uses `baht()`; `emphasis` = large bold price | `MoneyText(total, emphasis: true)` |
 | `confirm_dialog.dart` | `Future<bool> showConfirm(BuildContext context, String title, String message, {bool danger=false, String confirmLabel='ตกลง', String cancelLabel='ยกเลิก'})` — replaces JS `window.confirm` | `if (await showConfirm(context, 'ลบ', 'ยืนยัน?', danger: true)) ...` |
 | `empty_state.dart` | `EmptyState({IconData icon=Icons.inbox_outlined, required String message, String? hint, Widget? action})` | `const EmptyState(message: 'ยังไม่มีรายการ')` |

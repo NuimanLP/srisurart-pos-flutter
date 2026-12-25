@@ -469,7 +469,6 @@ class _StocktakePageState extends State<StocktakePage> {
           ),
           FilledButton.icon(
             key: const Key('stocktake-review'),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.orange),
             onPressed: changes.isEmpty
                 ? null
                 : () => setState(() => _reviewing = true),
@@ -653,9 +652,6 @@ class _StocktakePageState extends State<StocktakePage> {
               ),
               FilledButton.icon(
                 key: const Key('stocktake-apply'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.orange,
-                ),
                 onPressed: isDegraded || _applying || changes.isEmpty
                     ? null
                     : _apply,

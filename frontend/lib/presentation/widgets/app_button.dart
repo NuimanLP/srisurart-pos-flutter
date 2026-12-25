@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 
 enum AppButtonVariant { primary, secondary, danger }
 
@@ -53,6 +54,7 @@ class AppButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !busy;
+    final scheme = Theme.of(context).colorScheme;
     // Label always single-line + ellipsis so a long Thai label (or an enlarged
     // text scale) shrinks gracefully instead of overflowing the button / its
     // enclosing Row.
@@ -67,7 +69,7 @@ class AppButton extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final spinnerColor =
         variant != AppButtonVariant.secondary
-            ? AppColors.gray500
+            ? AppTones.of(context).muted
             : isDark
             ? AppColors.white
             : AppColors.navy;
@@ -94,13 +96,10 @@ class AppButton extends StatelessWidget {
     final Widget button;
     switch (variant) {
       case AppButtonVariant.primary:
+        // Colours (and every disabled one) come from the theme.
         button = FilledButton(
           onPressed: enabled ? onPressed : null,
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.action,
-            foregroundColor: AppColors.white,
-            disabledBackgroundColor: AppColors.gray200,
-            disabledForegroundColor: AppColors.gray500,
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
             minimumSize: _minSize,
             shape: RoundedRectangleBorder(
@@ -135,10 +134,8 @@ class AppButton extends StatelessWidget {
         button = FilledButton(
           onPressed: enabled ? onPressed : null,
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.error,
-            foregroundColor: AppColors.white,
-            disabledBackgroundColor: AppColors.gray200,
-            disabledForegroundColor: AppColors.gray500,
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
             minimumSize: _minSize,
             shape: RoundedRectangleBorder(
