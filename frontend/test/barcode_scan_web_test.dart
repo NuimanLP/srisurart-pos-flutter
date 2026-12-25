@@ -1,6 +1,8 @@
 // holdScannerCamera in a real browser: mobile_scanner 7.4.2 never stops its
-// camera tracks, so this must. Skipped by a plain `flutter test`; run it with
-//   flutter test --platform chrome test/barcode_scan_web_test.dart
+// camera tracks, so this must. Skipped by a plain `flutter test`, CI included.
+// `flutter test --platform chrome` does not load any suite on the dev PC
+// (2026-12-26), so build it as a page, serve build/web-t and read the console:
+//   flutter build web -t test/barcode_scan_web_test.dart -o build/web-t
 @TestOn('browser')
 library;
 

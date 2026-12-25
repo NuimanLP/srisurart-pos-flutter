@@ -109,7 +109,7 @@
   the scanner, then the camera — not while the AI fails (`_aiDown`). The scanner dialog turns its camera off before it answers — keep that
   (Android: a scanner stopping late unbinds the photo camera). 🔴 On the web `mobile_scanner` 7.4.2 never stops its camera tracks, neither
   in `stop()` nor in `dispose()`: `holdScannerCamera` (`barcode_scan_web.dart`) does it, on every way the dialog closes. Its test runs only
-  in a browser: `flutter test --platform chrome test/barcode_scan_web_test.dart`. New strings `agent ร่าง`.
+  in a browser, by hand, not in CI (how: the header of `test/barcode_scan_web_test.dart`). New strings `agent ร่าง`.
 
 ## Owner backup import (from the phase-1 "Still open" log)
 
