@@ -2,8 +2,10 @@
 // cash box, the pay button names the method), item 3 (no open shift is said up
 // front, by each build's own rule), item 12 (a parked bill is not an error).
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -17,9 +19,13 @@ import 'package:srisurart_pos/core/theme/app_colors.dart';
 import 'package:srisurart_pos/core/utils/money.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api/api_sales_repository.dart';
+import 'package:srisurart_pos/data/repositories/customers_repository.dart';
+import 'package:srisurart_pos/data/repositories/mechanics_repository.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
+import 'package:srisurart_pos/data/repositories/quotes_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
 import 'package:srisurart_pos/data/repositories/shifts_repository.dart';
+import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
@@ -28,6 +34,7 @@ import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 
 import 'support/checkout_actions.dart';
+import 'support/key_typing.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -50,6 +57,7 @@ void main() {
     body, {
     Size size = landscape,
     bool api = false,
+    Future<void> Function(AppDatabase db)? setup,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -69,12 +77,18 @@ void main() {
         ),
         GoRoute(
           path: '/cash-drawer',
-          builder: (_, _) => const Scaffold(body: Text('DRAWER PAGE')),
+          builder: (context, _) => Scaffold(
+            body: TextButton(
+              onPressed: () => context.go('/'),
+              child: const Text('DRAWER PAGE'),
+            ),
+          ),
         ),
       ],
     );
     addTearDown(router.dispose);
     await tester.runAsync(() async {
+      if (setup != null) await setup(db);
       final products = await ProductsRepository(db).getAll();
       await tester.pumpWidget(
         MultiRepositoryProvider(
@@ -135,7 +149,7 @@ void main() {
         expect(received.top, greaterThan(0));
         expect(received.bottom, lessThan(confirmTop));
 
-        await tapCash(tester, '100000');
+        await tapCash(tester, '1000');
         expect(onConfirm('ยังขาด'), findsNothing);
         final change = find.byKey(const ValueKey('cash-change'));
         expect(tester.getRect(change).bottom, lessThanOrEqualTo(confirmTop));
@@ -204,7 +218,7 @@ void main() {
         await settle(tester);
         if (api) await ShiftsRepository(db).openShift(500);
         await openPayment(tester);
-        await tapCash(tester, '100000');
+        await tapCash(tester, '1000');
         // Drift: the bill is saved. API: this mock server refuses it. Both
         // reload the products.
         await confirmPayment(tester);
@@ -243,4 +257,237 @@ void main() {
       expect(border.top.color, isNot(AppColors.error));
     });
   });
+
+  String cash(WidgetTester tester) =>
+      tester.widget<PaymentStep>(find.byType(PaymentStep)).cashText;
+
+  // ── A scan while the cash is being entered ──
+  for (final (name, code) in [
+    ('digits only', '8851234567890'),
+    ('letters and a dash', '04465-0K240'),
+  ]) {
+    for (final typed in ['', '60']) {
+      testWidgets('scan at the cash amount ($name, "$typed" already typed): '
+          'the item is added and the cash is unchanged', (tester) async {
+        await run(
+          tester,
+          setup: (db) async {
+            final other = (await ProductsRepository(db).getAll())[3];
+            await (db.update(db.products)..where((t) => t.id.equals(other.id)))
+                .write(ProductsCompanion(partNo: Value(code)));
+          },
+          (db, cart, products) async {
+            cart.add(products.first);
+            await settle(tester);
+            await openPayment(tester);
+            await typeKeys(tester, typed);
+            await keyPause(tester, 1000); // reaching for the scanner
+            await typeKeys(tester, '$code\n', gap: scannerGap);
+            await settle(tester);
+
+            expect(cart.state.map((l) => l.productId), [
+              products.first.id,
+              products.firstWhere((p) => p.partNo == code).id,
+            ]);
+            expect(cash(tester), typed);
+            expect(find.byType(AlertDialog), findsNothing);
+          },
+        );
+      });
+    }
+  }
+
+  testWidgets('an implausible cash amount asks before the sale is saved', (
+    tester,
+  ) async {
+    await run(tester, (db, cart, products) async {
+      cart.add(products.first);
+      await settle(tester);
+      await openPayment(tester);
+      await tapCash(tester, '90915');
+      await confirmPayment(tester);
+      expect(find.text('ตรวจจำนวนเงินที่รับ'), findsOneWidget);
+      // A scanner's Enter must not confirm it.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await SalesRepository(db).getSales(), isEmpty);
+      expect(cash(tester), '90915');
+
+      await confirmPayment(tester);
+      await tester.tap(find.text('ยืนยัน'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await settle(tester);
+      expect(await SalesRepository(db).getSales(), hasLength(1));
+    });
+  });
+
+  // ── A warning after a notice is a warning ──
+  bool warningIsRed(WidgetTester tester) {
+    final box = tester.widget<Container>(
+      find.byKey(const Key('checkout-warning')),
+    );
+    final border = (box.decoration! as BoxDecoration).border! as Border;
+    return border.top.color == AppColors.error;
+  }
+
+  Future<void> sellOut(AppDatabase db, String id) =>
+      (db.update(db.products)..where((t) => t.id.equals(id))).write(
+        const ProductsCompanion(stock: Value(0)),
+      );
+
+  testWidgets('park, the item sells out, resume: the warning is red', (
+    tester,
+  ) async {
+    await run(tester, (db, cart, products) async {
+      final p = products.first;
+      cart.add(p);
+      await settle(tester);
+      await tester.tap(find.text('พักบิล'));
+      await settle(tester);
+      expect(warningIsRed(tester), isFalse);
+      await sellOut(db, p.id);
+      await tester.tap(find.widgetWithText(ListTile, p.nameTH).last);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await settle(tester);
+      expect(find.textContaining('หมดสต็อก'), findsOneWidget);
+      expect(warningIsRed(tester), isTrue);
+    });
+  });
+
+  testWidgets('a quote whose item sold out, loaded after a park: the warning '
+      'is red', (tester) async {
+    await run(tester, (db, cart, products) async {
+      final p = products.first;
+      cart.add(p);
+      await settle(tester);
+      await tester.tap(find.text('พักบิล'));
+      await settle(tester);
+      await sellOut(db, p.id);
+      final quotes = QuotesRepository(db);
+      await quotes.saveQuote(
+        QuoteInput(
+          subtotal: p.price,
+          total: p.price,
+          items: [
+            QuoteLineInput(
+              productId: p.id,
+              name: p.name,
+              qty: 1,
+              price: p.price,
+            ),
+          ],
+        ),
+      );
+      final ctx = tester.element(find.byType(CheckoutScreen));
+      ctx.read<PendingQuoteCubit>().set((await quotes.getQuotes()).first);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await settle(tester);
+      expect(find.textContaining('หมดสต็อก'), findsOneWidget);
+      expect(warningIsRed(tester), isTrue);
+    });
+  });
+
+  // ── To the drawer and back in the middle of a bill ──
+  Future<void> toDrawer(WidgetTester tester) async {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await settle(tester);
+    await tester.tap(find.text('ไปหน้าลิ้นชัก'));
+    await settle(tester);
+    expect(find.byType(CheckoutScreen), findsNothing);
+  }
+
+  testWidgets('to the drawer and back keeps customer, mechanic, discount, '
+      'method and cash', (tester) async {
+    await run(tester, api: true, (db, cart, products) async {
+      final customer = (await CustomersRepository(db).getCustomers()).first;
+      final mechanic = (await MechanicsRepository(db).getMechanics()).first;
+      cart.add(products.first);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('pick-customer')));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(ListTile, customer.nameTH).first);
+      await settle(tester);
+      await pickBillMechanic(tester, mechanic.nameTH!);
+      await tester.tap(find.text('%'));
+      await settle(tester);
+      await tester.enterText(find.widgetWithText(TextField, '0'), '10');
+      await settle(tester);
+      final total = tester
+          .widget<Text>(find.byKey(const Key('checkout-grand-total')))
+          .data;
+      expect(total, baht(round2(cart.subtotal * 0.9)));
+      await openPayment(tester);
+      await tapCash(tester, '500');
+      await tester.tap(find.byKey(const ValueKey('pay-method-qr')));
+      await settle(tester);
+
+      await toDrawer(tester);
+      await tester.tap(find.text('DRAWER PAGE'));
+      await settle(tester);
+
+      expect(
+        tester.widget<Text>(find.byKey(const Key('checkout-grand-total'))).data,
+        total,
+      );
+      expect(find.textContaining(customer.nameTH), findsWidgets);
+      expect(find.textContaining(mechanic.nameTH!), findsWidgets);
+      await openPayment(tester);
+      final step = tester.widget<PaymentStep>(find.byType(PaymentStep));
+      expect(step.method, PaymentMethod.qr);
+      expect(step.cashText, '500');
+    });
+  });
+
+  testWidgets('a cleared cart (sign-out) takes the kept bill details with it', (
+    tester,
+  ) async {
+    await run(tester, api: true, (db, cart, products) async {
+      cart.add(products.first);
+      await settle(tester);
+      await openPayment(tester);
+      await tapCash(tester, '500');
+      await toDrawer(tester);
+      cart.clear();
+      await tester.tap(find.text('DRAWER PAGE'));
+      await settle(tester);
+      cart.add(products.first);
+      await settle(tester);
+      await openPayment(tester);
+      expect(cash(tester), isEmpty);
+    });
+  });
+
+  // ── The opened stock list on the real screen ──
+  for (final size in const [Size(390, 700), Size(390, 844), landscape]) {
+    testWidgets('${size.width.toInt()}x${size.height.toInt()}: 40 sold-out '
+        'items, list opened then collapsed, nothing overflows', (tester) async {
+      lowStockShownThisSession = false;
+      addTearDown(() => lowStockShownThisSession = true);
+      await run(
+        tester,
+        size: size,
+        setup: (db) async {
+          final p = (await ProductsRepository(db).getAll()).first;
+          for (var i = 0; i < 40; i++) {
+            await db
+                .into(db.products)
+                .insert(p.copyWith(id: 'x$i', partNo: 'X-$i', stock: 0));
+          }
+        },
+        (db, cart, products) async {
+          expect(tester.takeException(), isNull);
+          await tester.tap(find.text('ดูรายการ'));
+          await settle(tester);
+          expect(tester.takeException(), isNull);
+          expect(find.text('🛒 ไปหน้าสั่งซื้อ'), findsOneWidget);
+          await tester.tap(find.text('ย่อ'));
+          await settle(tester);
+          expect(tester.takeException(), isNull);
+          expect(find.text('ดูรายการ'), findsOneWidget);
+          expect(lowStockShownThisSession, isFalse);
+        },
+      );
+    });
+  }
 }

@@ -159,6 +159,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ..ignore();
     _loadCategories();
     _refreshParked();
+    final draft = _cart.takeDraft();
+    // A staged quote replaces the bill, so nothing of the old one stays.
+    if (draft != null && context.read<PendingQuoteCubit>().state == null) {
+      _restoreDraft(draft);
+    }
     _noShiftSub = context
         .read<SalesRepository>()
         .watchBlockedByNoShift()
@@ -309,6 +314,58 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String? get _saleAccountId =>
       _payMethod == 'โอน/QR' ? (_payAccountId ?? _qrAccount?.id) : null;
 
+  /// To the cash drawer with a bill open: this screen is rebuilt on the way
+  /// back, so what it holds is kept with the cart.
+  void _goToCashDrawer() {
+    _cart.keepDraft(
+      CheckoutDraft(
+        customer: _selectedCustomer,
+        mechanic: _selectedMechanic,
+        discountAmount: _discountAmount,
+        discountIsPct: _discountIsPct,
+        discountPct: _discountPct,
+        discountText: _discountCtrl.text,
+        payMethod: _payMethod,
+        payAccountId: _payAccountId,
+        cashText: _cashText,
+      ),
+    );
+    context.go(AppRoutes.cashDrawer);
+  }
+
+  void _restoreDraft(CheckoutDraft d) {
+    _selectedCustomer = d.customer;
+    _selectedMechanic = d.mechanic;
+    _discountAmount = d.discountAmount;
+    _discountIsPct = d.discountIsPct;
+    _discountPct = d.discountPct;
+    _discountCtrl.text = d.discountText;
+    _payMethod = d.payMethod;
+    _payAccountId = d.payAccountId;
+    _cashText = d.cashText;
+    unawaited(_refreshRestoredPeople());
+  }
+
+  /// The kept rows are as old as the trip: take the current ones (credit
+  /// balance, points), or none if deleted meanwhile.
+  Future<void> _refreshRestoredPeople() async {
+    try {
+      final customers = await _customersFuture;
+      final mechanics = await _mechanicsFuture;
+      if (!mounted) return;
+      setState(() {
+        _selectedCustomer = customers
+            .where((c) => c.id == _selectedCustomer?.id)
+            .firstOrNull;
+        _selectedMechanic = mechanics
+            .where((m) => m.id == _selectedMechanic?.id)
+            .firstOrNull;
+      });
+    } catch (_) {
+      // Unreadable lists: keep the rows as they were.
+    }
+  }
+
   Future<void> _refreshParked() async {
     try {
       final parked = await context.read<ParkedRepository>().getParked();
@@ -365,15 +422,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         : (d == d.truncateToDouble() ? d.toInt().toString() : d.toString());
   }
 
-  void _warn(String msg, {bool info = false}) {
-    setState(() {
-      _priceWarning = msg;
-      _warningIsInfo = info;
-    });
-  }
+  /// The only place that sets the message box, so the text and its tone always
+  /// change together. [info] = a plain notice, not a problem.
+  void _setWarning(String? msg, {bool info = false}) => setState(() {
+    _priceWarning = msg;
+    _warningIsInfo = info;
+  });
+
+  void _warn(String msg, {bool info = false}) => _setWarning(msg, info: info);
 
   void _clearWarn() {
-    if (_priceWarning != null) setState(() => _priceWarning = null);
+    if (_priceWarning != null) _setWarning(null);
   }
 
   CartCubit get _cart => context.read<CartCubit>();
@@ -463,11 +522,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       setState(() {
         _paying = false;
         if (cust != null) _selectedCustomer = cust;
-        if (res.issues.isNotEmpty) {
-          _priceWarning =
-              'สต็อกเปลี่ยนแปลงตั้งแต่ออกใบเสนอ:\n${res.issues.join('\n')}';
-        }
       });
+      if (res.issues.isNotEmpty) {
+        _setWarning(
+          'สต็อกเปลี่ยนแปลงตั้งแต่ออกใบเสนอ:\n${res.issues.join('\n')}',
+        );
+      }
     } finally {
       _consumingPendingQuote = false;
     }
@@ -476,11 +536,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // ── Cart state helpers ──
   void _clearSaleState() {
     _cart.clear();
+    _clearWarn(); // it was about that bill
     _setDiscountAmount(0);
     setState(() {
       _paying = false;
       _cashText = '';
-      _priceWarning = null; // it was about that bill
       _selectedCustomer = null;
       _selectedMechanic = null;
       _payMethod = 'เงินสด';
@@ -652,10 +712,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _payMethod = payMethod;
         _payAccountId = payAccountId;
         _pinPayAccount();
-        _priceWarning = issues.isNotEmpty
-            ? 'ข้อมูลเปลี่ยนระหว่างพักบิล:\n${issues.join('\n')}'
-            : null;
       });
+      _setWarning(
+        issues.isNotEmpty
+            ? 'ข้อมูลเปลี่ยนระหว่างพักบิล:\n${issues.join('\n')}'
+            : null,
+      );
     } catch (e) {
       if (!mounted) return;
       _alert('เรียกคืนบิลไม่สำเร็จ: ${_msg(e)}');
@@ -830,6 +892,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     setState(() => _submitting = true);
     try {
       if (!await _maySell()) return;
+      final cash = round2(total + change);
+      if (_payMethod == 'เงินสด' &&
+          isImplausibleCash(cash, total) &&
+          !await _confirmCash(cash, total)) {
+        return;
+      }
       // The counter's answer to 'ยืนยันขายเครดิต?', carried into SaleInput below.
       // It is a value rather than something the repository works out for itself
       // because consent cannot be re-derived: this screen tests the MechanicRow it
@@ -940,7 +1008,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         customerName: custName,
         customerPoints: custPoints,
         cashReceived: _payMethod == 'เงินสด'
-            ? round2(total + change)
+            ? cash
             : (_payMethod == 'เครดิตช่าง' ? 0 : total),
         change: _payMethod == 'เงินสด' ? change : 0,
       );
@@ -1010,6 +1078,35 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   String _msg(Object e) => ServerErrorResolver.resolveCounterError(e);
+
+  /// Cash far above the total ([isImplausibleCash]): a slip or a scanned code.
+  /// 'แก้ไข' has the focus, so a scanner's Enter cannot confirm.
+  Future<bool> _confirmCash(double cash, double total) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        // agent ร่าง — owner approval (title, text, แก้ไข)
+        title: const Text('ตรวจจำนวนเงินที่รับ'),
+        content: Text(
+          'รับเงิน ${baht(cash)}\n'
+          'ยอดบิล ${baht(total)}\n'
+          'เงินทอน ${baht(cash - total)}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ยืนยัน'),
+          ),
+          FilledButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('แก้ไข'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
 
   void _alert(String msg) {
     showDialog<void>(
@@ -1591,7 +1688,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           const SizedBox(width: 8),
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
-            onPressed: () => context.go(AppRoutes.cashDrawer),
+            onPressed: _goToCashDrawer,
             child: const Text('ไปหน้าลิ้นชัก'), // agent ร่าง — owner approval
           ),
         ],

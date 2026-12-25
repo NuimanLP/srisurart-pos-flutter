@@ -16,14 +16,18 @@ import 'package:flutter/widgets.dart';
 
 import 'payment_step.dart';
 
+/// Where the characters are going.
+enum ScanInto { number, text, nothing }
+
 /// Tells a scan from typing. Any of these is a scan:
 ///   • 4 or more characters less than 50 ms apart on average (a scanner takes
 ///     1-30 ms, a fast typist about 100);
-///   • 2 or more that fast, ended by Enter or Tab;
-///   • where only an amount may be typed: more than the 7 digits an amount can
-///     have, or 3 or more characters with a letter among them, without a pause.
+///   • 2 or more that fast, ended by Enter or Tab, unless typed into a text box
+///     (three keys rolled at once are a person's);
+///   • in a box for a number: more than the 7 digits an amount can have, or 3
+///     or more characters with a letter among them, without a pause.
 ///
-/// What gets through is a code of 2-3 digits with no Enter, and into an amount
+/// What gets through is a code of 2-3 digits with no Enter, and into a number
 /// one of up to 7 digits from a scanner slower than 50 ms a character.
 class ScanBurst {
   ScanBurst({
@@ -49,6 +53,7 @@ class ScanBurst {
   Duration _start = Duration.zero;
   Duration _last = Duration.zero;
   bool _scanning = false;
+  ScanInto _into = ScanInto.nothing;
   Timer? _timer;
 
   /// The current burst is a scan.
@@ -63,12 +68,13 @@ class ScanBurst {
     _scanning = false;
   }
 
-  /// A character key went down. True when it belongs to a scan. [amount]: it
-  /// was typed where only an amount belongs.
-  bool char(String c, Duration now, {required bool amount}) {
+  /// A character key went down. True when it belongs to a scan. [into] counts
+  /// for the first character of a burst.
+  bool char(String c, Duration now, ScanInto into) {
     if (!isRunning(now)) {
       _end();
       _start = now;
+      _into = into;
       onStart();
     }
     _text.write(c);
@@ -77,7 +83,7 @@ class ScanBurst {
     if (!_scanning) {
       final t = _text.toString();
       if ((t.length >= 4 && _isFast(now, t.length - 1)) ||
-          (amount &&
+          (_into == ScanInto.number &&
               (RegExp(r'^\d{8,}$').hasMatch(t) ||
                   (t.length >= 3 && RegExp(r'[^\d.,]').hasMatch(t))))) {
         _scanning = true;
@@ -91,7 +97,8 @@ class ScanBurst {
   /// Enter or Tab went down. True when it ended a scan.
   bool terminator(Duration now) {
     if (!isRunning(now)) return false;
-    if (!_scanning && _text.length >= 2 && _isFast(now, _text.length)) {
+    final enough = _into == ScanInto.text ? 4 : 2;
+    if (!_scanning && _text.length >= enough && _isFast(now, _text.length)) {
       _scanning = true;
       onDetected();
     }
@@ -192,14 +199,14 @@ class _ScanCatcherState extends State<ScanCatcher> {
     }
     final c = typedCharacter(event);
     if (c == null) return KeyEventResult.ignored;
-    final amount =
-        (_burst.isRunning(event.timeStamp) ? _field : _focusedField())
-            ?.widget
-            .keyboardType
-            .decimal ??
-        false;
+    final keyboard = _focusedField()?.widget.keyboardType;
+    final into = keyboard == null
+        ? ScanInto.nothing
+        : keyboard.index == TextInputType.number.index
+        ? ScanInto.number
+        : ScanInto.text;
     // "handled" keeps the rest of the code out of the field.
-    return _burst.char(c, event.timeStamp, amount: amount)
+    return _burst.char(c, event.timeStamp, into)
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }

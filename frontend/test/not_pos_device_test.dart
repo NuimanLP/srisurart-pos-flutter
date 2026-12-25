@@ -333,7 +333,7 @@ void main() {
         cart.add(products.firstWhere((x) => x.stock > 0));
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         await openPayment(tester);
-        await tapCash(tester, '100000');
+        await tapCash(tester, '1000');
         await confirmPayment(tester);
         final dialog = find.byType(AlertDialog);
         expect(
@@ -390,7 +390,7 @@ void main() {
         );
         await openPayment(tester);
         final before = tester.getRect(paymentConfirm);
-        await tapCash(tester, '100000');
+        await tapCash(tester, '1000');
         expect(find.text('เงินทอน'), findsOneWidget);
         final after = tester.getRect(paymentConfirm);
         expect(after, before);

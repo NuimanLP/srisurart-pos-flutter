@@ -302,7 +302,7 @@ void main() {
 
     Future<void> enterCash(WidgetTester tester) async {
       await openPayment(tester);
-      await tapCash(tester, '1000000');
+      await tapCash(tester, '1000');
     }
 
     Future<void> dismissAlert(WidgetTester tester) async {
@@ -392,7 +392,7 @@ void main() {
       cart.add(p);
       await settle(tester);
       await openPayment(tester);
-      await tapCash(tester, '1000000');
+      await tapCash(tester, '1000');
       sales.gate = Completer<void>();
       await tester.sendKeyEvent(LogicalKeyboardKey.f9);
       await tester.pump();

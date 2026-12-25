@@ -633,7 +633,7 @@ ssh mob04 'sudo -n -u deploy env -i HOME=/home/deploy PATH=/usr/bin:/bin /opt/po
 
    ✅ `rc=0` และมีไฟล์ `pos_backup.prom` · (ทางเลือก: ซ้อม pre-migrate dump ด้วย `BACKUP_VOLUMES=0` ลง `/opt/pos/backups-pre-migrate` — ไม่แตะ gauge)
 8. runner online → **approve** → ตรวจ §4 + `.current_sha` · log ของ run ต้องไม่มี `WARNING: /opt/pos/node-textfile …` (pre-flight ของ `deploy.yml`)
-   · tunnel `3300` → Gatus เขียวทุกตัว (platform-ui = 403 คือปกติ) · Grafana: 10 rule ไม่มี `Error`, "Nightly backup stale" = Normal ·
+   · tunnel `3300` → Gatus เขียวทุกตัว (platform-ui = 403 คือปกติ) · Grafana: 11 rule ไม่มี `Error`, "Nightly backup stale" = Normal ·
    Contact points → `discord` → **Test** เข้าช่อง · แล้ว cancel run ที่ยังรอค้าง
 
 **PDPA:** dump ใน `/opt/pos/backups-pre-migrate` มีข้อมูลลูกค้าทั้งร้าน — backup กลางคืนลบที่เกิน 30 วันให้ · อยู่บนดิสก์ VM เดียว · ระยะเก็บ = owner ตัดสิน
@@ -977,7 +977,7 @@ ssh -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 -L 3100:127.0.0.1:3100 -L 3200
 | `http://localhost:9090` | Prometheus | — |
 | `http://localhost:3100` | Bull-Board | `BULL_BOARD_USER`/`_PASSWORD` (owner) |
 | `http://localhost:3200` | platform-ui | platform admin (หลัง migration `1788652804600` ทุกคนต้อง login ใหม่ — ปกติ) |
-| `http://localhost:3300` | Gatus (**release 2026-10-17 — มีบน `mob04` แล้ว**, §2.6) — uptime ของทุก service (ต้องเขียวหลัง ~3 นาที) · Grafana → Alerting → Alert rules ต้องเห็น 10 rule ไม่มี `Error` (§10.5 ของ 07) | — (ผูก loopback เท่านั้น) |
+| `http://localhost:3300` | Gatus (**release 2026-10-17 — มีบน `mob04` แล้ว**, §2.6) — uptime ของทุก service (ต้องเขียวหลัง ~3 นาที) · Grafana → Alerting → Alert rules ต้องเห็น 11 rule ไม่มี `Error` (§10.5 ของ 07) | — (ผูก loopback เท่านั้น) |
 
 **4.6 แอปจริงในเบราว์เซอร์** — เปิด `https://172.30.58.20` (ในเครือข่ายคณะ, ต่อ VPN, หรือ Tailscale ที่ login เข้า tailnet ของร้าน — §1.2; ไม่ต้อง build APK ใหม่ เพราะที่อยู่/SAN เดิม) · คำเตือนใบรับรองบนเบราว์เซอร์เป็นเรื่อง **ปกติ** (`certgen` ออกใบจาก CA ส่วนตัวของ VM ซึ่งเบราว์เซอร์ไม่รู้จัก · แอป Android ฝัง `ca.crt` แล้วต่อได้ — ขั้นตอนครั้งเดียวของ owner: `07_CICD_DEPLOY.md` §5 "TLS") · `http://` redirect ไป `https://`
 

@@ -26,6 +26,11 @@ import '../../data/db/database.dart';
 import 'qr_payment_panel.dart';
 import 'scan_keys.dart';
 
+/// Cash that no customer hands over: the change would be ฿1,000 or more, so at
+/// least one whole note of the largest kind (฿1,000) was not needed. Exact
+/// money, the quick amounts and rounding up to any note all stay under it.
+bool isImplausibleCash(double cash, double total) => cash - total >= 1000;
+
 /// The payment methods. [label] is the text shown and also the exact value
 /// stored in `SaleInput.paymentMethod` — do not reword.
 enum PaymentMethod {
@@ -286,7 +291,7 @@ class _PaymentStepState extends State<PaymentStep> {
       return KeyEventResult.ignored;
     }
     if (down &&
-        !_burst.char(char, event.timeStamp, amount: true) &&
+        !_burst.char(char, event.timeStamp, ScanInto.number) &&
         cash &&
         !_locked &&
         RegExp(r'^[\d.]$').hasMatch(char)) {
