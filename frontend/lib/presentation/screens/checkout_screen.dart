@@ -30,6 +30,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -42,6 +43,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/product_image.dart';
 import '../../data/db/database.dart';
+import '../../data/repositories/api/api_wire.dart' show noOpenShiftForSale;
 import '../../data/repositories/customers_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
 import '../../data/repositories/mechanics_repository.dart';
@@ -95,6 +97,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _custSearchCtrl = TextEditingController();
   final _mechSearchCtrl = TextEditingController();
   final _cashCtrl = TextEditingController();
+  final _cashFocus = FocusNode();
+  final _paymentKey = GlobalKey();
+  // Pay was pressed with too little cash; cleared by the next cash input.
+  bool _cashShort = false;
+  // No shift is open and this build refuses a sale without one.
+  bool _blockedByNoShift = false;
+  StreamSubscription<bool>? _noShiftSub;
   final _discountCtrl = TextEditingController();
 
   String _search = '';
@@ -124,6 +133,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _submitting = false;
   bool _parkedBusy = false;
   String? _priceWarning;
+  bool _warningIsInfo = false; // a plain notice, not a problem
   bool _lowStockDismissed = false;
   bool _consumingPendingQuote = false;
 
@@ -146,6 +156,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _categoriesFuture = context.read<ProductsRepository>().getCategories();
     _parkedFuture = context.read<ParkedRepository>().getParked();
     _catColorsFuture = _loadCatColors();
+    // Subscribed here, not by a StreamBuilder: the body is rebuilt from scratch
+    // on every product reload, and the stream may be listened to only once.
+    _noShiftSub = context
+        .read<SalesRepository>()
+        .watchBlockedByNoShift()
+        .listen((blocked) => setState(() => _blockedByNoShift = blocked));
     _loadFavorites();
     _loadImageUrls();
     _loadAccounts();
@@ -367,8 +383,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _custSearchCtrl.dispose();
     _mechSearchCtrl.dispose();
     _cashCtrl.dispose();
+    _cashFocus.dispose();
     _discountCtrl.dispose();
     _accountsSub?.cancel();
+    _noShiftSub?.cancel();
     super.dispose();
   }
 
@@ -397,8 +415,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         : (d == d.truncateToDouble() ? d.toInt().toString() : d.toString());
   }
 
-  void _warn(String msg) {
-    setState(() => _priceWarning = msg);
+  void _warn(String msg, {bool info = false}) {
+    setState(() {
+      _priceWarning = msg;
+      _warningIsInfo = info;
+    });
   }
 
   void _clearWarn() {
@@ -505,6 +526,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void _clearSaleState() {
     _cart.clear();
     _cashCtrl.clear();
+    _cashShort = false;
     _setDiscountAmount(0);
     setState(() {
       _selectedCustomer = null;
@@ -609,7 +631,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (!mounted) return;
       _refreshParked();
       _clearSaleState();
-      _warn('⏸ พักบิลแล้ว — กดที่แถบด้านบนเพื่อเรียกคืน');
+      _warn('⏸ พักบิลแล้ว — กดที่แถบด้านบนเพื่อเรียกคืน', info: true);
     } catch (e) {
       if (!mounted) return;
       _alert('พักบิลไม่สำเร็จ: ${_msg(e)}');
@@ -635,7 +657,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (cart.isNotEmpty) {
         await parkedRepo.parkSale(_buildParkPayload(cart));
         if (!mounted) return;
-        _warn('⏸ พักบิลปัจจุบันถูกพักอัตโนมัติก่อนเรียกคืนบิลนี้');
+        _warn(
+          '⏸ พักบิลปัจจุบันถูกพักอัตโนมัติก่อนเรียกคืนบิลนี้',
+          info: true,
+        );
       }
       final lines = _decodeParkedLines(pk, fresh: fresh);
       final res = _validateItems(lines, fresh);
@@ -672,6 +697,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _refreshParked();
       _setDiscountAmount(discount);
       _cashCtrl.text = cash;
+      _cashShort = false;
       if (payMethod == 'โอน/QR') unawaited(_refreshAccounts());
       setState(() {
         _selectedCustomer = cust;
@@ -858,7 +884,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
     final cash = double.tryParse(_cashCtrl.text.trim()) ?? 0;
     if (_payMethod == 'เงินสด' && cash < total) {
-      _alert('รับเงินไม่ครบ');
+      // Say it at the cash box, which can be scrolled off the pane, instead of
+      // in a dialog. Focus synchronously: Safari opens the keyboard only from
+      // inside the tap.
+      setState(() => _cashShort = true);
+      _cashFocus.requestFocus();
+      _revealPayment();
       return;
     }
     // The counter's answer to 'ยืนยันขายเครดิต?', carried into SaleInput below.
@@ -1036,6 +1067,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   String _msg(Object e) => ServerErrorResolver.resolveCounterError(e);
 
+  /// Scroll the cart pane until the end of the payment section (cash box, quick
+  /// amounts, change) is in view; no move when it already is.
+  void _revealPayment() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _paymentKey.currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
+  /// The change row appears under the cash box, so keep it in view too.
+  void _onCashChanged() {
+    setState(() => _cashShort = false);
+    _revealPayment();
+  }
+
   void _alert(String msg) {
     showDialog<void>(
       context: context,
@@ -1110,6 +1160,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           return Column(
             children: [
               const NotPosDeviceBanner(),
+              _noShiftBanner(),
               _lowStockBanner(products),
               Expanded(
                 child: isWide
@@ -1239,6 +1290,43 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  // ── No open shift: said up front, not only when a sale is refused ──
+  Widget _noShiftBanner() {
+    // A non-POS device cannot open a shift; its own banner says so.
+    if (!_blockedByNoShift || isNotPosSession(context)) {
+      return const SizedBox.shrink();
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fg = isDark ? AppColors.warningTextOnDark : AppColors.warningText;
+    return Container(
+      key: const Key('no-shift-banner'),
+      color: isDark ? AppColors.warningBannerDark : AppColors.warningBanner,
+      padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+      child: Row(
+        children: [
+          Icon(Icons.lock_clock, color: fg, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              noOpenShiftForSale, // the refusal's own words
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
+            onPressed: () => context.go(AppRoutes.cashDrawer),
+            child: const Text('ไปหน้าลิ้นชัก'), // agent ร่าง — owner approval
+          ),
+        ],
       ),
     );
   }
@@ -1999,6 +2087,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         children: [
           Expanded(
             child: ListView(
+              // Keep the payment section built while it is scrolled off, so a
+              // short payment can focus the cash box ([_revealPayment]).
+              scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
               children: [
                 // Parked strip
                 FutureBuilder<List<ParkedSaleRow>>(
@@ -2033,7 +2124,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Widget _section({required Widget child}) => Container(
+  Widget _section({Key? key, required Widget child}) => Container(
+    key: key,
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     decoration: BoxDecoration(
       border: Border(
@@ -2717,18 +2809,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  /// The ⚠ message box ([_priceWarning]) with its close button. The light
+  /// The message box ([_priceWarning]) with its close button: red with ⚠, or
+  /// neutral for a plain notice ([_warningIsInfo]). The light
   /// theme uses the error red itself for the text: the dark theme's pale red
   /// is unreadable on a light pink box.
   Widget _warningBanner() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fg = isDark ? const Color(0xFFFF8B7A) : AppColors.error;
+    final scheme = Theme.of(context).colorScheme;
+    final info = _warningIsInfo;
+    final fg = info
+        ? scheme.onSurface
+        : (isDark ? const Color(0xFFFF8B7A) : AppColors.error);
     return Container(
       key: const Key('checkout-warning'),
       padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
       decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: isDark ? 0.15 : 0.08),
-        border: Border.all(color: AppColors.error),
+        color: info
+            ? scheme.surfaceContainerHigh
+            : AppColors.error.withValues(alpha: isDark ? 0.15 : 0.08),
+        border: Border.all(
+          color: info ? Theme.of(context).dividerColor : AppColors.error,
+        ),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -2737,7 +2838,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
-                '⚠ $_priceWarning',
+                info ? _priceWarning! : '⚠ $_priceWarning',
                 style: TextStyle(
                   color: fg,
                   fontSize: 13,
@@ -3289,6 +3390,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         : baseMethods;
 
     return _section(
+      key: _paymentKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -3321,6 +3423,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: _cashCtrl,
+              focusNode: _cashFocus,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -3329,6 +3432,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
               decoration: InputDecoration(
                 hintText: 'รับเงิน ฿…',
+                errorText:
+                    _cashShort &&
+                        (double.tryParse(_cashCtrl.text.trim()) ?? 0) < total
+                    ? 'รับเงินไม่ครบ'
+                    : null,
                 hintStyle: TextStyle(
                   fontSize: 20,
                   color: Theme.of(
@@ -3355,7 +3463,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   vertical: 14,
                 ),
               ),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _onCashChanged(),
             ),
             const SizedBox(height: 10),
             Row(
@@ -3585,7 +3693,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       borderRadius: BorderRadius.circular(8),
       onTap: () {
         _cashCtrl.text = v.toString();
-        setState(() {});
+        _onCashChanged();
       },
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -3770,7 +3878,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             child: Text(
                               _submitting
                                   ? 'กำลังบันทึก…'
-                                  : 'ชำระเงิน  ${baht(_total)}',
+                                  // agent ร่าง — owner approval
+                                  : 'ชำระเงิน  ${baht(_total)} · $_payMethod',
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 20,
