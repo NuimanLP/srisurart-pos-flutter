@@ -931,7 +931,8 @@ CREATE TABLE owner_review_items (
                  'void_offline','credit_override','shift_uncounted','date_flag','device_force_retired',
                  'receipt_renumbered',    -- ชนิดที่ 6 + ตั้งชื่อ ck_owner_review_items_kind: migration …4400 (owner 2026-09-25)
                  'quote_conflict',        -- ชนิดที่ 7: migration …4700 (owner 2026-10-03, 08 §6.1 — บิลออฟไลน์จากใบเสนอราคาที่ชน)
-                 'drawer_overdrawn_offline')), -- ชนิดที่ 8: migration …4800 (owner 2026-10-03, ต่อจาก PR #580 — เงินออกจากลิ้นชักตอนออฟไลน์เกินยอดที่ควรมี)
+                 'drawer_overdrawn_offline', -- ชนิดที่ 8: migration …4800 (owner 2026-10-03, ต่อจาก PR #580 — เงินออกจากลิ้นชักตอนออฟไลน์เกินยอดที่ควรมี)
+                 'product_created')),     -- ชนิดที่ 9: migration 1788652805400 (2026-12-25 — สินค้าที่คนไม่ใช่เจ้าของเพิ่ม, 02 §3.2.1)
   ref_id       UUID NOT NULL,
   details      JSONB NOT NULL DEFAULT '{}',
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),

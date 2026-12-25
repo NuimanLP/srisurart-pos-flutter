@@ -152,6 +152,34 @@ export function processSalePhoto(
   );
 }
 
+/**
+ * A photo for the AI field suggestion (`src/ai/`): the same guards and the same one slot, but
+ * one JPEG and no file — the result only lives until the model has answered. Re-encoding also
+ * drops EXIF, so a phone photo's GPS position never leaves this process.
+ */
+export function processAiPhoto(input: Buffer, slot: ImageSlotOptions = {}): Promise<Buffer> {
+  return guardedImage(
+    input,
+    async () => {
+      try {
+        return await sharp(input, {
+          failOn: 'error',
+          limitInputPixels: INPUT_PIXEL_LIMIT,
+          animated: false,
+        })
+          .rotate()
+          .resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: 'inside', withoutEnlargement: true })
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality: 88 })
+          .toBuffer();
+      } catch {
+        throw productImageInvalid();
+      }
+    },
+    slot,
+  );
+}
+
 export interface ImageSlotOptions {
   /**
    * Refuse with `503 IMAGE_BUSY` instead of queueing when this many jobs already wait behind
@@ -159,6 +187,8 @@ export interface ImageSlotOptions {
    * at a time, and a refusal there would drop the image) passes nothing and always waits.
    */
   maxWaiting?: number;
+  /** Aborted while still queued: the work is skipped when its turn comes. */
+  signal?: AbortSignal;
 }
 
 let slotTail: Promise<unknown> = Promise.resolve();
@@ -175,7 +205,7 @@ let slotJobs = 0;
  */
 export function withImageSlot<T>(
   work: () => Promise<T>,
-  { maxWaiting }: ImageSlotOptions = {},
+  { maxWaiting, signal }: ImageSlotOptions = {},
 ): Promise<T> {
   // Every job in the slot but the running one is waiting.
   const waiting = Math.max(0, slotJobs - 1);
@@ -183,7 +213,10 @@ export function withImageSlot<T>(
     return Promise.reject(imageBusy());
   }
   slotJobs++;
-  const run = slotTail.then(() => work()).finally(() => {
+  const run = slotTail.then(() => {
+    signal?.throwIfAborted();
+    return work();
+  }).finally(() => {
     slotJobs--;
   });
   slotTail = run.catch(() => undefined);
@@ -195,9 +228,18 @@ function processImage(
   limits: { previewSize: number; inputPixelLimit: number },
   slot: ImageSlotOptions,
 ): Promise<ProcessedImage> {
+  return guardedImage(input, () => encode(input, limits), slot);
+}
+
+/** Size and magic-number checks, then `work` in the one image slot. */
+function guardedImage<T>(
+  input: Buffer,
+  work: () => Promise<T>,
+  slot: ImageSlotOptions,
+): Promise<T> {
   if (input.length > PRODUCT_IMAGE_MAX_BYTES) return Promise.reject(productImageTooLarge());
   if (sniffImageType(input) === null) return Promise.reject(productImageInvalid());
-  return withImageSlot(() => encode(input, limits), slot);
+  return withImageSlot(work, slot);
 }
 
 async function encode(
