@@ -34,6 +34,9 @@ import 'package:srisurart_pos/presentation/repositories/repository_providers.dar
 import 'package:srisurart_pos/presentation/screens/cash_drawer_screen.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/device_role_banner.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
+
+import 'support/checkout_actions.dart';
 
 class _NoStorage implements TokenStorage {
   @override
@@ -302,11 +305,6 @@ void main() {
         expect(find.text(notPosDeviceMessage), findsOneWidget);
         cart.add(products.firstWhere((x) => x.stock > 0));
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
-        await tester.enterText(
-          find.widgetWithText(TextField, 'รับเงิน ฿…'),
-          '100000',
-        );
-        await tester.pumpAndSettle(const Duration(milliseconds: 100));
         await tester.tap(payButton);
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         final dialog = find.byType(AlertDialog);
@@ -334,13 +332,9 @@ void main() {
       ) async {
         cart.add(products.firstWhere((x) => x.stock > 0));
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
-        await tester.enterText(
-          find.widgetWithText(TextField, 'รับเงิน ฿…'),
-          '100000',
-        );
-        await tester.pumpAndSettle(const Duration(milliseconds: 100));
-        await tester.tap(payButton);
-        await tester.pumpAndSettle(const Duration(milliseconds: 100));
+        await openPayment(tester);
+        await tapCash(tester, '100000');
+        await confirmPayment(tester);
         final dialog = find.byType(AlertDialog);
         expect(
           find.descendant(of: dialog, matching: find.text(notPosDeviceMessage)),
@@ -388,39 +382,22 @@ void main() {
       await run(tester, size, null, (db, cart, products) async {
         cart.add(products.firstWhere((x) => x.stock > 0));
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
-        final before = tester.getRect(payButton);
-        expect(before.bottom, lessThanOrEqualTo(size.height));
-        // At this height the cash field sits below the fold of the panel's
-        // list: scroll the LIST (the pay button must not move with it).
-        final cashField = find.widgetWithText(TextField, 'รับเงิน ฿…');
-        // The right-hand panel's (400 px wide) own list: the tallest
-        // vertical Scrollable in that panel (the cart has a small inner one).
-        Rect rectOf(Element e) =>
-            tester.getRect(find.byElementPredicate((x) => x == e));
-        final panelLists =
-            find.byType(Scrollable).evaluate().where((e) {
-                final w = e.widget as Scrollable;
-                return w.axisDirection == AxisDirection.down &&
-                    rectOf(e).left >= size.width - 402;
-              }).toList()
-              ..sort((a, b) => rectOf(b).height.compareTo(rectOf(a).height));
-        // Jump rather than drag: a drag at the list's centre lands on the
-        // cart's inner list.
-        final position =
-            ((panelLists.first as StatefulElement).state as ScrollableState)
-                .position;
-        position.jumpTo(position.maxScrollExtent);
-        await tester.pumpAndSettle(const Duration(milliseconds: 100));
-        expect(cashField, findsOneWidget);
-        await tester.enterText(cashField, '100000');
-        await tester.pumpAndSettle(const Duration(milliseconds: 100));
-        expect(find.text('เงินทอน'), findsOneWidget);
-        final after = tester.getRect(payButton);
-        expect(after, before);
-        expect(after.bottom, lessThanOrEqualTo(size.height));
-        // Not inside the panel's scrolling list.
+        final bill = tester.getRect(payButton);
+        expect(bill.bottom, lessThanOrEqualTo(size.height));
         expect(
           find.ancestor(of: payButton, matching: find.byType(Scrollable)),
+          findsNothing,
+        );
+        await openPayment(tester);
+        final before = tester.getRect(paymentConfirm);
+        await tapCash(tester, '100000');
+        expect(find.text('เงินทอน'), findsOneWidget);
+        final after = tester.getRect(paymentConfirm);
+        expect(after, before);
+        expect(after.bottom, lessThanOrEqualTo(size.height));
+        // Not inside the step's scrolling part.
+        expect(
+          find.ancestor(of: paymentConfirm, matching: find.byType(Scrollable)),
           findsNothing,
         );
       });
@@ -435,6 +412,14 @@ void main() {
         // Totals rows also read ฿0; only a tappable chip is wrong.
         Finder chip(String label) =>
             find.ancestor(of: find.text(label), matching: find.byType(InkWell));
+        expect(chip('฿0'), findsNothing);
+        // An empty bill has no payment step to open.
+        await openPayment(tester);
+        expect(find.byType(PaymentStep), findsNothing);
+        expect(chip('฿0'), findsNothing);
+        cart.add(products.firstWhere((x) => x.stock > 0));
+        await tester.pumpAndSettle(const Duration(milliseconds: 100));
+        await openPayment(tester);
         expect(chip('฿0'), findsNothing);
         expect(chip('฿1,000'), findsWidgets);
       });

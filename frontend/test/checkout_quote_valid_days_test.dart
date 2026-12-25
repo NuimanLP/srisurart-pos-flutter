@@ -28,6 +28,8 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 
+import 'support/checkout_actions.dart';
+
 /// Records the `QuoteInput` the screen built, then delegates to the real
 /// (Drift-backed) `saveQuote` so the screen's normal success path — including
 /// its post-await `ScaffoldMessenger` snackbar — completes without needing a
@@ -112,7 +114,8 @@ void main() {
         );
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-        await tester.tap(find.widgetWithText(OutlinedButton, 'ใบเสนอราคา'));
+        await openBillMenu(tester);
+        await tester.tap(find.text('ใบเสนอราคา'));
         await tester.pumpAndSettle();
 
         expect(

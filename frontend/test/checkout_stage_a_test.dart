@@ -25,6 +25,9 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
+
+import 'support/checkout_actions.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -104,54 +107,55 @@ void main() {
   }
 
   for (final size in const [landscape, Size(834, 1210)]) {
-    testWidgets('${size.width.toInt()} px, 3 lines, cash short: the cash box is '
-        'brought on screen and focused, and the change stays in view', (
+    testWidgets('${size.width.toInt()} px, 3 lines, cash short: said on the '
+        'confirm button, which does nothing, and the change stays in view', (
       tester,
     ) async {
       await run(tester, size: size, (db, cart, products) async {
-        if (size.width < 1000 && find.text('ตะกร้า').evaluate().isNotEmpty) {
-          await tester.tap(find.text('ตะกร้า'));
-          await settle(tester);
-        }
+        await openBillTab(tester);
         products.where((p) => p.stock > 0).take(3).forEach(cart.add);
         await settle(tester);
 
-        final pay = find.textContaining('ชำระเงิน  ฿');
-        await tester.tap(pay);
+        await openPayment(tester);
+        final confirmTop = tester.getRect(paymentConfirm).top;
+        Finder onConfirm(String text) => find.descendant(
+          of: paymentConfirm,
+          matching: find.textContaining(text),
+        );
+        expect(onConfirm('ยังขาด ${baht(cart.subtotal)}'), findsOneWidget);
+        await tester.tap(paymentConfirm);
         await settle(tester);
-
-        final field = find.widgetWithText(TextField, 'รับเงิน ฿…');
-        final paneBottom = tester
-            .getRect(find.widgetWithText(OutlinedButton, 'พักบิล'))
-            .top;
         expect(find.byType(AlertDialog), findsNothing);
-        expect(find.text('รับเงินไม่ครบ'), findsOneWidget);
-        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
-        expect(tester.getRect(field).top, greaterThan(0));
-        expect(tester.getRect(field).bottom, lessThan(paneBottom));
-
-        await tester.enterText(field, '100000');
-        await settle(tester);
-        expect(find.text('รับเงินไม่ครบ'), findsNothing);
-        final change = find.byKey(const Key('cash-change'));
-        expect(tester.getRect(change).bottom, lessThanOrEqualTo(paneBottom));
         // Nothing was rung by the refused press.
         expect(await SalesRepository(db).getSales(), isEmpty);
+
+        final received = tester.getRect(
+          find.byKey(const ValueKey('cash-received')),
+        );
+        expect(received.top, greaterThan(0));
+        expect(received.bottom, lessThan(confirmTop));
+
+        await tapCash(tester, '100000');
+        expect(onConfirm('ยังขาด'), findsNothing);
+        final change = find.byKey(const ValueKey('cash-change'));
+        expect(tester.getRect(change).bottom, lessThanOrEqualTo(confirmTop));
       });
     });
   }
 
-  testWidgets('the pay button names the chosen method', (tester) async {
+  testWidgets('the confirm button names the chosen method', (tester) async {
     await run(tester, (db, cart, products) async {
       cart.add(products.firstWhere((p) => p.stock > 0));
       await settle(tester);
       final total = baht(cart.subtotal);
-      expect(find.text('ชำระเงิน  $total · เงินสด'), findsOneWidget);
-      await tester.ensureVisible(find.text('โอน/QR'));
+      expect(find.text('ชำระเงิน  $total'), findsOneWidget);
+      await openPayment(tester);
+      await tester.tap(find.byKey(const ValueKey('cash-exact')));
       await settle(tester);
-      await tester.tap(find.text('โอน/QR'));
+      expect(find.text('รับเงินสด $total'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('pay-method-qr')));
       await settle(tester);
-      expect(find.text('ชำระเงิน  $total · โอน/QR'), findsOneWidget);
+      expect(find.text('ได้รับเงินโอนแล้ว $total'), findsOneWidget);
     });
   });
 
@@ -199,19 +203,22 @@ void main() {
         cart.add(p);
         await settle(tester);
         if (api) await ShiftsRepository(db).openShift(500);
-        await tester.enterText(
-          find.widgetWithText(TextField, 'รับเงิน ฿…'),
-          '100000',
-        );
-        await settle(tester);
+        await openPayment(tester);
+        await tapCash(tester, '100000');
         // Drift: the bill is saved. API: this mock server refuses it. Both
-        // reload the products, which takes the whole body down and back.
-        await tester.tap(find.textContaining('ชำระเงิน  ฿'));
+        // reload the products.
+        await confirmPayment(tester);
         await Future<void>.delayed(const Duration(milliseconds: 200));
         await settle(tester);
         await tester.tap(find.text(api ? 'ตกลง' : 'ปิด'));
         await settle(tester);
         expect(tester.takeException(), isNull);
+        // A refused bill stays in the payment step, ready to send again.
+        expect(find.byType(PaymentStep), api ? findsOneWidget : findsNothing);
+        if (api) {
+          await tester.tap(find.byKey(const Key('payment-back')));
+          await settle(tester);
+        }
         expect(find.byKey(Key('pos-card-image-${p.id}')), findsOneWidget);
       });
     });
