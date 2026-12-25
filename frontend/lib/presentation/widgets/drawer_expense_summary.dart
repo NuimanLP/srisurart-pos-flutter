@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
@@ -185,7 +186,7 @@ class _DrawerExpenseSummaryViewState extends State<DrawerExpenseSummaryView> {
           Text(
             'นับเฉพาะรายการเงินออกที่บันทึกในเครื่องนี้',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.steelBlue,
+              color: AppTones.of(context).muted,
             ),
           ),
         ],
@@ -224,7 +225,7 @@ class _DrawerExpenseSummaryViewState extends State<DrawerExpenseSummaryView> {
                 Text(
                   '${thaiInt(count)} รายการ',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.steelBlue,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
               ],

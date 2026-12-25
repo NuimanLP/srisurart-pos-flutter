@@ -27,6 +27,11 @@ class AppColors {
   static const Color orangeDark = Color(0xFFC04E10);
   static const Color orangeLight = Color(0xFFFF7A35);
 
+  // Next step: the main button's fill (white on it 4.91:1; on [orange] it is
+  // 3.43) and the same idea as text on a light page. Nothing else is orange.
+  static const Color action = Color(0xFFC24A0E);
+  static const Color actionText = Color(0xFFA8480C);
+
   // Neutral
   static const Color white = Color(0xFFFFFFFF);
   static const Color gray100 = Color(0xFFEDF0F4);
@@ -40,6 +45,7 @@ class AppColors {
   // Surfaces (semantic)
   static const Color surfaceLight = offWhite;
   static const Color surfaceLightAlt = Color(0xFFF5F0E6);
+  static const Color surfaceLightStrong = Color(0xFFF1EBDF);
   static const Color surfaceDark = navyMid;
   static const Color bgDark = navy;
 

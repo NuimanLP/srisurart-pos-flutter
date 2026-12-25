@@ -8,8 +8,6 @@
 
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_colors.dart';
-
 /// Shows a modal confirmation. Resolves to true on ตกลง, false on ยกเลิก /
 /// dismiss. [confirmLabel] / [cancelLabel] override the default Thai labels.
 Future<bool> showConfirm(
@@ -28,9 +26,9 @@ Future<bool> showConfirm(
       // does not look like an everyday "OK".
       scrollable: true,
       icon: danger
-          ? const Icon(
+          ? Icon(
               Icons.warning_amber_rounded,
-              color: AppColors.error,
+              color: Theme.of(ctx).colorScheme.error,
               size: 32,
             )
           : null,
@@ -42,10 +40,12 @@ Future<bool> showConfirm(
           child: Text(cancelLabel),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: danger ? AppColors.error : AppColors.orange,
-            foregroundColor: AppColors.white,
-          ),
+          style: danger
+              ? FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error,
+                  foregroundColor: Theme.of(ctx).colorScheme.onError,
+                )
+              : null,
           onPressed: () => Navigator.of(ctx).pop(true),
           child: Text(confirmLabel),
         ),
