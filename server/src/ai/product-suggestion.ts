@@ -95,13 +95,30 @@ const NULLISH = new Set([
   '', '-', 'null', 'none', 'n/a', 'unknown', 'ไม่มี', 'ไม่มีข้อมูล', 'ไม่ใช่', 'ไม่ทราบ',
 ]);
 
-const UNIT_WORDS =
-  'ml|cc|l|ltr|g|kg|mg|oz|gal|lb|mm|cm|m|km|in|inch|v|w|a|ah|hz|psi|bar|t|มล\\.?|ล\\.?|ลิตร|กก\\.?|ก\\.?|กรัม|มม\\.?|ซม\\.?|นิ้ว|ชิ้น';
-/** The word after a number that makes it a size. */
-const UNIT = new RegExp(`^(${UNIT_WORDS})$`, 'i');
-const GRADE = /^\d+w-?\d+$/i;
-/** A printed size, rating or oil grade in one word: digits, but not a code. */
-const MEASURE = new RegExp(`^(\\d+([.,/]\\d+)*(${UNIT_WORDS})|${GRADE.source.slice(1, -1)})$`, 'i');
+/** What makes the number before it a size. Lower case, without the Thai abbreviations' dot. */
+const UNITS = new Set([
+  'ml', 'cc', 'l', 'ltr', 'g', 'kg', 'mg', 'oz', 'gal', 'lb', 'mm', 'cm', 'm', 'km', 'in', 'inch',
+  'v', 'w', 'a', 'ah', 'hz', 'psi', 'bar', 't',
+  'มล', 'ล', 'ลิตร', 'กก', 'ก', 'กรัม', 'มม', 'ซม', 'นิ้ว', 'ชิ้น',
+]);
+const DOTTED_UNITS = new Set(['มล.', 'ล.', 'กก.', 'ก.', 'มม.', 'ซม.']);
+const isUnit = (word: string) => UNITS.has(word.toLowerCase()) || DOTTED_UNITS.has(word);
+
+/** An oil grade: `10W-40`. Four digits a side, because five are a code. */
+const GRADE = /^\d{1,4}w-?\d{1,4}$/i;
+
+/** A printed size, rating or oil grade in one word (`1.5L`, `1/2in`, `500มล.`): digits, but not a code. */
+function isMeasure(word: string): boolean {
+  if (GRADE.test(word)) return true;
+  // The unit is what follows the last digit; before it, digit groups joined by one `.`, `,` or `/`.
+  let end = word.length;
+  while (end > 0 && !/\d/.test(word[end - 1])) end--;
+  return (
+    isUnit(word.slice(end)) &&
+    word.slice(0, end).split(/[.,/]/).every((group) => /^\d+$/.test(group))
+  );
+}
+
 /** This many digits is a code, whatever surrounds them. */
 const CODE_DIGITS = 5;
 
@@ -222,8 +239,8 @@ function withoutCodes(
   const isNumber = (i: number) => words[i].w !== '' && !words[i].hasLetter;
   const isSize = (i: number) =>
     digits(words[i].w) < CODE_DIGITS &&
-    (MEASURE.test(words[i].bare) ||
-      (isNumber(i) && i + 1 < words.length && UNIT.test(words[i + 1].bare)));
+    (isMeasure(words[i].bare) ||
+      (isNumber(i) && i + 1 < words.length && isUnit(words[i + 1].bare)));
   const dropped = new Set<number>();
   let doubtful = false;
   const drop = (from: number, to: number) => {

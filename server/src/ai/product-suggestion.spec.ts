@@ -104,6 +104,20 @@ describe('parseSuggestion', () => {
     expect(name('Brake Fluid DOT 4 500 ml')).toEqual(['Brake Fluid DOT 4 500 ml', false]);
   });
 
+  it.each([
+    '10W-40', '0w30', '1/2in', '1.5L', '1,000ml', '500มล.', '500มล', '4ลิตร', '1.5 L', '1/2 in', '500 มล.', '12V', '946 ML',
+  ])('knows %s as a size, not a code', (size) => {
+    expect(parse({ name_en: `Part ${size}`, name_th: `น้ำมัน ${size}` })).toMatchObject({
+      name: `Part ${size}`,
+      nameTH: `น้ำมัน ${size}`,
+      unsure: [],
+    });
+  });
+
+  it.each(['1..5L', '1.5X', 'L500', '10W-40X', '1/2/in', 'W-40'])('does not take %s for a size', (word) => {
+    expect(parse({ name_en: `Part ${word}` }).unsure).toEqual(['name']);
+  });
+
   it('reads Thai and full-width digits and letters as the ASCII they stand for', () => {
     const r = parse({
       name_en: 'Oil ０８８８６０２５００５ ＢＲ８ＥＳ １ L',
