@@ -3,11 +3,12 @@
 // 13 px and shared buttons at least 48 px tall.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:srisurart_pos/core/theme/app_colors.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/core/theme/app_tones.dart';
 import 'package:srisurart_pos/presentation/widgets/app_button.dart';
+import 'package:srisurart_pos/presentation/widgets/confirm_dialog.dart';
 import 'package:srisurart_pos/presentation/widgets/status_chip.dart';
 
 double _contrast(Color a, Color b) {
@@ -72,13 +73,15 @@ void main() {
             filled.backgroundColor!.resolve(states)!,
           );
         }
-        _expectAA('danger button', AppColors.white, AppColors.error);
       });
 
       test('orange is the next step only', () {
         final filled = theme.filledButtonTheme.style!;
-        expect(filled.backgroundColor!.resolve({}), AppColors.action);
-        expect(s.primary, isNot(anyOf(AppColors.orange, AppColors.action)));
+        final fill = filled.backgroundColor!.resolve({})!;
+        expect(HSVColor.fromColor(fill).hue, inInclusiveRange(15, 25));
+        for (final c in [s.primary, s.secondary, s.secondaryContainer]) {
+          expect(HSVColor.fromColor(c).hue, greaterThan(180));
+        }
       });
 
       test('no shared text style is under 13 px, all in Sarabun', () {
@@ -96,6 +99,173 @@ void main() {
         }
       });
 
+      // What is painted, not what the theme promises: AppButton and the
+      // confirm dialog could override it.
+      testWidgets('buttons: enabled stands out, disabled does not', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  AppButton(label: 'primary', onPressed: () {}),
+                  AppButton.danger(label: 'danger', onPressed: () {}),
+                  AppButton.secondary(label: 'secondary', onPressed: () {}),
+                  FilledButton(onPressed: () {}, child: const Text('plain')),
+                  const AppButton(label: 'primary off', onPressed: null),
+                  const AppButton.danger(label: 'danger off', onPressed: null),
+                  const FilledButton(onPressed: null, child: Text('plain off')),
+                ],
+              ),
+            ),
+          ),
+        );
+        (Color, Color) painted(String label) {
+          final text = find.text(label);
+          final fill = tester
+              .widget<Material>(
+                find.ancestor(of: text, matching: find.byType(Material)).first,
+              )
+              .color!;
+          return (
+            tester.renderObject<RenderParagraph>(text).text.style!.color!,
+            fill,
+          );
+        }
+
+        final backs = {
+          'page': theme.scaffoldBackgroundColor,
+          'card': s.surfaceContainerLow,
+          'surface': s.surface,
+          'dialog': s.surfaceContainerHigh,
+        };
+        for (final kind in ['primary', 'danger', 'plain']) {
+          final (label, fill) = painted(kind);
+          final (offLabel, offFill) = painted('$kind off');
+          _expectAA(kind, label, fill);
+          _expectAA('$kind off', offLabel, offFill);
+          for (final b in backs.entries) {
+            final on = _contrast(fill, b.value);
+            expect(on, greaterThanOrEqualTo(3), reason: '$kind / ${b.key}');
+            expect(
+              _contrast(offFill, b.value),
+              lessThan(on / 1.5),
+              reason: '$kind off / ${b.key}',
+            );
+          }
+        }
+        for (final b in backs.entries) {
+          _expectAA('secondary / ${b.key}', painted('secondary').$1, b.value);
+        }
+      });
+
+      testWidgets('confirm dialog buttons', (tester) async {
+        for (final danger in [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () =>
+                      showConfirm(context, 'title', 'message', danger: danger),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          );
+          await tester.tap(find.text('open'));
+          await tester.pumpAndSettle();
+          final ok = find.text('ตกลง');
+          final fill = tester
+              .widget<Material>(
+                find.ancestor(of: ok, matching: find.byType(Material)).first,
+              )
+              .color!;
+          _expectAA(
+            'confirm danger=$danger',
+            tester.renderObject<RenderParagraph>(ok).text.style!.color!,
+            fill,
+          );
+          expect(
+            _contrast(fill, s.surfaceContainerHigh),
+            greaterThanOrEqualTo(3),
+          );
+          await tester.tap(find.text('ยกเลิก'));
+          await tester.pumpAndSettle();
+        }
+      });
+
+      testWidgets('selected chips and segments read and stand out', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  for (final on in [true, false])
+                    ChoiceChip(
+                      label: Text('chip $on'),
+                      selected: on,
+                      onSelected: (_) {},
+                    ),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: true, label: Text('seg true')),
+                      ButtonSegment(value: false, label: Text('seg false')),
+                    ],
+                    selected: const {true},
+                    onSelectionChanged: (_) {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Color label(String t) => tester
+            .renderObject<RenderParagraph>(find.text(t))
+            .text
+            .style!
+            .color!;
+        final chip = tester
+            .widgetList<Ink>(
+              find.ancestor(
+                of: find.text('chip true'),
+                matching: find.byType(Ink),
+              ),
+            )
+            .first;
+        final chipFill = (chip.decoration! as ShapeDecoration).color!;
+        final segFill = tester
+            .widget<Material>(
+              find
+                  .ancestor(
+                    of: find.text('seg true'),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            )
+            .color!;
+        for (final (what, fg, fill) in [
+          ('chip', label('chip true'), chipFill),
+          ('segment', label('seg true'), segFill),
+        ]) {
+          _expectAA('selected $what', fg, fill);
+          expect(
+            _contrast(fill, s.surface),
+            greaterThanOrEqualTo(3),
+            reason: '$what: $fill',
+          );
+        }
+        for (final t in ['chip false', 'seg false']) {
+          _expectAA(t, label(t), s.surface);
+        }
+      });
+
       testWidgets(
         'shared buttons are at least 48 px tall; chip label reads',
         (tester) async {
@@ -110,10 +280,7 @@ void main() {
                       OutlinedButton(onPressed: () {}, child: const Text('ก')),
                       TextButton(onPressed: () {}, child: const Text('ก')),
                       ElevatedButton(onPressed: () {}, child: const Text('ก')),
-                      IconButton(
-                        onPressed: () {},
-                        icon: const Icon(Icons.add),
-                      ),
+                      IconButton(onPressed: () {}, icon: const Icon(Icons.add)),
                       AppButton(label: 'ก', onPressed: () {}),
                       AppButton.secondary(label: 'ก', onPressed: () {}),
                       AppButton.danger(label: 'ก', onPressed: null),

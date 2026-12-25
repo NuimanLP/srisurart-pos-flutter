@@ -736,7 +736,12 @@ class _AccountTab extends StatelessWidget {
                                   ),
                                   FilledButton(
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: AppColors.error,
+                                      backgroundColor: Theme.of(
+                                        ctx,
+                                      ).colorScheme.error,
+                                      foregroundColor: Theme.of(
+                                        ctx,
+                                      ).colorScheme.onError,
                                     ),
                                     onPressed: () =>
                                         Navigator.of(ctx).pop(true),

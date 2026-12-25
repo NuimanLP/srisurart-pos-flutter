@@ -568,7 +568,9 @@ class _FilterBar extends StatelessWidget {
             runSpacing: 6,
             children: _labels.entries.map((e) {
               final active = filter == e.key;
-              final fg = active ? AppColors.white : AppTones.of(context).muted;
+              final fg = active
+                  ? Theme.of(context).colorScheme.onSecondaryContainer
+                  : AppTones.of(context).muted;
               return ChoiceChip(
                 // The count sits in its own Text so the label stays findable
                 // as-is; it tells staff whether a filter is worth opening.
@@ -580,7 +582,7 @@ class _FilterBar extends StatelessWidget {
                     Text(
                       '${counts[e.key] ?? 0}',
                       style: TextStyle(
-                        color: fg.withValues(alpha: 0.85),
+                        color: fg,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -588,7 +590,6 @@ class _FilterBar extends StatelessWidget {
                 ),
                 selected: active,
                 showCheckmark: false,
-                selectedColor: AppColors.orange,
                 labelStyle: TextStyle(color: fg, fontWeight: FontWeight.w700),
                 onSelected: (_) => onFilter(e.key),
               );

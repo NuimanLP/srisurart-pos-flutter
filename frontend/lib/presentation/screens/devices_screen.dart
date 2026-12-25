@@ -1234,7 +1234,10 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
           child: const Text('ยกเลิก'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
           onPressed: _busy ? null : _submit,
           child: Text(_busy ? 'กำลังปลดเครื่อง...' : 'ยืนยันปลดระวางเครื่อง'),
         ),
