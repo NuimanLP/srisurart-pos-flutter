@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '../config/config.js';
+import { withImageSlot } from '../product-images/image-pipeline.js';
 import { AI_MAX_IN_FLIGHT, ProductSuggestionService } from './product-suggestion.service.js';
 
 const SECRET_TEXT = 'TEXT-READ-FROM-PHOTO';
@@ -33,11 +34,12 @@ async function ollama(handler: (req: IncomingMessage, res: ServerResponse) => vo
   await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
-const service = (baseUrl?: string, timeoutMs = 2000) =>
+const listed = async () => ({ categories: [{ name: 'เบรก' }], fromCache: true });
+const service = (baseUrl?: string, timeoutMs = 2000, listCached: () => Promise<unknown> = listed) =>
   new ProductSuggestionService(
     { ai: baseUrl ? { baseUrl, model: 'm', timeoutMs } : undefined } as AppConfig,
     { warn } as never,
-    { listCached: async () => ({ categories: [{ name: 'เบรก' }], fromCache: true }) } as never,
+    { listCached } as never,
   );
 const reply = (content: string) => (_: IncomingMessage, res: ServerResponse) =>
   void res.end(JSON.stringify({ message: { content } }));
@@ -106,5 +108,60 @@ describe('ProductSuggestionService', () => {
     expect(await refusal(s.suggest(photo))).toBe('503 AI_BUSY');
     expect(await Promise.all(running)).toEqual(['504 AI_TIMEOUT', '504 AI_TIMEOUT']);
     expect(await refusal(s.suggest(photo))).toBe('504 AI_TIMEOUT');
+  });
+
+  it('counts the wait for the image slot and the category lookup in the same deadline', async () => {
+    const hit = vi.fn();
+    const url = await ollama(() => hit());
+    let free!: () => void;
+    const busy = withImageSlot(() => new Promise<void>((r) => (free = r)));
+    const t = Date.now();
+    expect(await refusal(service(url, 150).suggest(photo))).toBe('504 AI_TIMEOUT');
+    free();
+    await busy;
+    expect(await refusal(service(url, 300, () => new Promise(() => undefined)).suggest(photo))).toBe('504 AI_TIMEOUT');
+    expect(Date.now() - t).toBeLessThan(1500);
+    expect(hit).not.toHaveBeenCalled();
+  });
+
+  it('a closed request frees its place at once and hangs up on the model', async () => {
+    const chats: IncomingMessage[] = [];
+    let hungUp = 0;
+    const url = await ollama((req, res) => {
+      chats.push(req);
+      res.on('close', () => hungUp++);
+    });
+    const s = service(url, 10_000);
+    const closed = new AbortController();
+    const running = Array.from({ length: AI_MAX_IN_FLIGHT }, () => refusal(s.suggest(photo, closed.signal)));
+    await vi.waitFor(() => expect(chats).toHaveLength(AI_MAX_IN_FLIGHT));
+    closed.abort();
+    expect(await Promise.all(running)).toEqual(['499 CLIENT_CLOSED_REQUEST', '499 CLIENT_CLOSED_REQUEST']);
+    await vi.waitFor(() => expect(hungUp).toBe(AI_MAX_IN_FLIGHT));
+    // Closed before it started: the model is not asked. And the places are free again.
+    expect(await refusal(s.suggest(photo, closed.signal))).toBe('499 CLIENT_CLOSED_REQUEST');
+    expect(warn).not.toHaveBeenCalled();
+    s.onModuleDestroy();
+  });
+
+  it('after giving up it lets the model finish loading, once, through /api/chat', async () => {
+    const asked: { url?: string; body: { messages: unknown[]; keep_alive: string; options: object } }[] = [];
+    const url = await ollama((req) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => asked.push({ url: req.url, body: JSON.parse(body) }));
+    });
+    const s = service(url, 250);
+    await Promise.all([refusal(s.suggest(photo)), refusal(s.suggest(photo))]);
+    await vi.waitFor(() => expect(asked).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(asked).toHaveLength(3);
+    expect(new Set(asked.map((a) => a.url))).toEqual(new Set(['/api/chat']));
+    const [photoCall, load] = [asked[0].body, asked[2].body];
+    expect(load.messages).toEqual([]);
+    // A different num_ctx would make Ollama load the model a second time.
+    expect(load.options).toMatchObject({ num_ctx: (photoCall.options as { num_ctx: number }).num_ctx });
+    expect(load.keep_alive).toBe(photoCall.keep_alive);
+    s.onModuleDestroy();
   });
 });

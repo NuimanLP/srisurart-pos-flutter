@@ -93,7 +93,11 @@
   the names. 🔴 Never store or log the photo or the model's text. The model's answer is untrusted; `category` must be one of the shop's
   own. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
   (`product_created`, no `cost`) in the product's transaction — dormant today, because `users.role` can only be `owner`
-  (migration `1788652803001`). The Grafana 5xx and p95 alerts leave this route out.
+  (migration `1788652803001`). The Grafana 5xx and p95 alerts and
+  their overview panels leave this route out of every part of the expression (`alert-rules.spec.ts`); its own 5xx other than
+  503/504 has the rule `pos-ai-route-error`. One deadline covers queue + categories + model; a closed request hangs up on the
+  model at once. 🔴 Hanging up during a cold load makes Ollama discard the load, so `finishLoading` sends one message-less
+  `/api/chat` with the **same `num_ctx`** (another value reloads the model). Use no other Ollama path: the shop's gateway allows only that one.
   **Client (Add product, `products_screen.dart`):** `ถ่ายรูปให้ AI กรอก` / `เลือกรูปจากเครื่อง` show only when `GET /ai/status` says so (asked
   once per open form; any failure = off = the form as before). The code comes first, from a scan or typing, never from the AI. 🔴 Every
   photo, cancel, save and reset bumps `_aiGen`; an answer from an older one is dropped, so none lands in the next product (a save drops

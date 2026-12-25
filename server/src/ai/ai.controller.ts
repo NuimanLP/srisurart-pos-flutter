@@ -6,9 +6,10 @@ import {
   HttpStatus,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { JwtVerifier } from '../auth/jwt-keys.service.js';
 import { TenantGuard } from '../common/guards/tenant.guard.js';
 import { productImageInvalid } from '../product-images/image-pipeline.js';
@@ -53,6 +54,7 @@ export class AiController {
   @RateLimit({ limit: 30, windowSec: 60 })
   suggest(
     @Req() req: Request & { user?: { deviceId?: string } },
+    @Res({ passthrough: true }) res: Response,
   ): Promise<ProductSuggestion> {
     if (!req.user?.deviceId) {
       throw new HttpException(
@@ -64,6 +66,9 @@ export class AiController {
     if (!this.suggestions.enabled) throw aiDisabled();
     // A Buffer only when the raw parser ran, i.e. an accepted image Content-Type.
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw productImageInvalid();
-    return this.suggestions.suggest(req.body);
+    const closed = new AbortController();
+    res.on('close', () => closed.abort());
+    if (res.destroyed) closed.abort();
+    return this.suggestions.suggest(req.body, closed.signal);
   }
 }

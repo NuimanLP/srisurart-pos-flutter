@@ -46,7 +46,7 @@ describe('parseSuggestion', () => {
       nameTH: 'น้ำมันเกียร์',
       brand: 'TOYOTA',
     });
-    expect(r.unsure).toEqual(['name', 'nameTH']);
+    expect(r.unsure).toEqual(['name', 'nameTH', 'brand']);
     expect(JSON.stringify(r)).not.toMatch(/\d{5}/);
   });
 
@@ -63,12 +63,70 @@ describe('parseSuggestion', () => {
     });
     expect(parse({ name_en: 'WD-40 Spray 300 ml', brand: 'WD-40', part_no: 'WD-40' })).toMatchObject({
       name: 'WD-40 Spray 300 ml',
-      unsure: [],
+      brand: 'WD-40',
+      // Kept, but nothing here can tell a brand with digits from a part number.
+      unsure: ['name', 'brand'],
     });
     expect(parse({ name_en: 'Spark Plug BR8ES' })).toMatchObject({
       name: 'Spark Plug BR8ES',
       unsure: ['name'],
     });
+  });
+
+  it('takes the part number out of the brand too, and out of the name it would have shielded', () => {
+    const r = parse({ name_en: 'NGK BR8ES Spark Plug', name_th: 'หัวเทียน BR8ES', brand: 'NGK BR8ES', part_no: 'BR8ES' });
+    expect(r).toMatchObject({ name: 'NGK Spark Plug', nameTH: 'หัวเทียน', brand: 'NGK' });
+    expect(r.unsure).toEqual(['name', 'nameTH', 'brand']);
+  });
+
+  it('flags a brand that looks like a code, everywhere it is kept', () => {
+    for (const part_no of ['K20PR-U11', null]) {
+      const r = parse({ name_en: 'K20PR-U11 Spark Plug', name_th: 'หัวเทียน K20PR-U11', brand: 'K20PR-U11', part_no });
+      expect(r.unsure).toEqual(['name', 'nameTH', 'brand']);
+    }
+    expect(parse({ brand: '90915-10001' })).toMatchObject({ brand: null, unsure: ['brand'] });
+    expect(parse({ name_en: '3M Tape', brand: '3M' })).toMatchObject({ brand: '3M', unsure: [] });
+  });
+
+  it('reads a run of digit groups as one code, but not a size', () => {
+    const name = (name_en: string, part_no: string | null = null) => {
+      const r = parse({ name_en, part_no });
+      return [r.name, r.unsure.includes('name')];
+    };
+    expect(name('Filter 1234 5678 9012')).toEqual(['Filter', true]);
+    expect(name('Filter 1234 - 5678 / 9012 X')).toEqual(['Filter X', true]);
+    expect(name('Oil 0 08886 02500 5 1000 ml')).toEqual(['Oil 1000 ml', true]);
+    expect(name('Filter 1234')).toEqual(['Filter 1234', true]);
+    expect(name('Filter 1234', '1234')).toEqual(['Filter', true]);
+    expect(name('Spark Plug BR 8 ES', 'BR8ES')).toEqual(['Spark Plug', true]);
+    expect(name('Pad 04465 0K 240', '04465-0K240')).toEqual(['Pad', true]);
+    expect(name('Gear Oil SAE 90 1000 ml')).toEqual(['Gear Oil SAE 90 1000 ml', false]);
+    expect(name('Brake Fluid DOT 4 500 ml')).toEqual(['Brake Fluid DOT 4 500 ml', false]);
+  });
+
+  it.each([
+    '10W-40', '0w30', '1/2in', '1.5L', '1,000ml', '500มล.', '500มล', '4ลิตร', '1.5 L', '1/2 in', '500 มล.', '12V', '946 ML',
+  ])('knows %s as a size, not a code', (size) => {
+    expect(parse({ name_en: `Part ${size}`, name_th: `น้ำมัน ${size}` })).toMatchObject({
+      name: `Part ${size}`,
+      nameTH: `น้ำมัน ${size}`,
+      unsure: [],
+    });
+  });
+
+  it.each(['1..5L', '1.5X', 'L500', '10W-40X', '1/2/in', 'W-40'])('does not take %s for a size', (word) => {
+    expect(parse({ name_en: `Part ${word}` }).unsure).toEqual(['name']);
+  });
+
+  it('reads Thai and full-width digits and letters as the ASCII they stand for', () => {
+    const r = parse({
+      name_en: 'Oil ０８８８６０２５００５ ＢＲ８ＥＳ １ L',
+      name_th: 'น้ำมัน ๐๘๘๘๖๐๒๕๐๐๕ ขนาด ๕๐๐ มล.',
+      part_no: 'ＢＲ８ＥＳ',
+    });
+    expect(r).toMatchObject({ name: 'Oil 1 L', nameTH: 'น้ำมัน ขนาด 500 มล.' });
+    expect(r.unsure).toEqual(['name', 'nameTH']);
+    expect(parse({ name_en: 'Oil ٠٨٨٨٦٠٢٥٠٠٥' }).name).toBe('Oil');
   });
 
   it('accepts only a category the shop has', () => {

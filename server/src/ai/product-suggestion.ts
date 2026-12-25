@@ -95,9 +95,32 @@ const NULLISH = new Set([
   '', '-', 'null', 'none', 'n/a', 'unknown', 'ไม่มี', 'ไม่มีข้อมูล', 'ไม่ใช่', 'ไม่ทราบ',
 ]);
 
-/** A printed size, rating or oil grade — digits, but not a code. */
-const MEASURE =
-  /^(\d+([.,/]\d+)*(ml|cc|l|ltr|g|kg|mg|oz|gal|lb|mm|cm|m|km|in|inch|v|w|a|ah|hz|psi|bar|t|มล\.?|ล\.?|กก\.?|ก\.?)?|\d+w-?\d+)$/i;
+/** What makes the number before it a size. Lower case, without the Thai abbreviations' dot. */
+const UNITS = new Set([
+  'ml', 'cc', 'l', 'ltr', 'g', 'kg', 'mg', 'oz', 'gal', 'lb', 'mm', 'cm', 'm', 'km', 'in', 'inch',
+  'v', 'w', 'a', 'ah', 'hz', 'psi', 'bar', 't',
+  'มล', 'ล', 'ลิตร', 'กก', 'ก', 'กรัม', 'มม', 'ซม', 'นิ้ว', 'ชิ้น',
+]);
+const DOTTED_UNITS = new Set(['มล.', 'ล.', 'กก.', 'ก.', 'มม.', 'ซม.']);
+const isUnit = (word: string) => UNITS.has(word.toLowerCase()) || DOTTED_UNITS.has(word);
+
+/** An oil grade: `10W-40`. Four digits a side, because five are a code. */
+const GRADE = /^\d{1,4}w-?\d{1,4}$/i;
+
+/** A printed size, rating or oil grade in one word (`1.5L`, `1/2in`, `500มล.`): digits, but not a code. */
+function isMeasure(word: string): boolean {
+  if (GRADE.test(word)) return true;
+  // The unit is what follows the last digit; before it, digit groups joined by one `.`, `,` or `/`.
+  let end = word.length;
+  while (end > 0 && !/\d/.test(word[end - 1])) end--;
+  return (
+    isUnit(word.slice(end)) &&
+    word.slice(0, end).split(/[.,/]/).every((group) => /^\d+$/.test(group))
+  );
+}
+
+/** This many digits is a code, whatever surrounds them. */
+const CODE_DIGITS = 5;
 
 /** The model's answer (`message.content`) → a suggestion, or null when it is not usable JSON. */
 export function parseSuggestion(
@@ -123,10 +146,17 @@ export function parseSuggestion(
   if (answer.name_th_printed !== true) unsure.add('nameTH');
 
   const codes = [answer.part_no, answer.barcode]
-    .map((c) => (typeof c === 'string' ? alnum(c) : ''))
+    .map((c) => (typeof c === 'string' ? alnum(clean(c)) : ''))
     .filter((c) => c.length >= 4);
   const brandText = text(answer.brand, MAX_BRAND_LENGTH);
-  const brand = brandText && withoutCodes(brandText, [], '').text;
+  const cleanedBrand = brandText === null ? null : withoutCodes(brandText, codes, '');
+  if (cleanedBrand?.doubtful) unsure.add('brand');
+  // A brand that is nothing but the short code (`WD-40`, but also `K20PR-U11`) stays, flagged:
+  // only a person can tell the two apart.
+  const brand =
+    cleanedBrand && cleanedBrand.text === null && digits(brandText!) < CODE_DIGITS
+      ? brandText
+      : (cleanedBrand?.text ?? null);
   const named = (value: unknown, field: SuggestionField): string | null => {
     const t = text(value, MAX_NAME_LENGTH);
     if (t === null) return null;
@@ -152,10 +182,24 @@ export function parseSuggestion(
   return { ...suggestion, unsure: SUGGESTION_FIELDS.filter((f) => unsure.has(f)) };
 }
 
-/** One line of visible text: no control, bidi or zero-width characters. */
+/** Any script's decimal digit → ASCII. Unicode keeps every digit set in order, from its zero. */
+function asciiDigit(char: string): string {
+  const code = char.codePointAt(0)!;
+  let zero = code;
+  while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+  return String((code - zero) % 10);
+}
+
+/**
+ * One line of visible text: no control, bidi or zero-width characters, and full-width forms and
+ * every digit as ASCII, so that a code cannot hide in `๐๘๘๘๖`. (NFKC would do that too, but it
+ * takes the Thai `ำ` apart.)
+ */
 function clean(value: string): string {
   return value
     .normalize('NFC')
+    .replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/\p{Nd}/gu, asciiDigit)
     .replace(/[\p{Cc}\s]+/gu, ' ')
     .replace(/\p{C}/gu, '')
     .trim();
@@ -172,29 +216,82 @@ function alnum(value: string): string {
   return value.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
+function digits(value: string): number {
+  return value.replace(/\D/g, '').length;
+}
+
 /**
- * Drops every word that is (part of) a code the model read, or that carries five or more
- * digits. A remaining word mixing letters and digits (`BR8ES`) may be a model number, so the
- * field is kept but marked doubtful — unless it is a measure or belongs to the brand (`WD-40`).
+ * Drops what is, or may well be, a code: a word or a run of words that spells one the model read,
+ * and any word or run of digit groups (`1234 5678 9012`) with five or more digits. What is left
+ * but could still be a model number — letters with digits (`BR8ES`), three digits or more without
+ * a unit — is kept and marked doubtful. The brand's own words are never dropped, only marked.
  */
 function withoutCodes(
   value: string,
   codes: readonly string[],
   brand: string,
 ): { text: string | null; doubtful: boolean } {
-  const brandWords = new Set(brand.split(' ').map(alnum));
-  let doubtful = false;
-  const kept = value.split(' ').filter((word) => {
+  const words = value.split(' ').map((word) => {
     const bare = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}.]+$/gu, '');
-    const w = alnum(word);
-    if (!/\d/.test(w) || (MEASURE.test(bare) && w.replace(/\D/g, '').length < 5)) return true;
-    if (brandWords.has(w)) return true;
-    const isCode =
-      w.replace(/\D/g, '').length >= 5 ||
-      codes.some((c) => (w.length >= 4 && c.includes(w)) || w.includes(c));
-    if (isCode || /[A-Z]/.test(w)) doubtful = true;
-    return !isCode;
+    return { word, bare, w: alnum(word), hasLetter: /\p{L}/u.test(bare) };
   });
-  const out = kept.join(' ').replace(/^[\s,;:()-]+|[\s,;:(-]+$/g, '');
+  const brandWords = new Set([alnum(brand), ...brand.split(' ').map(alnum)]);
+  const isNumber = (i: number) => words[i].w !== '' && !words[i].hasLetter;
+  const isSize = (i: number) =>
+    digits(words[i].w) < CODE_DIGITS &&
+    (isMeasure(words[i].bare) ||
+      (isNumber(i) && i + 1 < words.length && isUnit(words[i + 1].bare)));
+  const dropped = new Set<number>();
+  let doubtful = false;
+  const drop = (from: number, to: number) => {
+    for (let i = from; i <= to; i++) dropped.add(i);
+    doubtful = true;
+  };
+
+  // Digit groups in a row, also with a lone `-` or `/` between them, are one number.
+  for (let i = 0; i < words.length; i++) {
+    if (!isNumber(i) || isSize(i)) continue;
+    let end = i;
+    let count = digits(words[i].w);
+    for (let j = i + 1; j < words.length && !words[j].hasLetter && !isSize(j); j++) {
+      if (words[j].w === '') continue;
+      end = j;
+      count += digits(words[j].w);
+    }
+    if (count >= CODE_DIGITS) drop(i, end);
+    else if (count >= 3) doubtful = true;
+    i = end;
+  }
+
+  // Several words that together spell a code the model read (`BR 8 ES`).
+  for (let i = 0; i < words.length; i++) {
+    let joined = words[i].w;
+    for (let j = i + 1; j < words.length && joined !== '' && joined.length < 40; j++) {
+      if (words[j].hasLetter && words[j].w === '') break; // a Thai word
+      joined += words[j].w;
+      if (!codes.includes(joined) || digits(joined) === 0) continue;
+      if (brandWords.has(joined)) doubtful = true;
+      else if (!(isSize(i) && j === i + 1)) drop(i, j);
+    }
+  }
+
+  words.forEach(({ bare, w }, i) => {
+    if (dropped.has(i) || w === '') return;
+    if (digits(w) === 0 || isSize(i)) {
+      if (codes.includes(w) && !GRADE.test(bare)) doubtful = true;
+      return;
+    }
+    const isCode =
+      digits(w) >= CODE_DIGITS ||
+      codes.some((c) => (w.length >= 4 && c.includes(w)) || w.includes(c));
+    if (isCode && !brandWords.has(w)) drop(i, i);
+    else if (/[A-Z]/.test(w)) doubtful = true;
+  });
+
+  const out = words
+    .filter((_, i) => !dropped.has(i))
+    .map(({ word }) => word)
+    .join(' ')
+    .replace(/^[\s,;:()/-]+|[\s,;:(/-]+$/g, '');
   return { text: out === '' ? null : out, doubtful };
 }
