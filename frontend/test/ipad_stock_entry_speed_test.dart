@@ -35,6 +35,7 @@ import 'package:srisurart_pos/presentation/widgets/barcode_scan_button.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/product_form.dart';
 
 const _landscape = Size(1180, 820);
 const _portrait = Size(820, 1180);
@@ -199,8 +200,8 @@ void main() {
   tearDown(() => barcodeScanner = savedScanner);
 
   group('บันทึกและเพิ่มต่อ', () {
-    testWidgets('two products in a row; category and brand are kept, the '
-        'rest is cleared', (tester) async {
+    testWidgets('two products in a row; the brand is kept, the rest '
+        '(category too) is cleared', (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
         final cats = await ProductsRepository(db).getCategories();
@@ -249,8 +250,10 @@ void main() {
         expect(_text(tester, 'ราคาขาย ฿ (รวม VAT)'), '');
         expect(_text(tester, 'แบรนด์'), 'Bendix');
         expect(
-          find.descendant(of: dropdown, matching: find.text(cat)),
-          findsOneWidget,
+          tester
+              .widget<DropdownButtonFormField<String>>(dropdown)
+              .initialValue,
+          isNull,
         );
         // A fresh add: the part number is editable again, no red markers.
         expect(_edit(tester, 'รหัสสินค้า').readOnly, isFalse);
@@ -258,10 +261,13 @@ void main() {
 
         await _type(tester, 'รหัสสินค้า', 'NEXT-002');
         await _type(tester, 'ชื่อ (EN)', 'Rear pad');
+        pickFirstCategory(tester);
         await _tapSaveNext(tester);
+        await tester.tap(find.text('บันทึกเลย')); // ฿0 and stock 0
+        await _settle(tester);
         final second = await _byPartNo(db, 'NEXT-002');
         expect(second, isNotNull);
-        expect(second!.category, cat);
+        expect(second!.category, cats.first);
         expect(second.brand, 'Bendix');
         expect(second.stock, 0);
         expect(second.minStock, 1);
@@ -279,6 +285,7 @@ void main() {
       await tester.runAsync(() async {
         await _pump(tester, db, products: repo);
         await _openAdd(tester);
+        await completeProductForm(tester);
         await _type(tester, 'รหัสสินค้า', 'NEXT-DBL');
         await _type(tester, 'ชื่อ (TH)', 'กรองอากาศ');
         await tester.ensureVisible(_saveNext);
@@ -317,6 +324,7 @@ void main() {
         await _openAdd(tester);
         final before = repo.loads;
         for (final code in ['NEXT-L1', 'NEXT-L2']) {
+          await completeProductForm(tester);
           await _type(tester, 'รหัสสินค้า', code);
           await _type(tester, 'ชื่อ (TH)', 'ชิ้น $code');
           await _tapSaveNext(tester);
@@ -344,6 +352,7 @@ void main() {
       await tester.runAsync(() async {
         await _pump(tester, db);
         await _openAdd(tester);
+        await completeProductForm(tester);
         await _type(tester, 'รหัสสินค้า', 'NEXT-TOP');
         await _type(tester, 'ชื่อ (TH)', 'ลูกปืน');
         await _type(tester, 'ราคาขาย ฿ (รวม VAT)', '80'); // scrolls down
@@ -379,6 +388,7 @@ void main() {
       await tester.runAsync(() async {
         await _pump(tester, db, products: repo);
         await _openAdd(tester);
+        await completeProductForm(tester);
         await _type(tester, 'รหัสสินค้า', 'NEXT-RO');
         await _type(tester, 'ชื่อ (TH)', 'ยางรัด');
         await tester.ensureVisible(_saveNext);
@@ -407,6 +417,7 @@ void main() {
       await tester.runAsync(() async {
         await _pump(tester, db);
         await _openAdd(tester);
+        await completeProductForm(tester);
         await _type(tester, 'รหัสสินค้า', 'NEXT-BR');
         await _type(tester, 'ชื่อ (TH)', 'หลอดไฟ');
         await _type(tester, 'แบรนด์', 'Zzlite');
@@ -557,7 +568,7 @@ void main() {
       });
     }
 
-    testWidgets('dialog: warns under ราคาขาย while it is 0, never blocks', (
+    testWidgets('dialog: warns under ราคาขาย while it is 0, asks, never blocks', (
       tester,
     ) async {
       final db = AppDatabase(NativeDatabase.memory());
@@ -572,7 +583,10 @@ void main() {
         expect(warn, findsOneWidget);
         await _type(tester, 'รหัสสินค้า', 'ZERO-SAVE');
         await _type(tester, 'ชื่อ (TH)', 'ยังไม่มีราคา');
+        pickFirstCategory(tester);
         await tester.tap(find.byKey(const Key('product-save')));
+        await _settle(tester);
+        await tester.tap(find.text('บันทึกเลย'));
         await _settle(tester);
         expect(find.byType(Dialog), findsNothing);
         expect((await _byPartNo(db, 'ZERO-SAVE'))!.price, 0);
