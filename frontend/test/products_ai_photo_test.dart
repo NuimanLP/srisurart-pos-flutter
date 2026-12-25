@@ -150,6 +150,7 @@ void main() {
   final error = find.byKey(const Key('ai-photo-error'));
   final retry = find.byKey(const Key('ai-photo-retry'));
   final unsureNote = find.byKey(const Key('ai-unsure-note'));
+  final brandCleared = find.byKey(const Key('ai-photo-brand-cleared'));
   final summary = find.byKey(const Key('ai-paste-summary'));
   final shutter = find.byKey(const Key('sale-camera-shutter'));
   final save = find.byKey(const Key('product-save'));
@@ -626,6 +627,10 @@ void main() {
         expect(nameEn(tester), '');
         expect(nameTh(tester), 'กรองน้ำมันเครื่อง');
         expect(brand(tester), '', reason: 'not the last product\'s');
+        expect(
+          tester.widget<Text>(summary).data,
+          contains('ล้างแบรนด์ของชิ้นก่อนแล้ว'),
+        );
         expect(category(tester), isNull);
         expect(at(tester, 5).text, '');
         final first = jsonDecode(server.creates.single.body) as Map;
@@ -640,16 +645,29 @@ void main() {
     await run(
       tester,
       server: _Server()
-        ..answers = [() => _ok(_answer), () => _refuse(503, 'AI_UNAVAILABLE')],
+        ..answers = [
+          () => _ok(_answer),
+          () => _refuse(503, 'AI_UNAVAILABLE'),
+          () => _ok(_answer),
+        ],
       body: (db, server) async {
         scans = ['NEW-1', 'NEW-2'];
         await photo(tester, () => summary.evaluate().isNotEmpty);
+        expect(brandCleared, findsNothing);
         await type(tester, 5, '250');
         await type(tester, 8, '4');
         await tap(tester, saveNext, () => shutter.evaluate().isNotEmpty);
         await settle(tester);
         await tap(tester, shutter, () => error.evaluate().isNotEmpty);
         expect(brand(tester), '');
+        expect(brandCleared, findsOneWidget, reason: 'the user is told');
+        await tap(tester, retry, () => summary.evaluate().isNotEmpty);
+        expect(brand(tester), 'TOYOTA');
+        expect(brandCleared, findsNothing);
+        expect(
+          tester.widget<Text>(summary).data,
+          isNot(contains('ล้างแบรนด์')),
+        );
       },
     );
   });

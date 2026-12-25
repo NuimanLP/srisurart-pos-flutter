@@ -2062,6 +2062,8 @@ String _aiSkippedNote(List<String> fields) =>
 // agent ร่าง — owner approval
 const _aiNothingNote = 'ไม่มีข้อมูลให้เติม';
 // agent ร่าง — owner approval
+const _aiBrandClearedNote = 'ล้างแบรนด์ของชิ้นก่อนแล้ว — AI ไม่ได้ระบุแบรนด์';
+// agent ร่าง — owner approval
 String _aiUnknownCategoryNote(String cat) =>
     'ไม่มีประเภท "$cat" ในร้าน — ยังไม่ได้เลือกประเภท';
 
@@ -2081,6 +2083,8 @@ const _aiReadingNote = 'AI กำลังอ่านรูป… กรอก�
 const _aiSlowNote = 'รูปแรกหลังพักนานอาจรอเกิน 20 วินาที';
 // agent ร่าง — owner approval
 const _aiStoppedNote = 'หยุดอ่านรูปแล้ว กรอกเองได้เลย';
+// agent ร่าง — owner approval
+const _aiPhotoBrandClearedNote = 'ล้างแบรนด์ของชิ้นก่อนแล้ว';
 // agent ร่าง — owner approval
 const _aiNothingRead = 'AI อ่านรูปนี้ไม่ออก — กรอกเอง หรือถ่ายใหม่';
 // agent ร่าง — owner approval
@@ -2406,6 +2410,11 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// the next scan and photo.
   bool _photoLoop = false;
 
+  /// Sending a photo emptied the brand carried from the last product, and the
+  /// AI has not answered yet: said while it reads, on an error, and in the
+  /// summary when it names no brand.
+  bool _photoClearedBrand = false;
+
   /// The owner chose the category (dropdown or a new one) for THIS item:
   /// AI never changes it.
   bool _categoryPicked = false;
@@ -2606,6 +2615,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _categoryPicked = true;
       _aiCategory = false;
       _aiUnsure.remove(_categoryLabel);
+      _saveError = null;
       _newCatCtrl.clear();
     });
   }
@@ -2842,6 +2852,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     _aiFilled.clear();
     _aiCategory = false;
     _aiUnsure.clear();
+    _photoClearedBrand = false;
     _aiCheck = null;
     _aiSummary = null;
     _aiError = null;
@@ -2925,6 +2936,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       if (_brandCarried) {
         _brand.clear();
         _brandCarried = false;
+        _photoClearedBrand = true;
       }
     });
     final Uint8List jpeg;
@@ -3048,9 +3060,12 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         else if (skipped.isEmpty)
           _aiNothingRead,
         if (skipped.isNotEmpty) _aiSkippedNote(skipped),
+        if (_photoClearedBrand && _brand.text.trim().isEmpty)
+          _aiBrandClearedNote,
         if (s.category case final c? when category == null)
           _aiUnknownCategoryNote(c),
       ].join('\n');
+      _photoClearedBrand = false;
     });
   }
 
@@ -3075,6 +3090,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   void _applyAiPaste(AiProductPaste r) {
     final filled = <String>[];
     final skipped = <String>[];
+    final brandCleared = _brandCarried && r.brand.isEmpty;
     void put(TextEditingController c, String value, String label) {
       if (c == _brand && _brandCarried) {
         _brandCarried = false;
@@ -3113,6 +3129,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _aiSummary = [
         filled.isEmpty ? _aiNothingNote : _aiFilledNote(filled),
         if (skipped.isNotEmpty) _aiSkippedNote(skipped),
+        if (brandCleared) _aiBrandClearedNote,
         if (r.unknownCategory case final c?) _aiUnknownCategoryNote(c),
       ].join('\n');
       _saveError = null;
@@ -3688,6 +3705,17 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         padding: const EdgeInsets.only(top: 8),
         child: Text(_aiPhotoHint, style: theme.textTheme.bodySmall),
       ),
+    if (_photoClearedBrand &&
+        _brand.text.trim().isEmpty &&
+        (_aiReading || _aiError != null))
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          _aiPhotoBrandClearedNote,
+          key: const Key('ai-photo-brand-cleared'),
+          style: theme.textTheme.bodySmall,
+        ),
+      ),
     if (_aiCheck case final check?)
       Container(
         key: const Key('ai-paste-check'),
@@ -4016,9 +4044,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                initialValue: _categories.contains(_category)
-                    ? _category
-                    : null,
+                initialValue: _categoryMissing ? null : _category,
                 isDense: true,
                 decoration: InputDecoration(
                   isDense: true,
@@ -4033,7 +4059,12 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   helperText: aiMark,
                   helperStyle: _aiMarkStyle,
                 ),
-                items: _categories
+                // A product's own category stays listed after it was deleted.
+                items: [
+                  if (!_categoryMissing && !_categories.contains(_category))
+                    _category!,
+                  ..._categories,
+                ]
                     .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                     .toList(),
                 onChanged: (v) => setState(() {

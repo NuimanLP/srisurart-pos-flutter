@@ -298,9 +298,17 @@ void main() {
       await saveNextWithCarry(tester, db);
       await _paste(tester, '#SRI-PRODUCT v1\nNAME_EN: Oil Filter\nBRAND: -');
       expect(_text(tester, 'แบรนด์'), '');
+      expect(
+        tester.widget<Text>(find.byKey(const Key('ai-paste-summary'))).data,
+        contains('ล้างแบรนด์ของชิ้นก่อนแล้ว'),
+      );
       await _type(tester, 'แบรนด์', 'Baldwin');
       await _paste(tester, '#SRI-PRODUCT v1\nNAME_EN: Oil Filter\nBRAND: -');
       expect(_text(tester, 'แบรนด์'), 'Baldwin');
+      expect(
+        tester.widget<Text>(find.byKey(const Key('ai-paste-summary'))).data,
+        isNot(contains('ล้างแบรนด์')),
+      );
       await db.close();
     });
   });

@@ -247,6 +247,115 @@ void main() {
     expect(find.text('กำไรดี ✓'), findsOneWidget);
   });
 
+  formTest('creating a category clears the missing-category error', (
+    tester,
+    db,
+  ) async {
+    await _type(tester, 'รหัสสินค้า', 'CAT-3');
+    await _type(tester, 'ชื่อ (TH)', 'กรอง');
+    await _tap(tester, _save);
+    expect(find.text('กรุณาเลือกประเภทสินค้า'), findsOneWidget);
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.widgetWithText(TextField, 'ใหม่…'),
+      ),
+      'กรองทุกชนิด',
+    );
+    await _tap(
+      tester,
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byIcon(Icons.add),
+      ),
+    );
+    expect(_category(tester), 'กรองทุกชนิด');
+    expect(find.text('กรุณาเลือกประเภทสินค้า'), findsNothing);
+  });
+
+  /// Closes the Add form and opens the Edit form of a product inserted now.
+  Future<void> openEdit(
+    WidgetTester tester,
+    AppDatabase db, {
+    required String category,
+    double price = 100,
+  }) async {
+    await _tap(tester, find.text('ยกเลิก'));
+    await db
+        .into(db.products)
+        .insert(
+          ProductsCompanion.insert(
+            id: 'p-edit',
+            partNo: 'EDIT-1',
+            name: 'Edit me',
+            nameTH: 'แก้ฉัน',
+            category: category,
+            brand: '',
+            price: price,
+            cost: 50,
+            stock: 0,
+            minStock: 1,
+          ),
+        );
+    // A fresh screen: the list is read when it opens.
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, db);
+    await _tap(tester, find.text('ยกเลิก'));
+    await tester.enterText(find.byType(TextField).first, 'EDIT-1');
+    await _settle(tester);
+    await _tap(tester, find.text('Edit me'));
+    expect(find.text('แก้ไขสินค้า'), findsOneWidget);
+  }
+
+  formTest('edit: a category no longer in the list is shown, not "เลือก…"', (
+    tester,
+    db,
+  ) async {
+    await openEdit(tester, db, category: 'หมวดที่ลบแล้ว');
+    expect(_category(tester), 'หมวดที่ลบแล้ว');
+    expect(
+      find.descendant(
+        of: find.byType(DropdownButtonFormField<String>),
+        matching: find.text('หมวดที่ลบแล้ว'),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, _save);
+    expect(_ask, findsNothing);
+    expect((await saved(db, 'EDIT-1'))!.category, 'หมวดที่ลบแล้ว');
+  });
+
+  formTest('edit: a price turned into ฿0 is asked about; stock is not', (
+    tester,
+    db,
+  ) async {
+    await openEdit(tester, db, category: 'เบรก');
+    await _type(tester, 'ราคาขาย ฿ (รวม VAT)', '0');
+    await _tap(tester, _save);
+    expect(
+      find.descendant(of: _ask, matching: find.textContaining('ราคาขาย ฿0')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: _ask, matching: find.textContaining('สต็อก 0')),
+      findsNothing,
+    );
+    await tester.tap(find.text(_anyway));
+    await _settle(tester);
+    expect((await saved(db, 'EDIT-1'))!.price, 0);
+  });
+
+  formTest('edit: a price that was already ฿0 is not asked about', (
+    tester,
+    db,
+  ) async {
+    await openEdit(tester, db, category: 'เบรก', price: 0);
+    await _type(tester, 'แบรนด์', 'NGK');
+    await _tap(tester, _save);
+    expect(_ask, findsNothing);
+    expect((await saved(db, 'EDIT-1'))!.brand, 'NGK');
+  });
+
   formTest('the price calculator tab gives no verdict without a cost', (
     tester,
     db,
