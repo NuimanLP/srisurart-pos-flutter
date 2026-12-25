@@ -756,9 +756,235 @@ void main() {
         productPhotoShrinker = (_) async => jpeg;
         scans = ['NEW-1'];
         await photo(tester, () => summary.evaluate().isNotEmpty);
-        final shown = tester.widget<Image>(preview).image as MemoryImage;
+        final image = tester.widget<Image>(preview).image as ResizeImage;
+        final shown = image.imageProvider as MemoryImage;
         expect(identical(shown.bytes, own), isTrue);
       },
+    );
+  });
+
+  // ── Review of PR #855 ──
+  final check = find.byKey(const Key('ai-paste-check'));
+  final stale = find.byKey(const Key('ai-photo-stale'));
+  final clearStale = find.byKey(const Key('ai-photo-stale-clear'));
+  final removePicture = find.byKey(const Key('product-image-remove'));
+
+  /// วางข้อมูลจาก AI with a name, a brand and a CHECK line.
+  Future<void> pasteAi(WidgetTester t) async {
+    await tap(t, paste);
+    await t.enterText(
+      find.byKey(const Key('ai-paste-field')),
+      '#SRI-PRODUCT v1\nNAME_EN: Pasted name\nBRAND: NGK\nCHECK: ตรวจรหัส 0/O',
+    );
+    await tap(t, find.byKey(const Key('ai-paste-apply')));
+  }
+
+  testWidgets('a paste while the AI reads cancels the photo; its late answer '
+      'touches nothing', (tester) async {
+    final gate = Completer<http.Response>();
+    await run(
+      tester,
+      server: _Server()..answers = [() => gate.future, () => _ok(_blank)],
+      body: (db, server) async {
+        scans = ['NEW-1'];
+        await photo(tester, () => reading.evaluate().isNotEmpty);
+        await pasteAi(tester);
+        expect(reading, findsNothing);
+        gate.complete(_ok(_blank));
+        await settle(tester);
+        expect(nameEn(tester), 'Pasted name');
+        expect(brand(tester), 'NGK');
+        expect(check, findsOneWidget);
+
+        // The same photo sent after all: pasted values and CHECK stay.
+        await tap(tester, retry, () => server.photos.length == 2);
+        await settle(tester);
+        expect(nameEn(tester), 'Pasted name');
+        expect(brand(tester), 'NGK');
+        expect(nameTh(tester), 'กรองน้ำมันเครื่อง');
+        expect(check, findsOneWidget);
+
+        // Edited by hand: no pasted field is left, so a new answer ends it.
+        await type(tester, 1, 'Mine');
+        await type(tester, 3, 'Mine');
+        await photo(tester, () => server.photos.length == 3);
+        expect(check, findsNothing);
+      },
+    );
+  });
+
+  testWidgets('an empty second answer keeps the first values and only says '
+      'the photo was not read', (tester) async {
+    const nothing = {
+      'name': null,
+      'nameTH': null,
+      'brand': null,
+      'category': null,
+      'unsure': ['name', 'nameTH', 'brand', 'category'],
+    };
+    await run(
+      tester,
+      server: _Server()..answers = [() => _ok(_answer), () => _ok(nothing)],
+      body: (db, server) async {
+        scans = ['NEW-1'];
+        await photo(tester, () => summary.evaluate().isNotEmpty);
+        await photo(tester, () => server.photos.length == 2);
+        await settle(tester, () => error.evaluate().isNotEmpty);
+        expect(nameEn(tester), 'Toyota ATF 946 ml');
+        expect(nameTh(tester), 'น้ำมันเกียร์ 946 มล.');
+        expect(brand(tester), 'TOYOTA');
+        expect(category(tester), 'น้ำมัน');
+        expect(find.text(unsureMark), findsOneWidget, reason: 'still marked');
+        expect(find.text(blankMark), findsNothing);
+        expect(find.textContaining('AI อ่านรูปนี้ไม่ออก'), findsOneWidget);
+        // Trying again means another photo, not the same one.
+        await tap(tester, retry, () => shutter.evaluate().isNotEmpty);
+        expect(shutter, findsOneWidget);
+      },
+    );
+  });
+
+  testWidgets('the code changed after the photo: says so, one tap clears the '
+      'photo and what the AI filled, not what was typed', (tester) async {
+    await run(
+      tester,
+      body: (db, server) async {
+        scans = ['NEW-1'];
+        await photo(tester, () => summary.evaluate().isNotEmpty);
+        await type(tester, 2, 'พิมพ์เอง');
+        expect(stale, findsNothing);
+        await type(tester, 0, 'NEW-2');
+        expect(stale, findsOneWidget);
+        await type(tester, 0, 'NEW-1');
+        expect(stale, findsNothing, reason: 'back to the photo\'s code');
+        await type(tester, 0, 'NEW-2');
+        await tap(tester, clearStale);
+        expect(stale, findsNothing);
+        expect(preview, findsNothing);
+        expect(nameEn(tester), '');
+        expect(nameTh(tester), 'พิมพ์เอง');
+        expect(brand(tester), '');
+        expect(category(tester), isNull);
+        expect(code(tester), 'NEW-2');
+
+        await completeProductForm(tester);
+        await tap(tester, save, () => find.byType(Dialog).evaluate().isEmpty);
+        expect(server.creates, hasLength(1));
+        expect(server.where('PUT', '/image'), isEmpty);
+      },
+    );
+  });
+
+  testWidgets('a new photo after the code changed starts from nothing of the '
+      'old item, whatever the AI answers', (tester) async {
+    await run(
+      tester,
+      server: _Server()
+        ..answers = [
+          () => _ok(_answer),
+          () => _refuse(503, 'AI_UNAVAILABLE'),
+        ],
+      body: (db, server) async {
+        scans = ['NEW-1'];
+        await photo(tester, () => summary.evaluate().isNotEmpty);
+        await type(tester, 0, 'NEW-2');
+        await photo(tester, () => error.evaluate().isNotEmpty);
+        expect(nameEn(tester), '');
+        expect(brand(tester), '');
+        expect(stale, findsNothing);
+      },
+    );
+  });
+
+  testWidgets('one decode at a time, also after the first one timed out', (
+    tester,
+  ) async {
+    await run(
+      tester,
+      body: (db, server) async {
+        final gates = <Completer<Uint8List>>[];
+        productPhotoShrinker = (_) {
+          gates.add(Completer<Uint8List>());
+          return gates.last.future.timeout(
+            // Stands in for the 20 s limit: the decode itself runs on.
+            const Duration(days: 1),
+          );
+        };
+        photoShrinkTimeout = const Duration(milliseconds: 200);
+        addTearDown(() => photoShrinkTimeout = productPhotoProcessTimeout);
+        scans = ['NEW-1'];
+        await photo(tester, () => error.evaluate().isNotEmpty);
+        expect(gates, hasLength(1));
+        photoShrinkTimeout = productPhotoProcessTimeout;
+        await tap(tester, retry);
+        expect(gates, hasLength(1), reason: 'the first still runs');
+        gates.first.complete(jpeg);
+        await settle(tester, () => gates.length == 2);
+        expect(gates, hasLength(2));
+        gates.last.complete(jpeg);
+        await settle(tester, () => summary.evaluate().isNotEmpty);
+        expect(nameEn(tester), 'Toyota ATF 946 ml');
+      },
+    );
+  });
+
+  testWidgets('AI down: บันทึกและเพิ่มต่อ does not open the camera again; the '
+      'next photo that works does', (tester) async {
+    await run(
+      tester,
+      server: _Server()
+        ..answers = [() => _refuse(504, 'AI_TIMEOUT'), () => _ok(_answer)],
+      body: (db, server) async {
+        scans = ['NEW-1', 'NEW-2', 'NEW-3'];
+        await photo(tester, () => error.evaluate().isNotEmpty);
+        await type(tester, 1, 'By hand');
+        await completeProductForm(tester);
+        await tap(tester, saveNext, () => server.creates.isNotEmpty);
+        await settle(tester);
+        expect(scanned, 1, reason: 'no scanner');
+        expect(shutter, findsNothing);
+        expect(tester.widget<ButtonStyleButton>(shoot).onPressed, isNotNull);
+
+        await photo(tester, () => summary.evaluate().isNotEmpty);
+        expect(code(tester), 'NEW-2');
+        await type(tester, 5, '250');
+        await type(tester, 8, '4');
+        await tap(tester, saveNext, () => shutter.evaluate().isNotEmpty);
+        expect(shutter, findsOneWidget, reason: 'the loop is back');
+      },
+    );
+  });
+
+  testWidgets('the owner can take the photo off the product: the AI values '
+      'stay, nothing is uploaded; the next photo is used again', (tester) async {
+    await run(
+      tester,
+      body: (db, server) async {
+        scans = ['NEW-1'];
+        await photo(tester, () => summary.evaluate().isNotEmpty);
+        expect(preview, findsOneWidget);
+        await tap(tester, removePicture);
+        expect(preview, findsNothing);
+        expect(removePicture, findsNothing);
+        expect(nameEn(tester), 'Toyota ATF 946 ml');
+
+        productPhotoShrinker = (_) async => Uint8List.fromList(jpeg);
+        await photo(tester, () => server.photos.length == 2);
+        expect(preview, findsOneWidget);
+        await tap(tester, removePicture);
+        await type(tester, 5, '250');
+        await type(tester, 8, '4');
+        await tap(tester, save, () => find.byType(Dialog).evaluate().isEmpty);
+        expect(server.creates, hasLength(1));
+        expect(server.where('PUT', '/image'), isEmpty);
+      },
+    );
+  });
+
+  test('the client waits longer than the server (25 s, AI_TIMEOUT_MS)', () {
+    expect(
+      ApiProductsRepository.aiSuggestionTimeout,
+      greaterThan(const Duration(seconds: 25)),
     );
   });
 

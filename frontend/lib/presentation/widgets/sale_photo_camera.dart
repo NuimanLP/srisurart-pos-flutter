@@ -89,9 +89,13 @@ class SalePhotoCameraView extends StatefulWidget {
     required this.limit,
     required this.onShot,
     this.hint,
+    this.isWeb = kIsWeb,
   });
 
   final String? hint;
+
+  /// The web camera mirrors front photos. A parameter for tests only.
+  final bool isWeb;
   final int count;
   final int limit;
   final SalePhotoShotHandler onShot;
@@ -293,8 +297,13 @@ class _SalePhotoCameraViewState extends State<SalePhotoCameraView>
     });
     try {
       final file = await c.takePicture();
-      var bytes = await file.readAsBytes();
-      if (kIsWeb &&
+      Uint8List bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } finally {
+        releaseCameraFile(file.path);
+      }
+      if (widget.isWeb &&
           c.description.lensDirection != CameraLensDirection.back) {
         bytes = unmirroredJpeg(bytes);
       }

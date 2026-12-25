@@ -19,6 +19,10 @@ class AiProductSuggestion {
     this.unsure = const {},
   });
 
+  /// Nothing could be read off the photo.
+  bool get isEmpty =>
+      name == null && nameTH == null && brand == null && category == null;
+
   factory AiProductSuggestion.fromJson(Map<String, dynamic> json) {
     final unsure = {...?(json['unsure'] as List?)?.whereType<String>()};
     String? read(String key) {

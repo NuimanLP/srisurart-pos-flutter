@@ -106,11 +106,15 @@ class _ScannerDialogState extends State<_ScannerDialog> {
   /// A Thai reason scanning cannot start (shown instead of the camera).
   String? _blocked;
 
+  /// Turns the camera off for good (see [holdScannerCamera]).
+  void Function() _releaseCamera = () {};
+
   @override
   void initState() {
     super.initState();
     prepareWebScanner().then((reason) {
       if (!mounted) return;
+      if (reason == null) _releaseCamera = holdScannerCamera();
       setState(() {
         _blocked = reason;
         _ready = reason == null;
@@ -136,6 +140,7 @@ class _ScannerDialogState extends State<_ScannerDialog> {
 
   @override
   void dispose() {
+    _releaseCamera();
     _controller.dispose();
     super.dispose();
   }
@@ -153,15 +158,24 @@ class _ScannerDialogState extends State<_ScannerDialog> {
               .stop()
               .timeout(const Duration(seconds: 2))
               .catchError((_) {})
-              .whenComplete(() {
-                // Not when it was closed by hand meanwhile (a second pop).
-                if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
-                  Navigator.of(context).pop(v);
-                }
-              }),
+              .whenComplete(() => _answer(v)),
         );
         return;
       }
+    }
+  }
+
+  void _answer(String code) {
+    _releaseCamera();
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    // Closed by hand meanwhile: a second pop would close the page.
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.of(context).pop(code);
+    } else {
+      // Something opened on top: that stays, the scanner under it goes.
+      Navigator.of(context).removeRoute(route, code);
     }
   }
 
@@ -264,6 +278,7 @@ class _ScannerDialogState extends State<_ScannerDialog> {
                       errorBuilder: (context, error) {
                         // Release the camera on every error path.
                         _controller.stop().catchError((_) {});
+                        _releaseCamera();
                         return _message(_errorText(error));
                       },
                     ),

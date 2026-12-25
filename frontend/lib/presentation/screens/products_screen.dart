@@ -2084,6 +2084,11 @@ const _aiSlowNote = 'รูปแรกหลังพักนานอาจ�
 // agent ร่าง — owner approval
 const _aiStoppedNote = 'หยุดอ่านรูปแล้ว กรอกเองได้เลย';
 // agent ร่าง — owner approval
+const _aiStaleNote =
+    'รหัสเปลี่ยนหลังถ่ายรูป — รูปและข้อมูลจาก AI อาจเป็นของสินค้าอื่น';
+// agent ร่าง — owner approval
+const _aiStaleClearLabel = 'ล้างรูปและข้อมูล AI';
+// agent ร่าง — owner approval
 const _aiPhotoBrandClearedNote = 'ล้างแบรนด์ของชิ้นก่อนแล้ว';
 // agent ร่าง — owner approval
 const _aiNothingRead = 'AI อ่านรูปนี้ไม่ออก — กรอกเอง หรือถ่ายใหม่';
@@ -2230,6 +2235,10 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
 const _aiBorder = OutlineInputBorder(
   borderSide: BorderSide(color: AppColors.orange, width: 2),
 );
+
+/// Longest the shrink of a photo for the AI may take. Not final: for tests.
+@visibleForTesting
+Duration photoShrinkTimeout = productPhotoProcessTimeout;
 
 /// Under a field the photo's answer was unsure of or left blank.
 final _aiUnsureFill = AppColors.warning.withValues(alpha: 0.16);
@@ -2384,6 +2393,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   final _aiFilled = <TextEditingController>{};
   bool _aiCategory = false;
 
+  /// Labels of the fields filled by a paste, not by a photo, until the user
+  /// edits them: a photo keeps them like typed ones, and [_aiCheck] stays.
+  final _pasted = <String>{};
+
   /// Labels of the fields the photo's answer was unsure of or left blank,
   /// until the user fills or edits them.
   final _aiUnsure = <String>{};
@@ -2402,6 +2415,16 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// The shrunk photo: the product's picture too, if this user may store one.
   Uint8List? _aiPhoto;
 
+  /// The code the photo was taken for: under another code it is stale.
+  String? _photoCode;
+  bool get _photoStale =>
+      _photoCode != null &&
+      _photoCode != _partNo.text.trim() &&
+      (_aiPhoto != null || _photoFields.isNotEmpty || _photoCategory);
+
+  /// One decode at a time, the picture's own ([ProductImageEditor]) included.
+  final _shrinks = PhotoShrinkQueue();
+
   /// Why the photo was not read, and what ลองอีกครั้ง does.
   String? _aiError;
   VoidCallback? _aiRetry;
@@ -2409,6 +2432,11 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   /// The last photo came from the camera: บันทึกและเพิ่มต่อ goes straight to
   /// the next scan and photo.
   bool _photoLoop = false;
+
+  /// The last photo sent got no answer: the camera is offered, not opened,
+  /// until one is answered again.
+  bool _aiDown = false;
+  bool get _photoNext => _photoLoop && !_aiDown;
 
   /// Sending a photo emptied the brand carried from the last product, and the
   /// AI has not answered yet: said while it reads, on an error, and in the
@@ -2615,6 +2643,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _categoryPicked = true;
       _aiCategory = false;
       _aiUnsure.remove(_categoryLabel);
+      _pasted.remove(_categoryLabel);
       _saveError = null;
       _newCatCtrl.clear();
     });
@@ -2671,7 +2700,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
     }
     // Saved, and the form is the next product's.
-    if (mounted && next && _photoLoop && _lastSaved != null) {
+    if (mounted && next && _photoNext && _lastSaved != null) {
       await _photoFromCamera();
     }
   }
@@ -2813,7 +2842,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _formGen++;
     });
     // Not when the scanner opens next: the keyboard would flash up.
-    if (!_photoLoop) _focus[_partNo]?.requestFocus();
+    if (!_photoNext) _focus[_partNo]?.requestFocus();
     // The web build does not scroll a programmatically focused field into
     // view: show the top of the form (รหัสสินค้า), not the empty price box.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2834,6 +2863,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     setState(() {
       _partNo.text = code;
       _aiFilled.remove(_partNo);
+      _pasted.remove(_partNoLabel);
       _scanDup = dup;
       _saveError = null;
     });
@@ -2851,7 +2881,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   void _clearAi() {
     _aiFilled.clear();
     _aiCategory = false;
+    _pasted.clear();
     _aiUnsure.clear();
+    _photoCode = null;
     _photoClearedBrand = false;
     _aiCheck = null;
     _aiSummary = null;
@@ -2890,7 +2922,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     );
     if (!mounted || gen != _aiGen) return;
     _photoLoop = raw != null;
-    if (raw case final photo?) await _readPhoto(photo, again: _photoFromCamera);
+    if (raw case final photo?) {
+      _startPhoto();
+      await _readPhoto(photo, again: _photoFromCamera);
+    }
   }
 
   /// The same from a file. The picker must open inside the tap, so it cannot
@@ -2912,7 +2947,46 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     }
     if (raw == null || !mounted || gen != _aiGen) return;
     _photoLoop = false;
+    _startPhoto();
     await _readPhoto(raw, again: _photoFromFile);
+  }
+
+  /// A photo was taken for the code in the form now; nothing of one taken for
+  /// another code stays under it.
+  void _startPhoto() {
+    if (_photoStale) _dropPhoto();
+    _photoCode = _partNo.text.trim();
+  }
+
+  /// The fields a photo filled and the user has not touched since.
+  Iterable<TextEditingController> get _photoFields => [
+    if (!_pasted.contains(_nameLabel)) _name,
+    if (!_pasted.contains(_nameTHLabel)) _nameTH,
+    if (!_pasted.contains(_brandLabel)) _brand,
+  ].where(_aiFilled.contains);
+  bool get _photoCategory => _aiCategory && !_pasted.contains(_categoryLabel);
+
+  /// Takes the photo and what it filled out of the form; typed and pasted
+  /// values, and a picture picked by hand, stay.
+  void _dropPhoto() {
+    _abortPhoto();
+    setState(() {
+      for (final c in _photoFields.toList()) {
+        c.clear();
+        _aiFilled.remove(c);
+      }
+      if (_photoCategory) {
+        _category = null;
+        _aiCategory = false;
+      }
+      _aiUnsure.clear();
+      _aiReading = false;
+      _aiError = null;
+      _aiRetry = null;
+      _aiSummary = null;
+      _aiPhoto = null;
+      _photoCode = null;
+    });
   }
 
   /// The code belongs to a product already: say so instead of taking a photo.
@@ -2941,7 +3015,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     });
     final Uint8List jpeg;
     try {
-      jpeg = await productPhotoShrinker(raw).timeout(productPhotoProcessTimeout);
+      jpeg = await _shrinks
+          .run(raw, productPhotoShrinker)
+          .timeout(photoShrinkTimeout);
     } catch (e) {
       // Only a timeout is worth the same photo again.
       if (gen == _aiGen) {
@@ -2953,16 +3029,19 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     }
     if (!mounted || gen != _aiGen) return;
     setState(() => _aiPhoto = jpeg);
-    await _sendPhoto(jpeg);
+    await _sendPhoto(jpeg, again: again);
   }
 
-  Future<void> _sendPhoto(Uint8List jpeg) async {
+  Future<void> _sendPhoto(
+    Uint8List jpeg, {
+    required VoidCallback again,
+  }) async {
     final gen = ++_aiGen;
     final abort = _aiAbort = Completer<void>();
     setState(() {
       _aiReading = true;
       _aiError = null;
-      _aiRetry = () => _sendPhoto(jpeg);
+      _aiRetry = () => _sendPhoto(jpeg, again: again);
     });
     final AiProductSuggestion answer;
     try {
@@ -2971,10 +3050,26 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         abort: abort.future,
       );
     } catch (e) {
-      if (gen == _aiGen) _showPhotoError(e, _aiRetry);
+      if (gen == _aiGen) {
+        _aiDown = true;
+        _showPhotoError(e, _aiRetry);
+      }
       return;
     }
-    if (mounted && gen == _aiGen) _applySuggestion(answer);
+    if (!mounted || gen != _aiGen) return;
+    _aiDown = false;
+    if (answer.isEmpty) {
+      // Whatever an earlier photo filled stays; the same photo again would
+      // read no better.
+      setState(() {
+        _aiReading = false;
+        _aiAbort = null;
+        _aiError = _aiNothingRead;
+        _aiRetry = again;
+      });
+      return;
+    }
+    _applySuggestion(answer);
   }
 
   void _showPhotoError(Object e, VoidCallback? retry) {
@@ -2994,12 +3089,16 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     });
   }
 
-  /// Drops a photo still being read (ยกเลิก, or a save): its answer never
-  /// lands. The same photo can be sent again.
-  void _stopPhoto() {
+  void _abortPhoto() {
     _aiGen++;
     _aiAbort?.complete();
     _aiAbort = null;
+  }
+
+  /// Drops a photo still being read (ยกเลิก, a save or a paste): its answer
+  /// never lands. The same photo can be sent again.
+  void _stopPhoto() {
+    _abortPhoto();
     if (!_aiReading) return;
     setState(() {
       _aiReading = false;
@@ -3007,8 +3106,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     });
   }
 
-  /// The photo's answer into the form. A value the user typed stays; one an
-  /// earlier AI answer left untouched is replaced, or emptied. What the AI was
+  /// The photo's answer into the form. A value the user typed or pasted stays;
+  /// one an earlier photo filled is replaced, or emptied. What the AI was
   /// unsure of or did not give is marked to check.
   void _applySuggestion(AiProductSuggestion s) {
     final filled = <String>[];
@@ -3016,7 +3115,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     final category = _categories.contains(s.category) ? s.category : null;
 
     void put(TextEditingController c, String? value, String label, String key) {
-      if (_aiFilled.remove(c)) c.clear();
+      if (!_pasted.contains(label) && _aiFilled.remove(c)) c.clear();
       final typed = c.text.trim();
       if (typed.isNotEmpty) {
         if (value != null && value != typed) skipped.add(label);
@@ -3036,13 +3135,14 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _aiReading = false;
       _aiAbort = null;
       _aiRetry = null;
-      _aiCheck = null;
+      // About the pasted fields, as long as one is left.
+      if (_pasted.isEmpty) _aiCheck = null;
       _saveError = null;
       _aiUnsure.clear();
       put(_name, s.name, _nameLabel, 'name');
       put(_nameTH, s.nameTH, _nameTHLabel, 'nameTH');
       put(_brand, s.brand, _brandLabel, 'brand');
-      if (_categoryPicked) {
+      if (_categoryPicked || _pasted.contains(_categoryLabel)) {
         if (category != null && category != _category) {
           skipped.add(_categoryLabel);
         }
@@ -3069,6 +3169,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     });
   }
 
+  static const _partNoLabel = 'รหัสสินค้า';
   static const _nameLabel = 'ชื่อ (EN)';
   static const _nameTHLabel = 'ชื่อ (TH)';
   static const _brandLabel = 'แบรนด์';
@@ -3081,6 +3182,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       builder: (_) => _AiPasteDialog(categories: _categories),
     );
     if (r == null || !mounted || _saving || _photoBusy) return;
+    _stopPhoto(); // its answer would land on the pasted values
     _applyAiPaste(r);
   }
 
@@ -3103,6 +3205,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
       c.text = value;
       _aiFilled.add(c);
+      _pasted.add(label);
       _aiUnsure.remove(label);
       filled.add(label);
     }
@@ -3120,6 +3223,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         } else {
           _category = r.category;
           _aiCategory = true;
+          _pasted.add(_categoryLabel);
           _aiUnsure.remove(_categoryLabel);
           filled.add('ประเภทสินค้า');
         }
@@ -3291,6 +3395,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                     : _product,
                 onChanged: () => widget.onImageChanged(),
                 onPicked: (jpeg) => _pendingJpeg = jpeg,
+                // Not once the product is saved: only its upload is left then.
+                onCleared: _isNew ? () => _pendingJpeg = null : null,
+                shrinks: _shrinks,
                 onBusyChanged: (busy) {
                   if (mounted) setState(() => _photoBusy = busy);
                 },
@@ -3339,6 +3446,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                           width: c.maxWidth,
                           child: _scanDupNote(dup),
                         ),
+                      if (_photoStale)
+                        SizedBox(width: c.maxWidth, child: _photoStaleNote()),
                       // Either name is enough, so the pair is marked once.
                       SizedBox(
                         width: c.maxWidth,
@@ -3795,6 +3904,31 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     );
   }
 
+  /// The code is not the one the photo was taken for.
+  Widget _photoStaleNote() {
+    return Row(
+      key: const Key('ai-photo-stale'),
+      children: [
+        const Icon(Icons.warning_amber, color: AppColors.warning),
+        const SizedBox(width: 8),
+        const Expanded(
+          child: Text(
+            _aiStaleNote,
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
+          key: const Key('ai-photo-stale-clear'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+          onPressed: _aiHeld ? null : _dropPhoto,
+          icon: const Icon(Icons.clear, size: 18),
+          label: const Text(_aiStaleClearLabel),
+        ),
+      ],
+    );
+  }
+
   static List<String> _brandsOf(List<ProductRow> products) {
     final seen = <String>{};
     final out = <String>[];
@@ -3918,6 +4052,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         _saveError = null;
         _aiFilled.remove(ctrl);
         _aiUnsure.remove(label);
+        _pasted.remove(label);
         if (ctrl == _brand) _brandCarried = false;
         if (ctrl == _partNo) _scanDup = null;
       }),
@@ -3948,6 +4083,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
           _saveError = null;
           _aiFilled.remove(ctrl);
           _aiUnsure.remove(label);
+          _pasted.remove(label);
           if (ctrl == _brand) _brandCarried = false;
         }),
         optionsBuilder: (v) {
@@ -4072,6 +4208,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   _categoryPicked = true;
                   _aiCategory = false;
                   _aiUnsure.remove(_categoryLabel);
+                  _pasted.remove(_categoryLabel);
                   _saveError = null;
                 }),
               ),

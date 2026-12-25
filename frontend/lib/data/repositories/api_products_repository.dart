@@ -566,7 +566,8 @@ class ApiProductsRepository extends ProductsRepository {
     }
   }
 
-  /// The contract's client timeout: above the server's own 20 s.
+  /// The contract's client timeout: above the server's own 25 s, which counts
+  /// its queues too.
   static const aiSuggestionTimeout = Duration(seconds: 30);
 
   /// Online only, like a settings write: a 4xx closes the attempt and reaches

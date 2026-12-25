@@ -68,6 +68,26 @@ Future<Uint8List?> Function() productPhotoPicker = pickProductPhotoBytes;
 /// Likewise for the shrink.
 Future<Uint8List> Function(Uint8List source) productPhotoShrinker = shrinkProductPhoto;
 
+/// Runs photo shrinks one after another, also after one the screen stopped
+/// waiting for: on Safari each is a full-size decode, and two can kill the tab.
+class PhotoShrinkQueue {
+  Future<void>? _running;
+
+  Future<Uint8List> run(
+    Uint8List source,
+    Future<Uint8List> Function(Uint8List source) shrink,
+  ) {
+    final previous = _running ?? Future<void>.value();
+    final run = previous.then((_) => shrink(source));
+    final done = run.then<void>((_) {}, onError: (_) {});
+    _running = done;
+    unawaited(done.then((_) {
+      if (identical(_running, done)) _running = null;
+    }));
+    return run;
+  }
+}
+
 enum _Phase { idle, processing, uploading, failed }
 
 class ProductImageEditor extends StatefulWidget {
@@ -79,6 +99,8 @@ class ProductImageEditor extends StatefulWidget {
     this.onBusyChanged,
     this.enabled = true,
     this.photo,
+    this.onCleared,
+    this.shrinks,
     this.pickPhoto,
     this.shrink,
     this.processTimeout = productPhotoProcessTimeout,
@@ -104,8 +126,16 @@ class ProductImageEditor extends StatefulWidget {
 
   /// No [product]: a shrunk photo the dialog took for the AI. It becomes the
   /// product's picture (shown, and handed to [onPicked]) when this user may
-  /// store one, unless a picture was picked here.
+  /// store one, unless a picture was picked here. Back to null takes it off
+  /// again.
   final Uint8List? photo;
+
+  /// No [product]: the picture handed to [onPicked] is not wanted any more.
+  /// Null = it cannot be taken off here.
+  final VoidCallback? onCleared;
+
+  /// The dialog's own queue when it shrinks photos too.
+  final PhotoShrinkQueue? shrinks;
 
   /// Seams for tests; the defaults are the real picker and shrink.
   final Future<Uint8List?> Function()? pickPhoto;
@@ -134,9 +164,7 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
   /// A remove (its own confirm + DELETE) is running.
   bool _removing = false;
 
-  /// The shrink still running, even one the screen stopped waiting for: the
-  /// next one starts only after it (on Safari each is a full-size decode).
-  Future<void>? _shrinkRunning;
+  late final _shrinks = widget.shrinks ?? PhotoShrinkQueue();
 
   bool _busyReported = false;
 
@@ -195,8 +223,14 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
   /// [previous] (an earlier photo for the AI), never one picked here.
   void _adoptPhoto(Uint8List? previous) {
     final photo = widget.photo;
-    if (photo == null || widget.product != null || _urls == null) return;
+    if (widget.product != null || _urls == null) return;
     if (_local != null && !identical(_local, previous)) return;
+    if (photo == null) {
+      if (_local == null) return;
+      _local = null;
+      widget.onCleared?.call();
+      return;
+    }
     try {
       if (!_owns(context.read<AuthCubit>().state)) return;
     } catch (_) {
@@ -223,19 +257,6 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
     await _process(gen, source);
   }
 
-  /// [source] shrunk, after any shrink still running from before.
-  Future<Uint8List> _shrinkAfterPrevious(Uint8List source) {
-    final previous = _shrinkRunning ?? Future<void>.value();
-    final shrink = widget.shrink ?? productPhotoShrinker;
-    final run = previous.then((_) => shrink(source));
-    final done = run.then<void>((_) {}, onError: (_) {});
-    _shrinkRunning = done;
-    unawaited(done.then((_) {
-      if (identical(_shrinkRunning, done)) _shrinkRunning = null;
-    }));
-    return run;
-  }
-
   Future<void> _process(int gen, Uint8List source) async {
     _update(() {
       _phase = _Phase.processing;
@@ -244,7 +265,9 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
     });
     final Uint8List jpeg;
     try {
-      jpeg = await _shrinkAfterPrevious(source).timeout(widget.processTimeout);
+      jpeg = await _shrinks
+          .run(source, widget.shrink ?? productPhotoShrinker)
+          .timeout(widget.processTimeout);
     } catch (e) {
       // Only a timeout is worth the same file again; a refused file is not.
       if (gen == _gen) {
@@ -300,6 +323,13 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
           : ServerErrorResolver.resolveCounterError(e);
       _retry = retry;
     });
+  }
+
+  /// No product yet: nothing is on the server, so no question asked.
+  void _clearLocal() {
+    ++_gen; // a pick still waiting must not bring one back
+    widget.onCleared?.call();
+    setState(() => _local = null);
   }
 
   Future<void> _remove() async {
@@ -377,6 +407,9 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
                           local,
                           key: const Key('product-image-local-preview'),
                           fit: BoxFit.cover,
+                          // Enough for a wide photo cropped to the square at
+                          // 2 px per dp; the photo itself is 1600 px.
+                          cacheWidth: 384,
                         )
                       : ProductImage(url: urls.thumb(_imageKey), iconSize: 32),
                 ),
@@ -405,14 +438,16 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
                             hasImage ? 'เปลี่ยนรูป' : 'เลือกรูป', // agent ร่าง
                           ),
                         ),
-                        if (hasServerImage && !isNew)
+                        if (isNew
+                            ? local != null && widget.onCleared != null
+                            : hasServerImage)
                           TextButton.icon(
                             key: const Key('product-image-remove'),
                             // Like picking: not while the dialog saves or
                             // deletes the product (a DELETE of the picture
                             // racing the product's).
                             onPressed: canWrite && !working && widget.enabled
-                                ? _remove
+                                ? (isNew ? _clearLocal : _remove)
                                 : null,
                             style: TextButton.styleFrom(
                               foregroundColor: AppColors.error,
