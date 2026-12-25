@@ -84,7 +84,14 @@ function envelopeOf(exception: unknown): { status: number; body: ErrorEnvelope }
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
-  constructor(private readonly logger: Logger) {}
+  /**
+   * `optionalRoute`: a route whose 503/504 is an everyday answer (its machine is off or busy),
+   * noted in one line instead of logged as an error with a stack. A 500 there is still an error.
+   */
+  constructor(
+    private readonly logger: Logger,
+    private readonly optionalRoute?: string,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
@@ -110,7 +117,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
         'non-UUID id reached Postgres',
       );
     }
-    if (status >= 500) {
+    if ((status === 503 || status === 504) && req.path === this.optionalRoute) {
+      this.logger.info({ correlationId: req.id, status, code: body.error.code }, 'optional route unavailable');
+    } else if (status >= 500) {
       this.logger.error(
         { correlationId: req.id, err: exception },
         'unhandled exception',

@@ -249,9 +249,10 @@ export function loadConfig(env = process.env): AppConfig {
   };
 }
 
-const AI_TIMEOUT_DEFAULT_MS = 20_000;
 /** Below nginx's `proxy_read_timeout` (30 s), so the client gets our 504 and not nginx's. */
 const AI_TIMEOUT_MAX_MS = 25_000;
+/** The most allowed: a photo that has to wait for a cold model took 18 s (gemma4:12b). */
+const AI_TIMEOUT_DEFAULT_MS = AI_TIMEOUT_MAX_MS;
 
 /**
  * `AI_OLLAMA_URL` + `AI_OLLAMA_MODEL` + `AI_TIMEOUT_MS`. Blank URL = off. Unlike the settings
@@ -274,6 +275,9 @@ export function parseAiConfig(
   }
   if (url.username || url.password) {
     return { aiConfigError: 'AI_OLLAMA_URL must not carry a user name or password' };
+  }
+  if (url.pathname !== '/' || url.search || url.hash) {
+    return { aiConfigError: 'AI_OLLAMA_URL must be host and port only, without a path' };
   }
   const model = env.AI_OLLAMA_MODEL?.trim();
   if (!model) return { aiConfigError: 'AI_OLLAMA_MODEL is required when AI_OLLAMA_URL is set' };

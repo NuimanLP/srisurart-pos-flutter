@@ -269,9 +269,9 @@ describe('parseAiConfig', () => {
     expect(parseAiConfig({ AI_OLLAMA_URL: '', AI_OLLAMA_MODEL: '', AI_TIMEOUT_MS: '' })).toEqual({});
   });
 
-  it('is on with a URL and a model; the timeout defaults to 20 s', () => {
+  it('is on with a URL and a model; the timeout defaults to 25 s', () => {
     expect(parseAiConfig({ ...on, AI_TIMEOUT_MS: '' })).toEqual({
-      ai: { baseUrl: 'http://192.0.2.7:11434', model: 'gemma4:12b', timeoutMs: 20_000 },
+      ai: { baseUrl: 'http://192.0.2.7:11434', model: 'gemma4:12b', timeoutMs: 25_000 },
     });
     expect(parseAiConfig({ ...on, AI_TIMEOUT_MS: '9000' }).ai?.timeoutMs).toBe(9000);
   });
@@ -281,6 +281,8 @@ describe('parseAiConfig', () => {
       { ...on, AI_OLLAMA_URL: '192.0.2.7:11434' },
       { ...on, AI_OLLAMA_URL: 'file:///etc/passwd' },
       { ...on, AI_OLLAMA_URL: 'http://u:p@192.0.2.7:11434' },
+      { ...on, AI_OLLAMA_URL: 'http://192.0.2.7:11434/ollama' },
+      { ...on, AI_OLLAMA_URL: 'http://192.0.2.7:11434/?k=v' },
       { ...on, AI_OLLAMA_MODEL: ' ' },
       { ...on, AI_TIMEOUT_MS: '30000' },
       { ...on, AI_TIMEOUT_MS: 'abc' },

@@ -69,6 +69,7 @@
     {
       "id": 4,
       "title": "API success rate",
+      "description": "Every API route except the AI suggestion (POST /ai/product-suggestions): its machine is optional, often off, and takes seconds by nature. See the per-route panels for it.",
       "type": "stat",
       "datasource": { "type": "prometheus", "uid": "Prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
@@ -84,7 +85,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "Prometheus" },
-          "expr": "sum(rate(http_requests_total{status_code!~\"5..\"}[5m])) / sum(rate(http_requests_total[5m]))",
+          "expr": "sum(rate(http_requests_total{status_code!~\"5..\",route!=\"/api/v1/ai/product-suggestions\"}[5m])) / sum(rate(http_requests_total{route!=\"/api/v1/ai/product-suggestions\"}[5m]))",
           "legendFormat": "success rate",
           "refId": "A"
         }
@@ -93,6 +94,7 @@
     {
       "id": 5,
       "title": "API p95 latency",
+      "description": "Every API route except the AI suggestion (POST /ai/product-suggestions): its machine is optional, often off, and takes seconds by nature. See the per-route panels for it.",
       "type": "stat",
       "datasource": { "type": "prometheus", "uid": "Prometheus" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
@@ -103,7 +105,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "Prometheus" },
-          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{route!=\"/api/v1/ai/product-suggestions\"}[5m])) by (le))",
           "legendFormat": "p95",
           "refId": "A"
         }
@@ -437,7 +439,7 @@
       "id": 27,
       "title": "Request rate: read vs. write",
       "type": "timeseries",
-      "description": "How the traffic divides between looking things up and changing things. Read = GET/HEAD, write = every other method except OPTIONS. The split is by HTTP method, so a login (POST /auth/token) and /sync/push count as writes.",
+      "description": "How the traffic divides between looking things up and changing things. Read = GET/HEAD, write = every other method except OPTIONS. The split is by HTTP method, so a login (POST /auth/token) and /sync/push count as writes. The AI suggestion route (POST /ai/product-suggestions) is left out.",
       "datasource": { "type": "prometheus", "uid": "Prometheus" },
       "gridPos": { "h": 8, "w": 8, "x": 0, "y": 72 },
       "fieldConfig": {
@@ -463,7 +465,7 @@
       "id": 28,
       "title": "p95 latency: read vs. write",
       "type": "timeseries",
-      "description": "Reads are mostly served from the cache and should stay fast; writes take row locks in Postgres and are the ones that slow down under contention. One combined p95 hides which of the two moved. Read = GET/HEAD, write = every other method except OPTIONS. The split is by HTTP method, so a login (POST /auth/token) and /sync/push count as writes.",
+      "description": "Reads are mostly served from the cache and should stay fast; writes take row locks in Postgres and are the ones that slow down under contention. One combined p95 hides which of the two moved. Read = GET/HEAD, write = every other method except OPTIONS. The split is by HTTP method, so a login (POST /auth/token) and /sync/push count as writes. The AI suggestion route (POST /ai/product-suggestions) is left out.",
       "datasource": { "type": "prometheus", "uid": "Prometheus" },
       "gridPos": { "h": 8, "w": 8, "x": 8, "y": 72 },
       "fieldConfig": {
@@ -479,7 +481,7 @@
         },
         {
           "datasource": { "type": "prometheus", "uid": "Prometheus" },
-          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{method!~\"GET|HEAD|OPTIONS\"}[5m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{method!~\"GET|HEAD|OPTIONS\",route!=\"/api/v1/ai/product-suggestions\"}[5m])) by (le))",
           "legendFormat": "write",
           "refId": "B"
         }
@@ -489,7 +491,7 @@
       "id": 29,
       "title": "Success rate: read vs. write",
       "type": "timeseries",
-      "description": "Share of requests that did not end in a 5xx, per class. A shop that can still browse products but cannot ring a bill shows here as a healthy read line and a falling write line. No line while a class has no traffic. Read = GET/HEAD, write = every other method except OPTIONS. The split is by HTTP method, so a login (POST /auth/token) and /sync/push count as writes.",
+      "description": "Share of requests that did not end in a 5xx, per class. A shop that can still browse products but cannot ring a bill shows here as a healthy read line and a falling write line. No line while a class has no traffic. Read = GET/HEAD, write = every other method except OPTIONS. The split is by HTTP method, so a login (POST /auth/token) and /sync/push count as writes. The AI suggestion route (POST /ai/product-suggestions) is left out.",
       "datasource": { "type": "prometheus", "uid": "Prometheus" },
       "gridPos": { "h": 8, "w": 8, "x": 16, "y": 72 },
       "fieldConfig": {
@@ -505,7 +507,7 @@
         },
         {
           "datasource": { "type": "prometheus", "uid": "Prometheus" },
-          "expr": "sum(rate(http_requests_total{method!~\"GET|HEAD|OPTIONS\", status_code!~\"5..\"}[5m])) / sum(rate(http_requests_total{method!~\"GET|HEAD|OPTIONS\"}[5m]))",
+          "expr": "sum(rate(http_requests_total{method!~\"GET|HEAD|OPTIONS\", status_code!~\"5..\",route!=\"/api/v1/ai/product-suggestions\"}[5m])) / sum(rate(http_requests_total{method!~\"GET|HEAD|OPTIONS\",route!=\"/api/v1/ai/product-suggestions\"}[5m]))",
           "legendFormat": "write",
           "refId": "B"
         }

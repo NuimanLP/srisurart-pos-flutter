@@ -255,7 +255,7 @@ export async function configureApp(
   // no transaction interceptor (tx.4 #153): each handler's `TenantService.runTx` commits
   // before it returns, so the envelope only ever wraps committed data.
   app.useGlobalInterceptors(new EnvelopeInterceptor());
-  app.useGlobalFilters(new HttpExceptionFilter(logger));
+  app.useGlobalFilters(new HttpExceptionFilter(logger, PRODUCT_SUGGESTION_ROUTE));
   app.enableShutdownHooks();
   await app.init();
 

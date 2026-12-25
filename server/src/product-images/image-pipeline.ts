@@ -187,6 +187,8 @@ export interface ImageSlotOptions {
    * at a time, and a refusal there would drop the image) passes nothing and always waits.
    */
   maxWaiting?: number;
+  /** Aborted while still queued: the work is skipped when its turn comes. */
+  signal?: AbortSignal;
 }
 
 let slotTail: Promise<unknown> = Promise.resolve();
@@ -203,7 +205,7 @@ let slotJobs = 0;
  */
 export function withImageSlot<T>(
   work: () => Promise<T>,
-  { maxWaiting }: ImageSlotOptions = {},
+  { maxWaiting, signal }: ImageSlotOptions = {},
 ): Promise<T> {
   // Every job in the slot but the running one is waiting.
   const waiting = Math.max(0, slotJobs - 1);
@@ -211,7 +213,10 @@ export function withImageSlot<T>(
     return Promise.reject(imageBusy());
   }
   slotJobs++;
-  const run = slotTail.then(() => work()).finally(() => {
+  const run = slotTail.then(() => {
+    signal?.throwIfAborted();
+    return work();
+  }).finally(() => {
     slotJobs--;
   });
   slotTail = run.catch(() => undefined);

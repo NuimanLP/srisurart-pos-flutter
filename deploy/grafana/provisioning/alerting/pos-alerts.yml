@@ -114,7 +114,9 @@ groups:
 
       # 5xx share of all API requests, only while there is real traffic (> 0.05 req/s): below
       # that the `and on()` empties the result, and no data = OK. The AI suggestion route is left out
-      # here and in the p95 rule: its machine is optional, often off, and takes seconds by nature.
+      # of every part of this and the p95 rule (error, total and traffic gate alike, or its traffic
+      # would dilute a real failure): its machine is optional, often off, and takes seconds by
+      # nature. A 5xx of that route that is not its everyday 503/504 has its own rule below.
       - uid: pos-api-5xx-ratio
         title: API 5xx ratio above 5%
         condition: C
@@ -126,8 +128,8 @@ groups:
               refId: A
               instant: true
               expr: >-
-                (sum(rate(http_requests_total{status_code=~"5..",route!="/api/v1/ai/product-suggestions"}[5m])) / sum(rate(http_requests_total[5m])))
-                and on() (sum(rate(http_requests_total[5m])) > 0.05)
+                (sum(rate(http_requests_total{status_code=~"5..",route!="/api/v1/ai/product-suggestions"}[5m])) / sum(rate(http_requests_total{route!="/api/v1/ai/product-suggestions"}[5m])))
+                and on() (sum(rate(http_requests_total{route!="/api/v1/ai/product-suggestions"}[5m])) > 0.05)
           - refId: C
             datasourceUid: __expr__
             model:
@@ -154,7 +156,7 @@ groups:
               instant: true
               expr: >-
                 histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{route!="/api/v1/ai/product-suggestions"}[5m])) by (le))
-                and on() (sum(rate(http_requests_total[5m])) > 0.05)
+                and on() (sum(rate(http_requests_total{route!="/api/v1/ai/product-suggestions"}[5m])) > 0.05)
           - refId: C
             datasourceUid: __expr__
             model:
@@ -168,6 +170,36 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: 'API p95 latency has been above 1 second for 10 minutes.'
+
+      # `increase` alone misses the first error ever: a counter born at 1 has no earlier sample, so
+      # a series younger than the window counts too.
+      - uid: pos-ai-route-error
+        title: AI suggestion route answered an unexpected 5xx
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: Prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum(increase(http_requests_total{route="/api/v1/ai/product-suggestions",status_code=~"5..",status_code!~"503|504"}[15m]) > 0
+                or (http_requests_total{route="/api/v1/ai/product-suggestions",status_code=~"5..",status_code!~"503|504"}
+                unless http_requests_total{route="/api/v1/ai/product-suggestions",status_code=~"5..",status_code!~"503|504"} offset 15m))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: 'The AI suggestion route failed with a server error (not its usual 503/504) in the last 15 minutes. Selling is not affected.'
 
       - uid: pos-db-pool-waiting
         title: DB pool has waiting requests

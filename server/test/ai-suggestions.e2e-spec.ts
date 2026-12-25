@@ -1,9 +1,10 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import sharp from 'sharp';
 import type { DataSource } from 'typeorm';
+import { vi } from 'vitest';
 import { accessToken, createTestApp, resetTenant, type TenantFixture } from './support/fixture.js';
 
 const TENANT = 'a1f11000-1111-4111-8111-a1f110000001';
@@ -18,6 +19,9 @@ describe('AI product suggestions (e2e)', () => {
   let ollama: Server;
   let lastRequest: { format: { properties: { category: { enum: string[] } } } } | null = null;
   let photo: Buffer;
+  let hold = false;
+  let held = 0;
+  let hungUp = 0;
   const saved = { url: process.env.AI_OLLAMA_URL, model: process.env.AI_OLLAMA_MODEL };
   const restore = (name: string, value: string | undefined) => {
     if (value === undefined) delete process.env[name];
@@ -37,6 +41,11 @@ describe('AI product suggestions (e2e)', () => {
   beforeAll(async () => {
     photo = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#357' } }).jpeg().toBuffer();
     ollama = createServer((req, res) => {
+      if (hold) {
+        held++;
+        res.on('close', () => hungUp++);
+        return;
+      }
       let body = '';
       req.on('data', (c) => (body += c));
       req.on('end', () => {
@@ -70,6 +79,7 @@ describe('AI product suggestions (e2e)', () => {
     await admin.query(`DELETE FROM tenants WHERE id = ANY($1::uuid[])`, [[TENANT, OTHER]]);
     await app.close();
     await off.close();
+    ollama.closeAllConnections();
     ollama.close();
   });
 
@@ -114,6 +124,24 @@ describe('AI product suggestions (e2e)', () => {
   it('answers 503 AI_DISABLED when it is off', async () => {
     const res = await send(photo, token(), 'image/jpeg', off);
     expect([res.status, res.body.error.code]).toEqual([503, 'AI_DISABLED']);
+  });
+
+  it('a cancelled request hangs up on the model and gives its place back', async () => {
+    const { port } = app.getHttpServer().address() as AddressInfo;
+    hold = true;
+    const open = [0, 1].map(() => {
+      const r = httpRequest({ port, host: '127.0.0.1', method: 'POST', path: PATH, headers: { authorization: `Bearer ${token()}`, 'content-type': 'image/jpeg', 'content-length': photo.length } });
+      r.on('error', () => undefined);
+      r.end(photo);
+      return r;
+    });
+    await vi.waitFor(() => expect(held).toBe(2), 5000);
+    const busy = await send(photo);
+    expect([busy.status, busy.body.error.code]).toEqual([503, 'AI_BUSY']);
+    open.forEach((r) => r.destroy());
+    await vi.waitFor(() => expect(hungUp).toBeGreaterThanOrEqual(2), 5000);
+    hold = false;
+    expect((await send(photo)).status).toBe(200);
   });
 
   it('allows 30 photos a minute per shop, then 429 with Retry-After', async () => {
