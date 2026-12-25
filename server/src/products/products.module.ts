@@ -27,6 +27,6 @@ import { SuppliersService } from './suppliers.service.js';
     SuppliersService,
     MovementsService,
   ],
-  exports: [ProductsService],
+  exports: [ProductsService, CategoriesService],
 })
 export class ProductsModule {}

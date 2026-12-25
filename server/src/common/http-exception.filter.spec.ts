@@ -1,9 +1,10 @@
+import { describe, expect, it, vi } from 'vitest';
 import {
   HttpException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { toErrorEnvelope } from './http-exception.filter.js';
+import { HttpExceptionFilter, toErrorEnvelope } from './http-exception.filter.js';
 
 describe('toErrorEnvelope', () => {
   it('uses the explicit code/message/details when provided', () => {
@@ -64,5 +65,30 @@ describe('toErrorEnvelope', () => {
     );
     expect(uuid.status).toBe(400);
     expect(uuid.body.error.code).toBe('INVALID_ID');
+  });
+});
+
+describe('HttpExceptionFilter logging', () => {
+  const caught = (status: number, path: string) => {
+    const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn(), setHeader: vi.fn() };
+    new HttpExceptionFilter(logger as never, '/api/v1/optional').catch(
+      new HttpException({ code: 'X', message: 'm' }, status),
+      { switchToHttp: () => ({ getRequest: () => ({ id: 'c', path }), getResponse: () => res }) } as never,
+    );
+    return logger;
+  };
+
+  it('notes an expected 503/504 of the optional route without an error or a stack', () => {
+    for (const status of [503, 504]) {
+      const logger = caught(status, '/api/v1/optional');
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledExactlyOnceWith({ correlationId: 'c', status, code: 'X' }, expect.any(String));
+    }
+  });
+
+  it('still logs a 500 there, and a 503 anywhere else, as an error', () => {
+    expect(caught(500, '/api/v1/optional').error).toHaveBeenCalledOnce();
+    expect(caught(503, '/api/v1/sales').error).toHaveBeenCalledOnce();
   });
 });

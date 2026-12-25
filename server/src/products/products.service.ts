@@ -15,6 +15,7 @@ import {
 import { removeImageFiles, removeImageFilesIfStale } from '../product-images/image-store.js';
 import { TenantService } from '../common/database/tenant.service.js';
 import { returning } from '../common/sql.js';
+import { ReviewItemsService } from '../review-items/review-items.service.js';
 import { TenantCache } from '../infra/tenant-cache.service.js';
 import {
   MOVEMENT_COLUMNS,
@@ -65,6 +66,13 @@ interface ProductRow {
   image_key: string | null;
   updated_at: Date;
   deleted_at: Date | null;
+}
+
+/** Who is creating a product, from the verified access token. */
+export interface ProductActor {
+  role?: string;
+  userId: string;
+  deviceId?: string;
 }
 
 export interface ListQuery {
@@ -308,11 +316,11 @@ export class ProductsService {
   }
 
   /** `db.js addProduct`: a fresh `p` id, and no second live product with this part number. */
-  create(input: ProductCreate): Promise<Product> {
-    return this.tenants.runTx(() => this.createIn(input));
+  create(input: ProductCreate, actor: ProductActor): Promise<Product> {
+    return this.tenants.runTx(() => this.createIn(input, actor));
   }
 
-  private async createIn(input: ProductCreate): Promise<Product> {
+  private async createIn(input: ProductCreate, actor: ProductActor): Promise<Product> {
     const { tenantId, manager } = currentRequestContext();
     const rows = (await mapDuplicatePartNo(
       manager.query(
@@ -336,8 +344,29 @@ export class ProductsService {
         ],
       ),
     )) as ProductRow[];
+    const product = toProduct(rows[0]);
+    if (actor.role !== 'owner') {
+      // Same transaction as the product and inside the idempotency claim: both rows or neither,
+      // and a replay writes neither again. The product is sellable at once; this only asks the
+      // owner to look at it. `cost` stays out of the details on purpose.
+      await ReviewItemsService.insertIn(manager, tenantId, {
+        kind: 'product_created',
+        refId: product.id,
+        details: {
+          partNo: product.partNo,
+          name: product.name,
+          nameTH: product.nameTH,
+          category: product.category,
+          brand: product.brand,
+          price: product.price,
+          stock: product.stock,
+          createdBy: actor.userId,
+          deviceId: actor.deviceId ?? null,
+        },
+      });
+    }
     this.cache.invalidateAfterCommit(tenantId, 'products');
-    return toProduct(rows[0]);
+    return product;
   }
 
   /** `db.js updateProduct`: refused when the new part number belongs to ANOTHER product. */
