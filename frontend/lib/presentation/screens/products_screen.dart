@@ -2023,6 +2023,9 @@ const _saveNextLabel = 'บันทึกและเพิ่มต่อ';
 const _addFromSearchLabel = 'เพิ่มสินค้ารหัสนี้';
 // agent ร่าง — owner approval
 const _priceUnsetLabel = 'ยังไม่ตั้งราคา';
+
+/// Instead of a margin verdict while the cost is blank or 0 (0 = unknown).
+const _costUnsetLabel = 'ยังไม่ใส่ราคาทุน'; // agent ร่าง — owner approval
 // agent ร่าง — owner approval
 String _savedNote(String name) => 'บันทึก $name แล้ว';
 
@@ -2055,6 +2058,8 @@ String _aiSkippedNote(List<String> fields) =>
     'ไม่ทับช่องที่มีข้อมูลแล้ว: ${fields.join(', ')}';
 // agent ร่าง — owner approval
 const _aiNothingNote = 'ไม่มีข้อมูลให้เติม';
+// agent ร่าง — owner approval
+const _aiBrandClearedNote = 'ล้างแบรนด์ของชิ้นก่อนแล้ว — AI ไม่ได้ระบุแบรนด์';
 // agent ร่าง — owner approval
 String _aiUnknownCategoryNote(String cat) =>
     'ไม่มีประเภท "$cat" ในร้าน — ยังไม่ได้เลือกประเภท';
@@ -2291,7 +2296,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   late final TextEditingController _freight; // UI-only (margin calc)
   late final TextEditingController _price;
   final _newCatCtrl = TextEditingController();
-  late String _category;
+
+  /// Null until chosen: a new product never starts with a category.
+  String? _category;
 
   double _taxRate = 7;
 
@@ -2344,13 +2351,12 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   bool _aiCategory = false;
 
   /// The owner chose the category (dropdown or a new one) for THIS item:
-  /// AI never changes it. Add's own default and the category carried over
-  /// by บันทึกและเพิ่มต่อ do not count.
+  /// AI never changes it.
   bool _categoryPicked = false;
 
   /// แบรนด์ holds the brand carried over by บันทึกและเพิ่มต่อ, untouched
-  /// since: an AI paste may replace it (owner 2026-11-30). The owner's
-  /// first edit clears it.
+  /// since: an AI paste replaces it (owner 2026-11-30), or empties it when
+  /// it names no brand. The owner's first edit clears the flag.
   bool _brandCarried = false;
 
   /// The AI's CHECK line (a warning, never saved) and what the paste did.
@@ -2398,9 +2404,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     _cost = TextEditingController(text: p == null ? '' : _numText(p.cost));
     _freight = TextEditingController(); // products carry no freight column
     _price = TextEditingController(text: p == null ? '' : _numText(p.price));
-    _category =
-        p?.category ??
-        (_categories.isNotEmpty ? _categories.first : 'เครื่องยนต์');
+    _category = p?.category;
     // The form's order (owner 2026-11-30): the price fields right after
     // the category, the less-used fields last.
     _nextOrder = [
@@ -2499,7 +2503,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   double get _fTotalCost => _fCost + _fFreight;
   double get _fNetSell => _fSell / _vatDivisor;
   double get _fProfit => _fNetSell - _fTotalCost;
-  double? get _fMargin => _fNetSell > 0 ? (_fProfit / _fNetSell) * 100 : null;
+  bool get _costMissing => _fCost <= 0;
+  double? get _fMargin =>
+      _fNetSell > 0 && !_costMissing ? (_fProfit / _fNetSell) * 100 : null;
 
   Color get _marginColor {
     final m = _fMargin;
@@ -2510,6 +2516,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   }
 
   String get _marginLabel {
+    if (_costMissing) return _costUnsetLabel;
     final m = _fMargin;
     if (m == null) return '—';
     if (m >= 30) return 'กำไรดี ✓';
@@ -2535,6 +2542,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _category = v;
       _categoryPicked = true;
       _aiCategory = false;
+      _saveError = null;
       _newCatCtrl.clear();
     });
   }
@@ -2561,12 +2569,17 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _showSaveError('กรุณากรอกชื่อสินค้า');
       return;
     }
+    if (_categoryMissing) {
+      _showSaveError(_categoryHint);
+      return;
+    }
     // A blank count is not a number: saving it as 0 / 1 would store what the
     // screen does not show.
     if (_countsMissing) {
       _showSaveError(_countsHint);
       return;
     }
+    if (!await _confirmZeros() || !mounted || _saving) return;
     final repo = context.read<ProductsRepository>();
     setState(() {
       _saving = true;
@@ -2584,6 +2597,24 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     }
   }
 
+  /// Asks once about a ฿0 price and a 0 stock, together; true = save. On
+  /// edit only a price this edit turned into 0 counts (stock is locked).
+  Future<bool> _confirmZeros() async {
+    final zeros = [
+      // agent ร่าง — owner approval
+      if (_fSell == 0 && _product?.price != 0) '• ราคาขาย ฿0',
+      if (_isNew && int.parse(_stock.text) == 0) '• สต็อก 0 ชิ้น',
+    ];
+    if (zeros.isEmpty) return true;
+    return showConfirm(
+      context,
+      'ยังไม่ได้ใส่ข้อมูลบางช่อง', // agent ร่าง — owner approval
+      '${zeros.join('\n')}\n\nบันทึกแบบนี้เลยไหม', // agent ร่าง — owner approval
+      confirmLabel: 'บันทึกเลย', // agent ร่าง — owner approval
+      cancelLabel: 'กลับไปแก้', // agent ร่าง — owner approval
+    );
+  }
+
   Future<void> _write(
     ProductsRepository repo,
     String partNo,
@@ -2597,7 +2628,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         partNo: partNo,
         name: name,
         nameTH: nameTH,
-        category: _category,
+        category: _category!,
         brand: _brand.text.trim(),
         price: _fSell,
         cost: _fCost,
@@ -2628,7 +2659,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       final patch = ProductsCompanion(
         name: Value(name),
         nameTH: Value(nameTH),
-        category: Value(_category),
+        category: Value(_category!),
         brand: Value(_brand.text.trim()),
         price: Value(_fSell),
         cost: Value(_fCost),
@@ -2666,8 +2697,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     }
   }
 
-  /// A fresh add for the next product: category and brand are kept (a run
-  /// of parts from one shelf); the rest goes back to how Add opens.
+  /// A fresh add for the next product: the brand is kept (a run of parts
+  /// from one shelf); the rest goes back to how Add opens.
   void _resetForNext() {
     final saved = _product!;
     for (final c in [
@@ -2694,9 +2725,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _triedSave = false;
       _scanDup = null;
       _clearAi();
-      // Category and brand are carried over, not chosen for the next item:
-      // an AI paste may replace them until the owner edits them.
+      _category = null;
       _categoryPicked = false;
+      // The brand is carried over, not chosen for the next item: an AI paste
+      // replaces or empties it until the owner edits it.
       _brandCarried = _brand.text.trim().isNotEmpty;
       _formGen++;
     });
@@ -2758,11 +2790,14 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   void _applyAiPaste(AiProductPaste r) {
     final filled = <String>[];
     final skipped = <String>[];
+    final brandCleared = _brandCarried && r.brand.isEmpty;
     void put(TextEditingController c, String value, String label) {
-      if (value.isEmpty) return;
       if (c == _brand && _brandCarried) {
         _brandCarried = false;
-      } else if (c.text.trim().isNotEmpty) {
+        c.clear();
+      }
+      if (value.isEmpty) return;
+      if (c.text.trim().isNotEmpty) {
         skipped.add(label);
         return;
       }
@@ -2792,6 +2827,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _aiSummary = [
         filled.isEmpty ? _aiNothingNote : _aiFilledNote(filled),
         if (skipped.isNotEmpty) _aiSkippedNote(skipped),
+        if (brandCleared) _aiBrandClearedNote,
         if (r.unknownCategory case final c?) _aiUnknownCategoryNote(c),
       ].join('\n');
       _saveError = null;
@@ -2867,6 +2903,11 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
 
   // agent ร่าง — new, awaiting owner approval (PR #829).
   static const _countsHint = 'กรุณากรอกจำนวนสต็อกและสต็อกขั้นต่ำ';
+
+  // agent ร่าง — owner approval
+  static const _categoryHint = 'กรุณาเลือกประเภทสินค้า';
+
+  bool get _categoryMissing => (_category ?? '').isEmpty;
 
   /// Stock (new product only — it is locked on edit) or min stock is blank.
   bool get _countsMissing =>
@@ -3547,30 +3588,53 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('ประเภทสินค้า', style: theme.textTheme.labelMedium),
+        Text.rich(
+          const TextSpan(
+            text: 'ประเภทสินค้า',
+            children: [
+              TextSpan(
+                text: ' *',
+                style: TextStyle(
+                  color: AppColors.error,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          style: theme.textTheme.labelMedium,
+        ),
         const SizedBox(height: 4),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                initialValue: _categories.contains(_category)
-                    ? _category
-                    : null,
+                initialValue: _categoryMissing ? null : _category,
                 isDense: true,
                 decoration: InputDecoration(
                   isDense: true,
                   border: const OutlineInputBorder(),
                   enabledBorder: _aiCategory ? _aiBorder : null,
+                  hintText: 'เลือก…', // agent ร่าง — owner approval
+                  errorText: _triedSave && _categoryMissing
+                      ? 'จำเป็นต้องกรอก'
+                      : null,
                   helperText: _aiCategory ? _aiFilledMark : null,
                   helperStyle: _aiMarkStyle,
                 ),
-                items: _categories
+                // A product's own category stays listed after it was deleted.
+                items: [
+                  if (!_categoryMissing && !_categories.contains(_category))
+                    _category!,
+                  ..._categories,
+                ]
                     .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                     .toList(),
                 onChanged: (v) => setState(() {
                   _category = v ?? _category;
                   _categoryPicked = true;
                   _aiCategory = false;
+                  _saveError = null;
                 }),
               ),
             ),
@@ -3701,8 +3765,12 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 ),
                 _statCell(
                   'กำไร',
-                  baht2(_fProfit),
-                  _fProfit >= 0 ? AppColors.successLight : AppColors.error,
+                  _costMissing ? '—' : baht2(_fProfit),
+                  _costMissing
+                      ? AppColors.steelBlue
+                      : _fProfit >= 0
+                      ? AppColors.successLight
+                      : AppColors.error,
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -4144,7 +4212,10 @@ class _PriceCalcTab extends StatefulWidget {
 }
 
 class _PriceCalcResult {
-  final double totalCost, netSell, profit, margin;
+  final double totalCost, netSell, profit;
+
+  /// Null while no cost is entered: there is nothing to judge yet.
+  final double? margin;
   _PriceCalcResult(this.totalCost, this.netSell, this.profit, this.margin);
 }
 
@@ -4190,17 +4261,21 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
     final totalCost = c + f;
     final netSell = s / _vat;
     final profit = netSell - totalCost;
-    final margin = totalCost > 0 ? (profit / netSell) * 100 : 0.0;
+    final margin = c > 0 ? (profit / netSell) * 100 : null;
     return _PriceCalcResult(totalCost, netSell, profit, margin);
   }
 
-  Color _marginColor(double m) => m >= 30
+  Color _marginColor(double? m) => m == null
+      ? AppColors.steelBlue
+      : m >= 30
       ? AppColors.successLight
       : m >= 15
       ? AppColors.warning
       : AppColors.error;
 
-  String _marginLabel(double m) => m >= 30
+  String _marginLabel(double? m) => m == null
+      ? _costUnsetLabel
+      : m >= 30
       ? 'กำไรดี ✓'
       : m >= 15
       ? 'พอได้'
@@ -4407,13 +4482,15 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
             const Divider(),
             _calcRow(
               'กำไร',
-              baht2(result.profit),
+              result.margin == null ? '—' : baht2(result.profit),
               valueColor: AppColors.orange,
               bold: true,
             ),
             const SizedBox(height: 12),
             Text(
-              '${result.margin.toStringAsFixed(1)}%',
+              result.margin == null
+                  ? '—'
+                  : '${result.margin!.toStringAsFixed(1)}%',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 48,
@@ -4501,7 +4578,7 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
               color: theme.colorScheme.secondary,
             ),
           ),
-          if (retail != null && _cost.text.isNotEmpty) ...[
+          if (retail?.margin case final margin?) ...[
             const SizedBox(height: 10),
             Container(
               decoration: BoxDecoration(
@@ -4510,7 +4587,7 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Text(
-                'ตัวอย่าง: ฿${_retail.text} ÷ ${_vat.toStringAsFixed(2)} = ${baht2(retail.netSell)} → กำไร ${baht2(retail.profit)} → margin ${retail.margin.toStringAsFixed(1)}%',
+                'ตัวอย่าง: ฿${_retail.text} ÷ ${_vat.toStringAsFixed(2)} = ${baht2(retail!.netSell)} → กำไร ${baht2(retail.profit)} → margin ${margin.toStringAsFixed(1)}%',
                 style: TextStyle(
                   fontSize: 12,
                   color: theme.colorScheme.secondary,

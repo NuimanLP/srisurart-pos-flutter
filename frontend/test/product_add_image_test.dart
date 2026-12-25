@@ -40,6 +40,7 @@ import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
 import 'support/product_image_test_auth.dart';
+import 'support/product_form.dart';
 
 const _tenant = '0199c3a0-1111-7abc-8def-0123456789ab';
 const _newId = '0199c3a0-2222-7abc-8def-0123456789ab';
@@ -175,6 +176,8 @@ void main() {
       await settle(tester);
       allowCategoryOverflow(tester);
       expect(find.text('เพิ่มสินค้าใหม่'), findsOneWidget);
+      await completeProductForm(tester);
+      if (pick.evaluate().isNotEmpty) await tester.ensureVisible(pick);
       await body(db, server);
       allowCategoryOverflow(tester);
       await cubit.close();
