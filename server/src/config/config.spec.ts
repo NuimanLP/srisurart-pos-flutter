@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { loadConfig, refusePublicSecret, refusePublicSecretInUrl } from './config.js';
+import { loadConfig, parseAiConfig, refusePublicSecret, refusePublicSecretInUrl } from './config.js';
 
 /**
  * #367: compose passes `CORS_ORIGINS` / `PLATFORM_ADMIN_IPS` into every api container as
@@ -258,5 +258,36 @@ describe('loadConfig — refuses public placeholder secrets unless ALLOW_DEV_SEC
       refusePublicSecret({ ALLOW_DEV_SECRETS: 'true' }, 'BULL_BOARD_PASSWORD', 'dev-only-bull-board'),
     ).not.toThrow();
     expect(() => refusePublicSecret({}, 'BULL_BOARD_PASSWORD', 'a-real-password')).not.toThrow();
+  });
+});
+
+describe('parseAiConfig', () => {
+  const on = { AI_OLLAMA_URL: 'http://192.0.2.7:11434/', AI_OLLAMA_MODEL: 'gemma4:12b' };
+
+  it('is off with nothing set, and with the blanks compose ships', () => {
+    expect(parseAiConfig({})).toEqual({});
+    expect(parseAiConfig({ AI_OLLAMA_URL: '', AI_OLLAMA_MODEL: '', AI_TIMEOUT_MS: '' })).toEqual({});
+  });
+
+  it('is on with a URL and a model; the timeout defaults to 20 s', () => {
+    expect(parseAiConfig({ ...on, AI_TIMEOUT_MS: '' })).toEqual({
+      ai: { baseUrl: 'http://192.0.2.7:11434', model: 'gemma4:12b', timeoutMs: 20_000 },
+    });
+    expect(parseAiConfig({ ...on, AI_TIMEOUT_MS: '9000' }).ai?.timeoutMs).toBe(9000);
+  });
+
+  it('stays off, with a reason, on a bad value — never a boot failure', () => {
+    for (const bad of [
+      { ...on, AI_OLLAMA_URL: '192.0.2.7:11434' },
+      { ...on, AI_OLLAMA_URL: 'file:///etc/passwd' },
+      { ...on, AI_OLLAMA_URL: 'http://u:p@192.0.2.7:11434' },
+      { ...on, AI_OLLAMA_MODEL: ' ' },
+      { ...on, AI_TIMEOUT_MS: '30000' },
+      { ...on, AI_TIMEOUT_MS: 'abc' },
+    ]) {
+      const cfg = parseAiConfig(bad);
+      expect(cfg.ai).toBeUndefined();
+      expect(cfg.aiConfigError).toMatch(/^AI_/);
+    }
   });
 });

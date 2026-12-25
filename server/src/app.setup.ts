@@ -25,6 +25,10 @@ import {
   PAYMENT_ACCOUNTS_ROUTE,
 } from './payment-accounts/payment-accounts.controller.js';
 import { isZipUpload, streamZipUpload } from './backup/zip-upload.js';
+import {
+  deviceTokenFromHeader,
+  PRODUCT_SUGGESTION_ROUTE,
+} from './ai/ai.controller.js';
 import { PRODUCT_IMAGE_ROUTE } from './products/product-images.controller.js';
 import { posDeviceTokenFromHeader, SALE_PHOTO_ROUTE } from './sale-photos/sale-photos.controller.js';
 import {
@@ -202,6 +206,32 @@ export async function configureApp(
       req.method !== 'PUT' ||
       !tenantVerifier ||
       !posDeviceTokenFromHeader(req.headers.authorization, tenantVerifier)
+    ) {
+      return next();
+    }
+    imageRaw(req, res, (err?: unknown) => {
+      if ((err as { type?: unknown } | undefined)?.type === 'entity.too.large') {
+        const { status, body } = toErrorEnvelope(productImageTooLarge());
+        res.status(status).json(body);
+        return;
+      }
+      next(err);
+    });
+  });
+  // AI field suggestion: the same raw body and limit, earned only by a verified access token of
+  // an enrolled device, and only while the feature is on — off, nobody's photo is even read.
+  let aiEnabled = false;
+  try {
+    aiEnabled = !!app.get<AppConfig>(APP_CONFIG, { strict: false })?.ai;
+  } catch {
+    // APP_CONFIG not bound: the feature is off
+  }
+  app.use(PRODUCT_SUGGESTION_ROUTE, (req: Request, res: Response, next: NextFunction) => {
+    if (
+      req.method !== 'POST' ||
+      !aiEnabled ||
+      !tenantVerifier ||
+      !deviceTokenFromHeader(req.headers.authorization, tenantVerifier)
     ) {
       return next();
     }

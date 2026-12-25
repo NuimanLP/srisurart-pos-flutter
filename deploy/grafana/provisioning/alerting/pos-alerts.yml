@@ -113,7 +113,8 @@ groups:
           summary: 'Gatus has not answered for 5 minutes — the uptime checks (Postgres, Redis, etcd, TLS) are blind.'
 
       # 5xx share of all API requests, only while there is real traffic (> 0.05 req/s): below
-      # that the `and on()` empties the result, and no data = OK.
+      # that the `and on()` empties the result, and no data = OK. The AI suggestion route is left out
+      # here and in the p95 rule: its machine is optional, often off, and takes seconds by nature.
       - uid: pos-api-5xx-ratio
         title: API 5xx ratio above 5%
         condition: C
@@ -125,7 +126,7 @@ groups:
               refId: A
               instant: true
               expr: >-
-                (sum(rate(http_requests_total{status_code=~"5.."}[5m])) / sum(rate(http_requests_total[5m])))
+                (sum(rate(http_requests_total{status_code=~"5..",route!="/api/v1/ai/product-suggestions"}[5m])) / sum(rate(http_requests_total[5m])))
                 and on() (sum(rate(http_requests_total[5m])) > 0.05)
           - refId: C
             datasourceUid: __expr__
@@ -152,7 +153,7 @@ groups:
               refId: A
               instant: true
               expr: >-
-                histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))
+                histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{route!="/api/v1/ai/product-suggestions"}[5m])) by (le))
                 and on() (sum(rate(http_requests_total[5m])) > 0.05)
           - refId: C
             datasourceUid: __expr__

@@ -87,6 +87,14 @@
   the API-build rules (Degraded refused at press, `_busy`, no local write, dialog keeps values on error, add body byte-stable
   for `PendingWrites`). Owner question open: supplier routes have no role check (any role can edit costs).
 
+- **AI field suggestion + owner review of staff products (2026-12-25, server only; contract `02 §3.2.1`):** `server/src/ai/` sends one
+  photo to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`/`AI_TIMEOUT_MS`; blank = off, a bad value = off + a boot warning).
+  🔴 Never return a part number or barcode: `part_no`/`barcode` are asked of the model only so `parseSuggestion` can remove them from
+  the names. 🔴 Never store or log the photo or the model's text. The model's answer is untrusted; `category` must be one of the shop's
+  own. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
+  (`product_created`, no `cost`) in the product's transaction — dormant today, because `users.role` can only be `owner`
+  (migration `1788652803001`). The Grafana 5xx and p95 alerts leave this route out.
+
 ## Owner backup import (from the phase-1 "Still open" log)
 
 - **Owner backup import (2026-10-08, PR #664/#665, `847e7ef`, deployed; `docs/handoff_log/session-2026-10-08-owner-import.md`).**

@@ -35,6 +35,7 @@ import {
 import { QuotesModule } from './quotes/quotes.module.js';
 import { ParkedSalesModule } from './parked-sales/parked-sales.module.js';
 import { BackupModule } from './backup/backup.module.js';
+import { AiModule } from './ai/ai.module.js';
 import { ProductsModule } from './products/products.module.js';
 import { PurchasingModule } from './purchasing/purchasing.module.js';
 import { DevicesModule } from './devices/devices.module.js';
@@ -102,6 +103,7 @@ export class AppModule implements NestModule {
         ParkedSalesModule,
         BackupModule,
         ProductsModule,
+        AiModule,
         PurchasingModule,
         DevicesModule,
         ReviewItemsModule,
