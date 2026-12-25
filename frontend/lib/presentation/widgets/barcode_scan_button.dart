@@ -14,6 +14,8 @@
 //
 // All Thai strings here are `agent ร่าง` (owner to ratify).
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -29,6 +31,13 @@ typedef BarcodeScanner = Future<String?> Function(BuildContext context);
 @visibleForTesting
 BarcodeScanner barcodeScanner = showBarcodeScannerDialog;
 
+/// One scan with [barcodeScanner]: the trimmed code, or null when it was
+/// cancelled or empty.
+Future<String?> scanBarcode(BuildContext context) async {
+  final v = (await barcodeScanner(context))?.trim();
+  return v == null || v.isEmpty ? null : v;
+}
+
 class BarcodeScanButton extends StatelessWidget {
   /// Receives the trimmed, non-empty scanned value.
   final ValueChanged<String> onScanned;
@@ -39,9 +48,8 @@ class BarcodeScanButton extends StatelessWidget {
   static const scanTooltip = 'สแกนบาร์โค้ดด้วยกล้อง';
 
   Future<void> _scan(BuildContext context) async {
-    final value = await barcodeScanner(context);
-    final v = value?.trim();
-    if (v != null && v.isNotEmpty) onScanned(v);
+    final v = await scanBarcode(context);
+    if (v != null) onScanned(v);
   }
 
   @override
@@ -138,7 +146,20 @@ class _ScannerDialogState extends State<_ScannerDialog> {
       final v = b.rawValue?.trim();
       if (v != null && v.isNotEmpty) {
         _done = true;
-        Navigator.of(context).pop(v);
+        // Release the camera before answering: the caller may open the photo
+        // camera next, and on Android a scanner stopping later would unbind it.
+        unawaited(
+          _controller
+              .stop()
+              .timeout(const Duration(seconds: 2))
+              .catchError((_) {})
+              .whenComplete(() {
+                // Not when it was closed by hand meanwhile (a second pop).
+                if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+                  Navigator.of(context).pop(v);
+                }
+              }),
+        );
         return;
       }
     }

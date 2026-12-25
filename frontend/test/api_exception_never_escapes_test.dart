@@ -206,6 +206,13 @@ const _loginOverrides = {
     502: OwnerImportRepository.uploadLostMessage,
     503: OwnerImportRepository.uploadLostMessage,
   },
+  // A 5xx that is not one of the route's own codes = the AI is unreachable
+  // (02 §3.2.1).
+  'ApiProductsRepository.suggestFromPhoto': {
+    500: 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง',
+    502: 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง',
+    503: 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง',
+  },
 };
 
 /// The only things a screen may be handed. Anything else — above all an
@@ -311,6 +318,7 @@ const _classes = <String, List<(String, String)>>{
 /// Public `Future` methods that never reach `ApiClient`, with the reason.
 const _noApiCall = <String, String>{
   'ApiProductsRepository.getById': 'Drift first; its GET is caught and swallowed',
+  'ApiProductsRepository.isAiSuggestionEnabled': 'any failure reads as off (02 §3.2.1)',
   'ApiProductsRepository.getImageUrls': 'reads app_meta only; never calls the API',
   'ApiProductsRepository.productIdsWithUnsyncedOps': 'inherited, Drift only',
   'ApiProductsRepository.openDocumentRefs': 'inherited, Drift only',
@@ -413,6 +421,8 @@ final Map<String, _Call> _cases = {
       .setImage('tp1', Uint8List.fromList([0xFF, 0xD8, 0xFF])),
   'ApiProductsRepository.removeImage': (w) =>
       ApiProductsRepository(w.db, w.api).removeImage('tp1'),
+  'ApiProductsRepository.suggestFromPhoto': (w) => ApiProductsRepository(w.db, w.api)
+      .suggestFromPhoto(Uint8List.fromList([0xFF, 0xD8, 0xFF])),
   // Inherited from ProductsRepository; both reach ApiClient through overrides.
   'ApiProductsRepository.deleteMany': (w) =>
       ApiProductsRepository(w.db, w.api).deleteMany(['tp1']),

@@ -580,6 +580,8 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
         return AppColors.warning;
       case ReviewItemKind.drawerOverdrawnOffline:
         return AppColors.error;
+      case ReviewItemKind.productCreated:
+        return AppColors.forestGreen;
       case ReviewItemKind.unknown:
         return AppColors.gray500;
     }

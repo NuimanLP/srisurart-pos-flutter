@@ -61,13 +61,11 @@ Future<Uint8List?> pickProductPhotoBytes() async {
   return file.readAsBytes();
 }
 
-/// The picker every [ProductImageEditor] uses unless given its own — a seam
-/// for tests of the dialogs that build the editor themselves.
-@visibleForTesting
+/// The picker every [ProductImageEditor] uses unless given its own, and the
+/// Add dialog's photo for the AI. Not final: tests replace it.
 Future<Uint8List?> Function() productPhotoPicker = pickProductPhotoBytes;
 
 /// Likewise for the shrink.
-@visibleForTesting
 Future<Uint8List> Function(Uint8List source) productPhotoShrinker = shrinkProductPhoto;
 
 enum _Phase { idle, processing, uploading, failed }
@@ -80,6 +78,7 @@ class ProductImageEditor extends StatefulWidget {
     this.onPicked,
     this.onBusyChanged,
     this.enabled = true,
+    this.photo,
     this.pickPhoto,
     this.shrink,
     this.processTimeout = productPhotoProcessTimeout,
@@ -102,6 +101,11 @@ class ProductImageEditor extends StatefulWidget {
   /// False: picking and removing are off (the dialog is saving, deleting the
   /// product, or uploading this picture).
   final bool enabled;
+
+  /// No [product]: a shrunk photo the dialog took for the AI. It becomes the
+  /// product's picture (shown, and handed to [onPicked]) when this user may
+  /// store one, unless a picture was picked here.
+  final Uint8List? photo;
 
   /// Seams for tests; the defaults are the real picker and shrink.
   final Future<Uint8List?> Function()? pickPhoto;
@@ -161,7 +165,10 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
   Future<void> _loadUrls() async {
     try {
       final urls = await context.read<ProductsRepository>().getImageUrls();
-      if (mounted && urls != null) setState(() => _urls = urls);
+      if (mounted && urls != null) {
+        setState(() => _urls = urls);
+        _adoptPhoto(null);
+      }
     } catch (_) {
       // No URLs: no picture section.
     }
@@ -169,11 +176,37 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
 
   bool get _isOwner {
     try {
-      final s = context.watch<AuthCubit>().state;
-      return s is Authenticated && s.user.role == 'owner';
+      return _owns(context.watch<AuthCubit>().state);
     } catch (_) {
       return false; // no AuthCubit above (never on the API build)
     }
+  }
+
+  static bool _owns(AuthState s) =>
+      s is Authenticated && s.user.role == 'owner';
+
+  @override
+  void didUpdateWidget(ProductImageEditor old) {
+    super.didUpdateWidget(old);
+    if (!identical(widget.photo, old.photo)) _adoptPhoto(old.photo);
+  }
+
+  /// Takes [ProductImageEditor.photo] over as the picture, replacing at most
+  /// [previous] (an earlier photo for the AI), never one picked here.
+  void _adoptPhoto(Uint8List? previous) {
+    final photo = widget.photo;
+    if (photo == null || widget.product != null || _urls == null) return;
+    if (_local != null && !identical(_local, previous)) return;
+    try {
+      if (!_owns(context.read<AuthCubit>().state)) return;
+    } catch (_) {
+      return; // no AuthCubit above
+    }
+    widget.onPicked?.call(photo);
+    _local = photo;
+    _phase = _Phase.idle;
+    _error = null;
+    _retry = null;
   }
 
   Future<void> _pick() async {

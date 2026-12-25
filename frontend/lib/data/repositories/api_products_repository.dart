@@ -17,6 +17,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/network/transport_failure.dart';
 import '../../core/utils/product_image.dart';
+import '../../domain/models/ai_product_suggestion.dart';
 import '../db/database.dart';
 import '../services/tenant_cache_guard.dart';
 import 'api/api_wire.dart';
@@ -509,6 +510,64 @@ class ApiProductsRepository extends ProductsRepository {
           headers: headers,
         ),
       );
+
+  /// `GET /ai/status` (02 §3.2.1). An older server (404), an unreachable one
+  /// or any other failure reads as off.
+  @override
+  Future<bool> isAiSuggestionEnabled() async {
+    try {
+      final res = await apiClient.get('/api/v1/ai/status');
+      return res is Map && res['productSuggestions'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// `POST /ai/product-suggestions` (02 §3.2.1). Writes nothing, so no
+  /// `Idempotency-Key`, no [PendingWrites], no outbox. Every failure is a Thai
+  /// [PosException]; a 5xx that is not the api's own (a proxy's HTML) and an
+  /// unreadable answer read as `AI_UNAVAILABLE`.
+  @override
+  Future<AiProductSuggestion> suggestFromPhoto(
+    Uint8List jpeg, {
+    Future<void>? abort,
+  }) async {
+    PosException refused(String code) =>
+        PosException(code, ServerErrorResolver.resolve(code));
+    final Object? res;
+    try {
+      res = await apiClient.sendBytes(
+        'POST',
+        '/api/v1/ai/product-suggestions',
+        jpeg,
+        contentType: 'image/jpeg',
+        timeout: aiSuggestionTimeout,
+        abort: abort,
+      );
+    } on ApiException catch (e) {
+      if (e.statusCode >= 500 &&
+          e.code != 'IMAGE_BUSY' &&
+          !e.code.startsWith('AI_')) {
+        throw refused('AI_UNAVAILABLE');
+      }
+      throw posExceptionFromApi(e, keepServerTextOn5xx: true);
+    } on ApiTimeoutException {
+      throw refused('AI_TIMEOUT');
+    } catch (e) {
+      if (isTransportFailure(e)) {
+        throw PosException('NETWORK_ERROR', ServerErrorResolver.resolve(null));
+      }
+      rethrow;
+    }
+    try {
+      return AiProductSuggestion.fromJson(res as Map<String, dynamic>);
+    } catch (_) {
+      throw refused('AI_UNAVAILABLE');
+    }
+  }
+
+  /// The contract's client timeout: above the server's own 20 s.
+  static const aiSuggestionTimeout = Duration(seconds: 30);
 
   /// Online only, like a settings write: a 4xx closes the attempt and reaches
   /// the screen in Thai; a 5xx / 429 / lost reply leaves it parked (same key on

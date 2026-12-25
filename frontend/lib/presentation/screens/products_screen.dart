@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/errors/pos_exception.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
@@ -32,6 +33,7 @@ import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/repositories/suppliers_repository.dart';
 import '../../domain/models/aggregates.dart';
+import '../../domain/models/ai_product_suggestion.dart';
 import '../../domain/reports/net_sales.dart'
     show NetSales, PaymentGroup, TopItem, toReportLites;
 import '../widgets/barcode_scan_button.dart';
@@ -42,6 +44,7 @@ import '../widgets/low_stock_alert.dart' show StockLevel, stockLevel;
 import '../widgets/loading_view.dart';
 import '../widgets/money_input_formatters.dart';
 import '../widgets/product_image_editor.dart';
+import '../widgets/sale_photo_camera.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/stocktake_view.dart' show StocktakePage;
 import '../widgets/supplier_groups.dart';
@@ -2062,6 +2065,32 @@ const _aiNothingNote = 'ไม่มีข้อมูลให้เติม';
 String _aiUnknownCategoryNote(String cat) =>
     'ไม่มีประเภท "$cat" ในร้าน — ยังไม่ได้เลือกประเภท';
 
+// ── Fill from a photo (02_API_SCREENS.md §3.2.1) ──
+// agent ร่าง — owner approval
+const _aiPhotoLabel = 'ถ่ายรูปให้ AI กรอก';
+// The camera's own hint names this button.
+const _aiPhotoFileLabel = 'เลือกรูปจากเครื่อง';
+// agent ร่าง — owner approval
+const _aiPhotoHint =
+    'สแกนหรือพิมพ์รหัสก่อน แล้วถ่ายรูป — AI เติมชื่อ แบรนด์ และประเภทให้ตรวจ';
+// agent ร่าง — owner approval
+const _aiCameraHint = 'ถ่ายด้านหน้าให้เห็นชื่อและยี่ห้อ';
+// agent ร่าง — owner approval
+const _aiReadingNote = 'AI กำลังอ่านรูป… กรอกช่องอื่นต่อได้เลย';
+// agent ร่าง — owner approval
+const _aiSlowNote = 'รูปแรกหลังพักนานอาจรอเกิน 20 วินาที';
+// agent ร่าง — owner approval
+const _aiStoppedNote = 'หยุดอ่านรูปแล้ว กรอกเองได้เลย';
+// agent ร่าง — owner approval
+const _aiNothingRead = 'AI อ่านรูปนี้ไม่ออก — กรอกเอง หรือถ่ายใหม่';
+// agent ร่าง — owner approval
+const _aiUnsureMark = 'AI ไม่แน่ใจ — ตรวจ';
+// agent ร่าง — owner approval
+const _aiBlankMark = 'AI อ่านไม่ได้ — กรอกเอง';
+// agent ร่าง — owner approval
+String _aiUnsureNote(Iterable<String> fields) =>
+    'ตรวจก่อนบันทึก AI ไม่แน่ใจ: ${fields.join(', ')}';
+
 /// The paste sheet: the owner pastes the AI's answer; a readable one is
 /// returned, anything else is explained here and the text is kept to fix.
 /// Plain paste only — Safari asks permission on every clipboard read.
@@ -2197,6 +2226,9 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
 const _aiBorder = OutlineInputBorder(
   borderSide: BorderSide(color: AppColors.orange, width: 2),
 );
+
+/// Under a field the photo's answer was unsure of or left blank.
+final _aiUnsureFill = AppColors.warning.withValues(alpha: 0.16);
 const _aiMarkStyle = TextStyle(
   color: AppColors.orange,
   fontWeight: FontWeight.w700,
@@ -2348,6 +2380,32 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   final _aiFilled = <TextEditingController>{};
   bool _aiCategory = false;
 
+  /// Labels of the fields the photo's answer was unsure of or left blank,
+  /// until the user fills or edits them.
+  final _aiUnsure = <String>{};
+
+  /// The server can read photos (`GET /ai/status`): false hides the feature.
+  bool _aiOn = false;
+
+  /// Bumped by every photo, cancel, save and reset: an older answer is
+  /// dropped, so it never lands in the next product.
+  int _aiGen = 0;
+  bool _aiReading = false;
+
+  /// Completed to cancel the request on the wire.
+  Completer<void>? _aiAbort;
+
+  /// The shrunk photo: the product's picture too, if this user may store one.
+  Uint8List? _aiPhoto;
+
+  /// Why the photo was not read, and what ลองอีกครั้ง does.
+  String? _aiError;
+  VoidCallback? _aiRetry;
+
+  /// The last photo came from the camera: บันทึกและเพิ่มต่อ goes straight to
+  /// the next scan and photo.
+  bool _photoLoop = false;
+
   /// The owner chose the category (dropdown or a new one) for THIS item:
   /// AI never changes it.
   bool _categoryPicked = false;
@@ -2433,6 +2491,12 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       });
     }
     _loadTax();
+    if (_isNew) _loadAiStatus();
+  }
+
+  Future<void> _loadAiStatus() async {
+    final on = await context.read<ProductsRepository>().isAiSuggestionEnabled();
+    if (mounted && on) setState(() => _aiOn = true);
   }
 
   void _selectAll(TextEditingController c) =>
@@ -2472,6 +2536,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
 
   @override
   void dispose() {
+    _aiAbort?.complete();
     for (final c in [
       _partNo,
       _name,
@@ -2540,6 +2605,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _category = v;
       _categoryPicked = true;
       _aiCategory = false;
+      _aiUnsure.remove(_categoryLabel);
       _newCatCtrl.clear();
     });
   }
@@ -2576,6 +2642,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _showSaveError(_countsHint);
       return;
     }
+    // An answer landing from here on would be saved unseen.
+    _stopPhoto();
     if (!await _confirmZeros() || !mounted || _saving) return;
     final repo = context.read<ProductsRepository>();
     setState(() {
@@ -2591,6 +2659,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
           _savingNext = false;
         });
       }
+    }
+    // Saved, and the form is the next product's.
+    if (mounted && next && _photoLoop && _lastSaved != null) {
+      await _photoFromCamera();
     }
   }
 
@@ -2727,9 +2799,11 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       // The brand is carried over, not chosen for the next item: an AI paste
       // replaces or empties it until the owner edits it.
       _brandCarried = _brand.text.trim().isNotEmpty;
+      _aiPhoto = null;
       _formGen++;
     });
-    _focus[_partNo]?.requestFocus();
+    // Not when the scanner opens next: the keyboard would flash up.
+    if (!_photoLoop) _focus[_partNo]?.requestFocus();
     // The web build does not scroll a programmatically focused field into
     // view: show the top of the form (รหัสสินค้า), not the empty price box.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2743,7 +2817,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
 
   /// A camera scan into รหัสสินค้า (Add only): an existing code is said at
   /// once, with its Edit a tap away; a new one moves on to the name.
-  void _onScanned(String scanned) {
+  void _onScanned(String scanned, {bool moveOn = true}) {
     final code = scanned.trim(); // BarcodeScanButton trims too
     if (code.isEmpty) return;
     final dup = _dupOf(code);
@@ -2753,7 +2827,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _scanDup = dup;
       _saveError = null;
     });
-    if (dup == null) _focusNext(_partNo);
+    if (dup == null && moveOn) _focusNext(_partNo);
   }
 
   /// The known product that already has part number [code], if any (the
@@ -2767,9 +2841,223 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   void _clearAi() {
     _aiFilled.clear();
     _aiCategory = false;
+    _aiUnsure.clear();
     _aiCheck = null;
     _aiSummary = null;
+    _aiError = null;
+    _aiRetry = null;
   }
+
+  /// ถ่ายรูปให้ AI กรอก: the code first (scanned, unless it is there already),
+  /// then one photo. The AI never supplies the code.
+  Future<void> _photoFromCamera() async {
+    final gen = _aiGen;
+    if (_partNo.text.trim().isEmpty || _scanDup != null) {
+      final code = await scanBarcode(context);
+      if (!mounted || gen != _aiGen) return;
+      if (code == null) {
+        // Closed: type the code, then press the button again.
+        _photoLoop = false;
+        _focus[_partNo]?.requestFocus();
+        return;
+      }
+      _onScanned(code, moveOn: false);
+    }
+    if (_codeTaken()) return;
+    // Else the typed code gets its focus (and the keyboard) back, selected.
+    FocusManager.instance.primaryFocus?.unfocus();
+    Uint8List? raw;
+    await showSalePhotoCamera(
+      context,
+      count: 0,
+      limit: 1,
+      hint: _aiCameraHint,
+      onShot: (bytes) async {
+        raw = bytes;
+        return null;
+      },
+    );
+    if (!mounted || gen != _aiGen) return;
+    _photoLoop = raw != null;
+    if (raw case final photo?) await _readPhoto(photo, again: _photoFromCamera);
+  }
+
+  /// The same from a file. The picker must open inside the tap, so it cannot
+  /// follow a scan: the code has to be there.
+  Future<void> _photoFromFile() async {
+    if (_partNo.text.trim().isEmpty) {
+      _showSaveError('กรุณากรอกรหัสสินค้า');
+      _focus[_partNo]?.requestFocus();
+      return;
+    }
+    if (_codeTaken()) return;
+    final gen = _aiGen;
+    final Uint8List? raw;
+    try {
+      raw = await productPhotoPicker();
+    } catch (e) {
+      if (gen == _aiGen) _showPhotoError(e, _photoFromFile);
+      return;
+    }
+    if (raw == null || !mounted || gen != _aiGen) return;
+    _photoLoop = false;
+    await _readPhoto(raw, again: _photoFromFile);
+  }
+
+  /// The code belongs to a product already: say so instead of taking a photo.
+  bool _codeTaken() {
+    final dup = _dupOf(_partNo.text.trim());
+    if (dup != null) setState(() => _scanDup = dup);
+    return dup != null;
+  }
+
+  /// Shrinks [raw], then sends it. [again] takes another photo.
+  Future<void> _readPhoto(Uint8List raw, {required VoidCallback again}) async {
+    final gen = ++_aiGen;
+    setState(() {
+      _aiReading = true;
+      _aiError = null;
+      _aiRetry = () => _readPhoto(raw, again: again);
+      _aiSummary = null;
+      // One decode at a time (Safari); บันทึก waits for the picture too.
+      _photoBusy = true;
+      // Nothing of the previous product stays under this one's photo.
+      if (_brandCarried) {
+        _brand.clear();
+        _brandCarried = false;
+      }
+    });
+    final Uint8List jpeg;
+    try {
+      jpeg = await productPhotoShrinker(raw).timeout(productPhotoProcessTimeout);
+    } catch (e) {
+      // Only a timeout is worth the same photo again.
+      if (gen == _aiGen) {
+        _showPhotoError(e, e is TimeoutException ? _aiRetry : again);
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+    if (!mounted || gen != _aiGen) return;
+    setState(() => _aiPhoto = jpeg);
+    await _sendPhoto(jpeg);
+  }
+
+  Future<void> _sendPhoto(Uint8List jpeg) async {
+    final gen = ++_aiGen;
+    final abort = _aiAbort = Completer<void>();
+    setState(() {
+      _aiReading = true;
+      _aiError = null;
+      _aiRetry = () => _sendPhoto(jpeg);
+    });
+    final AiProductSuggestion answer;
+    try {
+      answer = await context.read<ProductsRepository>().suggestFromPhoto(
+        jpeg,
+        abort: abort.future,
+      );
+    } catch (e) {
+      if (gen == _aiGen) _showPhotoError(e, _aiRetry);
+      return;
+    }
+    if (mounted && gen == _aiGen) _applySuggestion(answer);
+  }
+
+  void _showPhotoError(Object e, VoidCallback? retry) {
+    if (!mounted) return;
+    final off = e is PosException && e.code == 'AI_DISABLED';
+    setState(() {
+      _aiReading = false;
+      _aiAbort = null;
+      _aiError = e is TimeoutException
+          ? productPhotoTimeoutMessage
+          : ServerErrorResolver.resolveCounterError(e);
+      _aiRetry = off ? null : retry;
+      if (off) {
+        _aiOn = false;
+        _photoLoop = false;
+      }
+    });
+  }
+
+  /// Drops a photo still being read (ยกเลิก, or a save): its answer never
+  /// lands. The same photo can be sent again.
+  void _stopPhoto() {
+    _aiGen++;
+    _aiAbort?.complete();
+    _aiAbort = null;
+    if (!_aiReading) return;
+    setState(() {
+      _aiReading = false;
+      _aiError = _aiStoppedNote;
+    });
+  }
+
+  /// The photo's answer into the form. A value the user typed stays; one an
+  /// earlier AI answer left untouched is replaced, or emptied. What the AI was
+  /// unsure of or did not give is marked to check.
+  void _applySuggestion(AiProductSuggestion s) {
+    final filled = <String>[];
+    final skipped = <String>[];
+    final category = _categories.contains(s.category) ? s.category : null;
+
+    void put(TextEditingController c, String? value, String label, String key) {
+      if (_aiFilled.remove(c)) c.clear();
+      final typed = c.text.trim();
+      if (typed.isNotEmpty) {
+        if (value != null && value != typed) skipped.add(label);
+        return;
+      }
+      if (value != null) {
+        c.text = value;
+        // The user is in this field: typing replaces the AI's value.
+        if (_focus[c]?.hasFocus ?? false) _selectAll(c);
+        _aiFilled.add(c);
+        filled.add(label);
+      }
+      if (value == null || s.unsure.contains(key)) _aiUnsure.add(label);
+    }
+
+    setState(() {
+      _aiReading = false;
+      _aiAbort = null;
+      _aiRetry = null;
+      _aiCheck = null;
+      _saveError = null;
+      _aiUnsure.clear();
+      put(_name, s.name, _nameLabel, 'name');
+      put(_nameTH, s.nameTH, _nameTHLabel, 'nameTH');
+      put(_brand, s.brand, _brandLabel, 'brand');
+      if (_categoryPicked) {
+        if (category != null && category != _category) {
+          skipped.add(_categoryLabel);
+        }
+      } else {
+        _category = category;
+        _aiCategory = category != null;
+        if (category != null) filled.add(_categoryLabel);
+        if (category == null || s.unsure.contains('category')) {
+          _aiUnsure.add(_categoryLabel);
+        }
+      }
+      _aiSummary = [
+        if (filled.isNotEmpty)
+          _aiFilledNote(filled)
+        else if (skipped.isEmpty)
+          _aiNothingRead,
+        if (skipped.isNotEmpty) _aiSkippedNote(skipped),
+        if (s.category case final c? when category == null)
+          _aiUnknownCategoryNote(c),
+      ].join('\n');
+    });
+  }
+
+  static const _nameLabel = 'ชื่อ (EN)';
+  static const _nameTHLabel = 'ชื่อ (TH)';
+  static const _brandLabel = 'แบรนด์';
+  static const _categoryLabel = 'ประเภทสินค้า';
 
   /// วางข้อมูลจาก AI: the paste sheet, then [_applyAiPaste].
   Future<void> _openAiPaste() async {
@@ -2799,6 +3087,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
       c.text = value;
       _aiFilled.add(c);
+      _aiUnsure.remove(label);
       filled.add(label);
     }
 
@@ -2815,6 +3104,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         } else {
           _category = r.category;
           _aiCategory = true;
+          _aiUnsure.remove(_categoryLabel);
           filled.add('ประเภทสินค้า');
         }
       }
@@ -2989,7 +3279,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 },
                 // Not while ลบ runs: a PUT racing the DELETE would 404 or
                 // leave the deleted product an orphan picture.
-                enabled: !_saving && !_uploadingImage && !_deleting,
+                enabled:
+                    !_saving && !_uploadingImage && !_deleting && !_photoBusy,
+                photo: _aiPhoto,
               ),
               // Two columns that fill the dialog (one below 560 px): each
               // field used to be capped at 300 px, and 2 × 300 + 16 never fit
@@ -3166,6 +3458,28 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   ],
                 ),
               ),
+            // Here too: the marks scroll away before บันทึก is pressed.
+            if (_aiUnsure.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.warning_amber,
+                      size: 18,
+                      color: AppColors.warning,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _aiUnsureNote(_aiUnsure),
+                        key: const Key('ai-unsure-note'),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (_saveError != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
@@ -3276,21 +3590,104 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     );
   }
 
-  /// วางข้อมูลจาก AI (secondary, top of the Add form), the AI's CHECK
-  /// warning and what the last paste filled.
+  /// Top of the Add form: fill from a photo (only when the server can) and
+  /// วางข้อมูลจาก AI, how the photo is doing, the AI's CHECK warning and what
+  /// the last answer filled.
   List<Widget> _aiPasteBlock(ThemeData theme) => [
-    Align(
-      alignment: Alignment.centerLeft,
-      child: OutlinedButton.icon(
-        key: const Key('ai-paste-open'),
-        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-        onPressed: _saving || _uploadingImage || _deleting || _photoBusy
-            ? null
-            : _openAiPaste,
-        icon: const Icon(Icons.auto_awesome, size: 20),
-        label: const Text(_aiPasteLabel),
-      ),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (_aiOn) ...[
+          FilledButton.icon(
+            key: const Key('ai-photo-camera'),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+            onPressed: _aiHeld || _aiReading ? null : _photoFromCamera,
+            icon: const Icon(Icons.photo_camera_outlined, size: 20),
+            label: const Text(_aiPhotoLabel),
+          ),
+          OutlinedButton.icon(
+            key: const Key('ai-photo-file'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            onPressed: _aiHeld || _aiReading ? null : _photoFromFile,
+            icon: const Icon(Icons.photo_library_outlined, size: 20),
+            label: const Text(_aiPhotoFileLabel),
+          ),
+        ],
+        OutlinedButton.icon(
+          key: const Key('ai-paste-open'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+          onPressed: _aiHeld ? null : _openAiPaste,
+          icon: const Icon(Icons.auto_awesome, size: 20),
+          label: const Text(_aiPasteLabel),
+        ),
+      ],
     ),
+    if (_aiReading)
+      Padding(
+        key: const Key('ai-photo-reading'),
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    _aiReadingNote,
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(_aiSlowNote, style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+            TextButton(
+              key: const Key('ai-photo-cancel'),
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+              onPressed: _stopPhoto,
+              child: const Text('ยกเลิก'),
+            ),
+          ],
+        ),
+      )
+    else if (_aiError case final e?)
+      Padding(
+        key: const Key('ai-photo-error'),
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          children: [
+            const Icon(Icons.info_outline, color: AppColors.warning),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                e,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (_aiRetry case final retry?) ...[
+              const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                key: const Key('ai-photo-retry'),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                onPressed: _aiHeld ? null : retry,
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('ลองอีกครั้ง'),
+              ),
+            ],
+          ],
+        ),
+      )
+    else if (_aiOn && _aiSummary == null)
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(_aiPhotoHint, style: theme.textTheme.bodySmall),
+      ),
     if (_aiCheck case final check?)
       Container(
         key: const Key('ai-paste-check'),
@@ -3326,6 +3723,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       ),
     const SizedBox(height: 12),
   ];
+
+  /// The AI buttons are off: a save, a delete or a photo being shrunk.
+  bool get _aiHeld => _saving || _uploadingImage || _deleting || _photoBusy;
 
   Widget _saveIcon(bool busy, IconData icon) => busy
       ? const SizedBox(
@@ -3465,6 +3865,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   }) {
     final theme = Theme.of(context);
     final fromAi = _aiFilled.contains(ctrl);
+    final unsure = _aiUnsure.contains(label);
+    final aiMark = unsure
+        ? (fromAi ? _aiUnsureMark : _aiBlankMark)
+        : (fromAi ? _aiFilledMark : null);
     Widget input = TextField(
       controller: ctrl,
       enabled: enabled,
@@ -3485,15 +3889,18 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       onChanged: (_) => setState(() {
         _saveError = null;
         _aiFilled.remove(ctrl);
+        _aiUnsure.remove(label);
         if (ctrl == _brand) _brandCarried = false;
         if (ctrl == _partNo) _scanDup = null;
       }),
       decoration: InputDecoration(
         isDense: true,
         border: const OutlineInputBorder(),
-        enabledBorder: fromAi ? _aiBorder : null,
-        helperText: fromAi ? _aiFilledMark : hint,
-        helperStyle: fromAi ? _aiMarkStyle : null,
+        enabledBorder: aiMark != null ? _aiBorder : null,
+        filled: unsure ? true : null,
+        fillColor: unsure ? _aiUnsureFill : null,
+        helperText: aiMark ?? hint,
+        helperStyle: aiMark != null ? _aiMarkStyle : null,
         helperMaxLines: 2,
         errorText: error,
         errorMaxLines: 2,
@@ -3512,6 +3919,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         onSelected: (_) => setState(() {
           _saveError = null;
           _aiFilled.remove(ctrl);
+          _aiUnsure.remove(label);
           if (ctrl == _brand) _brandCarried = false;
         }),
         optionsBuilder: (v) {
@@ -3579,6 +3987,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   }
 
   Widget _categoryField(ThemeData theme) {
+    final unsure = _aiUnsure.contains(_categoryLabel);
+    final aiMark = unsure
+        ? (_aiCategory ? _aiUnsureMark : _aiBlankMark)
+        : (_aiCategory ? _aiFilledMark : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -3611,12 +4023,14 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 decoration: InputDecoration(
                   isDense: true,
                   border: const OutlineInputBorder(),
-                  enabledBorder: _aiCategory ? _aiBorder : null,
+                  enabledBorder: aiMark != null ? _aiBorder : null,
+                  filled: unsure ? true : null,
+                  fillColor: unsure ? _aiUnsureFill : null,
                   hintText: 'เลือก…', // agent ร่าง — owner approval
                   errorText: _triedSave && _categoryMissing
                       ? 'จำเป็นต้องกรอก'
                       : null,
-                  helperText: _aiCategory ? _aiFilledMark : null,
+                  helperText: aiMark,
                   helperStyle: _aiMarkStyle,
                 ),
                 items: _categories
@@ -3626,6 +4040,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   _category = v ?? _category;
                   _categoryPicked = true;
                   _aiCategory = false;
+                  _aiUnsure.remove(_categoryLabel);
                   _saveError = null;
                 }),
               ),

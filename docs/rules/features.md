@@ -94,6 +94,14 @@
   own. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
   (`product_created`, no `cost`) in the product's transaction — dormant today, because `users.role` can only be `owner`
   (migration `1788652803001`). The Grafana 5xx and p95 alerts leave this route out.
+  **Client (Add product, `products_screen.dart`):** `ถ่ายรูปให้ AI กรอก` / `เลือกรูปจากเครื่อง` show only when `GET /ai/status` says so (asked
+  once per open form; any failure = off = the form as before). The code comes first, from a scan or typing, never from the AI. 🔴 Every
+  photo, cancel, save and reset bumps `_aiGen`; an answer from an older one is dropped, so none lands in the next product (a save drops
+  the photo before the zero-price question, else an answer would be saved unseen). Typed values are never replaced; an untouched AI value
+  is replaced or emptied by the next photo; the brand carried by `บันทึกและเพิ่มต่อ` is emptied when a photo is sent. The shrunk photo
+  becomes the product's picture through `ProductImageEditor.photo`, which decides (owner only, never over a picked one). After a camera
+  photo, `บันทึกและเพิ่มต่อ` opens the scanner, then the camera. The scanner dialog releases its camera before it answers — keep that
+  (Android: a scanner stopping late unbinds the photo camera). New strings `agent ร่าง`.
 
 ## Owner backup import (from the phase-1 "Still open" log)
 
