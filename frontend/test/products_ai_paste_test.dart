@@ -21,6 +21,7 @@ import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/product_form.dart';
 
 /// The add-product form's category Row overflows a few px in the test font
 /// (pre-existing, see ipad_stock_entry_test.dart). Anything else fails.
@@ -128,11 +129,11 @@ COMPAT: Toyota Vios 2008-2012
 CHECK: -
 ```''';
 
-String _category(WidgetTester tester) => tester
+String? _category(WidgetTester tester) => tester
     .widget<DropdownButtonFormField<String>>(
       find.byType(DropdownButtonFormField<String>),
     )
-    .initialValue!;
+    .initialValue;
 
 void main() {
   setUpAll(() async {
@@ -249,10 +250,11 @@ void main() {
   });
 
   /// One product saved with บันทึกและเพิ่มต่อ, the owner having typed brand
-  /// WD-40 and picked น้ำยาอเนกประสงค์: both are carried to the next item.
+  /// WD-40 and picked น้ำยาอเนกประสงค์: only the brand is carried over.
   Future<void> saveNextWithCarry(WidgetTester tester, AppDatabase db) async {
     await ProductsRepository(db).addCategory('น้ำยาอเนกประสงค์');
     await _pump(tester, db);
+    await completeProductForm(tester);
     await _type(tester, 'รหัสสินค้า', 'CARRY-1');
     await _type(tester, 'ชื่อ (TH)', 'สเปรย์อเนกประสงค์');
     await _type(tester, 'แบรนด์', 'WD-40');
@@ -268,13 +270,13 @@ void main() {
     await _settle(tester);
     expect(find.byKey(const Key('product-saved-note')), findsOneWidget);
     expect(_text(tester, 'แบรนด์'), 'WD-40');
-    expect(_category(tester), 'น้ำยาอเนกประสงค์');
+    expect(_category(tester), isNull);
   }
 
   const castrol = '#SRI-PRODUCT v1\nBRAND: Castrol\nCATEGORY: น้ำมัน';
 
   testWidgets('after บันทึกและเพิ่มต่อ a paste replaces the carried brand '
-      'and category', (tester) async {
+      'and fills the category', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
     await tester.runAsync(() async {
       await saveNextWithCarry(tester, db);
@@ -289,8 +291,22 @@ void main() {
     });
   });
 
+  testWidgets('a paste without a brand clears the carried one, never one the '
+      'owner typed', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(() async {
+      await saveNextWithCarry(tester, db);
+      await _paste(tester, '#SRI-PRODUCT v1\nNAME_EN: Oil Filter\nBRAND: -');
+      expect(_text(tester, 'แบรนด์'), '');
+      await _type(tester, 'แบรนด์', 'Baldwin');
+      await _paste(tester, '#SRI-PRODUCT v1\nNAME_EN: Oil Filter\nBRAND: -');
+      expect(_text(tester, 'แบรนด์'), 'Baldwin');
+      await db.close();
+    });
+  });
+
   testWidgets('after the carry-over, a brand the owner edits is kept; the '
-      'category is still replaced', (tester) async {
+      'category is still filled', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
     await tester.runAsync(() async {
       await saveNextWithCarry(tester, db);
