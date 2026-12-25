@@ -18,6 +18,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/pdf_fonts.dart';
@@ -613,7 +614,7 @@ class _ClosingReportState extends State<ClosingReport> {
         const SizedBox(height: 20),
         _SectionTitle('วิธีชำระเงิน'),
         _payRow('💵 เงินสด', cash.bills, cash.net, AppColors.orange),
-        _payRow('📱 โอน/QR', qr.bills, qr.net, AppColors.steelBlue),
+        _payRow('📱 โอน/QR', qr.bills, qr.net, AppTones.of(context).muted),
         for (final a in d.qrAccounts) _qrAccountRow(a),
         // Pain point 1a: the bills behind these rows, to tick against the bank
         // app (any day — so shown even with no โอน/QR today). `agent ร่าง`.
@@ -661,7 +662,7 @@ class _ClosingReportState extends State<ClosingReport> {
             child: Text(
               'ยังไม่มีรายการวันนี้',
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.steelBlue,
+                color: AppTones.of(context).muted,
               ),
             ),
           ),
@@ -704,7 +705,7 @@ class _ClosingReportState extends State<ClosingReport> {
                     Text(
                       '${topItems[i].qty} ชิ้น',
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppColors.steelBlue,
+                        color: AppTones.of(context).muted,
                       ),
                     ),
                   ],
@@ -767,7 +768,7 @@ class _ClosingReportState extends State<ClosingReport> {
             child: Text(
               'ยังไม่ได้เปิดกะ — ไม่มีเงินในลิ้นชักให้ตรวจนับ',
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.steelBlue,
+                color: AppTones.of(context).muted,
               ),
             ),
           ),
@@ -777,7 +778,7 @@ class _ClosingReportState extends State<ClosingReport> {
               child: Text(
                 'ยอดเงินสดที่ควรมี',
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  color: AppColors.steelBlue,
+                  color: AppTones.of(context).muted,
                 ),
               ),
             ),
@@ -804,7 +805,7 @@ class _ClosingReportState extends State<ClosingReport> {
           child: Text(
             'นับเงินทั้งหมดในลิ้นชัก รวมเงินตั้งต้นด้วย',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.steelBlue,
+              color: AppTones.of(context).muted,
             ),
           ),
         ),
@@ -968,7 +969,7 @@ class _ClosingReportState extends State<ClosingReport> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.steelBlue,
+                  color: AppTones.of(context).muted,
                 ),
               ),
             ],
@@ -1000,7 +1001,7 @@ class _ClosingReportState extends State<ClosingReport> {
                       TextSpan(
                         text: '($count บิล)',
                         style: TextStyle(
-                          color: AppColors.steelBlue,
+                          color: AppTones.of(context).muted,
                           fontSize: 13,
                         ),
                       ),
@@ -1040,7 +1041,7 @@ class _ClosingReportState extends State<ClosingReport> {
                       TextSpan(
                         text: '(${a.bills} บิล)',
                         style: TextStyle(
-                          color: AppColors.steelBlue,
+                          color: AppTones.of(context).muted,
                           fontSize: 12,
                         ),
                       ),
@@ -1054,7 +1055,7 @@ class _ClosingReportState extends State<ClosingReport> {
                 baht(a.net),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: AppColors.steelBlue,
+                  color: AppTones.of(context).muted,
                 ),
               ),
             ],
@@ -1078,7 +1079,7 @@ class _ClosingReportState extends State<ClosingReport> {
                 child: Text(
                   label,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppColors.steelBlue,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
               ),
@@ -1105,7 +1106,7 @@ class _ClosingReportState extends State<ClosingReport> {
           text,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
             fontWeight: FontWeight.w700,
-            color: AppColors.steelBlue,
+            color: AppTones.of(context).muted,
           ),
         ),
       );
@@ -1136,7 +1137,7 @@ class _SectionTitle extends StatelessWidget {
         title,
         style: theme.textTheme.labelMedium?.copyWith(
           fontWeight: FontWeight.w700,
-          color: AppColors.steelBlue,
+          color: AppTones.of(context).muted,
         ),
       ),
     );
@@ -1178,7 +1179,7 @@ class _Header extends StatelessWidget {
                 Text(
                   subtitle,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.steelBlue,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
               ],

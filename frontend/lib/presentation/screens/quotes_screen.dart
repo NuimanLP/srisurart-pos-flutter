@@ -18,6 +18,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/csv_safe.dart';
 import '../../core/utils/file_export.dart';
 import '../../core/utils/money.dart';
@@ -491,7 +492,7 @@ class _Header extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           '$totalOpen ใบยังไม่หมดอายุ · ${baht(totalValue)}',
-          style: const TextStyle(fontSize: 13, color: AppColors.steelBlue),
+          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
         ),
       ],
     );
@@ -567,7 +568,7 @@ class _FilterBar extends StatelessWidget {
             runSpacing: 6,
             children: _labels.entries.map((e) {
               final active = filter == e.key;
-              final fg = active ? AppColors.white : AppColors.steelBlue;
+              final fg = active ? AppColors.white : AppTones.of(context).muted;
               return ChoiceChip(
                 // The count sits in its own Text so the label stays findable
                 // as-is; it tells staff whether a filter is worth opening.
@@ -657,7 +658,7 @@ class _QuoteRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              _tag(converted, expired, validDays),
+              _tag(context, converted, expired, validDays),
             ],
           ),
           const SizedBox(height: 4),
@@ -669,7 +670,7 @@ class _QuoteRow extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             '${item.items.length} รายการ · ${thaiDate(q.date)}',
-            style: const TextStyle(fontSize: 12, color: AppColors.steelBlue),
+            style: TextStyle(fontSize: 12, color: AppTones.of(context).muted),
           ),
         ],
       ),
@@ -756,7 +757,7 @@ class _QuoteRow extends StatelessWidget {
     );
   }
 
-  Widget _tag(bool converted, bool expired, int validDays) {
+  Widget _tag(BuildContext context, bool converted, bool expired, int validDays) {
     if (converted) {
       return _pill('✓ แปลงแล้ว', AppColors.successLight, filled: true);
     }
@@ -771,7 +772,7 @@ class _QuoteRow extends StatelessWidget {
     // Same label; the colour alone warns that the quote is about to lapse.
     return _pill(
       'ยังใช้ได้ $validDays วัน',
-      validDays <= 3 ? AppColors.warning : AppColors.steelBlue,
+      validDays <= 3 ? AppColors.warning : AppTones.of(context).muted,
       icon: Icons.schedule,
     );
   }

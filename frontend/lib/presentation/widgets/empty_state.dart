@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 
 class EmptyState extends StatelessWidget {
   final IconData icon;
@@ -41,7 +42,7 @@ class EmptyState extends StatelessWidget {
                 color: AppColors.steelBlue.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 44, color: AppColors.steelBlue),
+              child: Icon(icon, size: 44, color: AppTones.of(context).muted),
             ),
             const SizedBox(height: 16),
             // Readable message (steel-blue text was ~3:1 on off-white).
