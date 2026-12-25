@@ -305,7 +305,7 @@ void main() {
     Future<void> enterCash(WidgetTester tester) async {
       await tester.enterText(
         find.widgetWithText(TextField, 'รับเงิน ฿…'),
-        '1000000',
+        '1000',
       );
       await settle(tester);
     }
@@ -399,7 +399,7 @@ void main() {
       await settle(tester);
       await tester.enterText(
         find.widgetWithText(TextField, 'รับเงิน ฿…'),
-        '1000000',
+        '1000',
       );
       await settle(tester);
       sales.gate = Completer<void>();

@@ -64,6 +64,7 @@ import '../widgets/money_input_formatters.dart';
 import '../widgets/money_text.dart';
 import '../widgets/product_image.dart';
 import '../widgets/qr_payment_panel.dart';
+import '../widgets/scan_guard.dart';
 import '../widgets/receipt_view.dart';
 import '../widgets/sync_status_builder.dart';
 import '../widgets/tap_target.dart';
@@ -156,6 +157,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _categoriesFuture = context.read<ProductsRepository>().getCategories();
     _parkedFuture = context.read<ParkedRepository>().getParked();
     _catColorsFuture = _loadCatColors();
+    final draft = _cart.takeDraft();
+    // A staged quote replaces the bill, so nothing of the old one stays.
+    if (draft != null && context.read<PendingQuoteCubit>().state == null) {
+      _restoreDraft(draft);
+    }
     // Subscribed here, not by a StreamBuilder: the body is rebuilt from scratch
     // on every product reload, and the stream may be listened to only once.
     _noShiftSub = context
@@ -362,6 +368,58 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String? get _saleAccountId =>
       _payMethod == 'โอน/QR' ? (_payAccountId ?? _qrAccount?.id) : null;
 
+  /// To the cash drawer with a bill open: this screen is rebuilt on the way
+  /// back, so what it holds is kept with the cart.
+  void _goToCashDrawer() {
+    _cart.keepDraft(
+      CheckoutDraft(
+        customer: _selectedCustomer,
+        mechanic: _selectedMechanic,
+        discountAmount: _discountAmount,
+        discountIsPct: _discountIsPct,
+        discountPct: _discountPct,
+        discountText: _discountCtrl.text,
+        payMethod: _payMethod,
+        payAccountId: _payAccountId,
+        cashText: _cashCtrl.text,
+      ),
+    );
+    context.go(AppRoutes.cashDrawer);
+  }
+
+  void _restoreDraft(CheckoutDraft d) {
+    _selectedCustomer = d.customer;
+    _selectedMechanic = d.mechanic;
+    _discountAmount = d.discountAmount;
+    _discountIsPct = d.discountIsPct;
+    _discountPct = d.discountPct;
+    _discountCtrl.text = d.discountText;
+    _payMethod = d.payMethod;
+    _payAccountId = d.payAccountId;
+    _cashCtrl.text = d.cashText;
+    unawaited(_refreshRestoredPeople());
+  }
+
+  /// The kept rows are as old as the trip: take the current ones (credit
+  /// balance, points), or none if deleted meanwhile.
+  Future<void> _refreshRestoredPeople() async {
+    try {
+      final customers = await _customersFuture;
+      final mechanics = await _mechanicsFuture;
+      if (!mounted) return;
+      setState(() {
+        _selectedCustomer = customers
+            .where((c) => c.id == _selectedCustomer?.id)
+            .firstOrNull;
+        _selectedMechanic = mechanics
+            .where((m) => m.id == _selectedMechanic?.id)
+            .firstOrNull;
+      });
+    } catch (_) {
+      // Unreadable lists: keep the rows as they were.
+    }
+  }
+
   void _refreshParked() => setState(() {
     _parkedFuture = context.read<ParkedRepository>().getParked();
   });
@@ -415,15 +473,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         : (d == d.truncateToDouble() ? d.toInt().toString() : d.toString());
   }
 
-  void _warn(String msg, {bool info = false}) {
-    setState(() {
-      _priceWarning = msg;
-      _warningIsInfo = info;
-    });
-  }
+  /// The only place that sets the message box, so the text and its tone always
+  /// change together. [info] = a plain notice, not a problem.
+  void _setWarning(String? msg, {bool info = false}) => setState(() {
+    _priceWarning = msg;
+    _warningIsInfo = info;
+  });
+
+  void _warn(String msg, {bool info = false}) => _setWarning(msg, info: info);
 
   void _clearWarn() {
-    if (_priceWarning != null) setState(() => _priceWarning = null);
+    if (_priceWarning != null) _setWarning(null);
   }
 
   CartCubit get _cart => context.read<CartCubit>();
@@ -512,11 +572,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _setDiscountAmount(pending.quote.discount ?? 0);
       setState(() {
         if (cust != null) _selectedCustomer = cust;
-        if (res.issues.isNotEmpty) {
-          _priceWarning =
-              'สต็อกเปลี่ยนแปลงตั้งแต่ออกใบเสนอ:\n${res.issues.join('\n')}';
-        }
       });
+      if (res.issues.isNotEmpty) {
+        _setWarning(
+          'สต็อกเปลี่ยนแปลงตั้งแต่ออกใบเสนอ:\n${res.issues.join('\n')}',
+        );
+      }
     } finally {
       _consumingPendingQuote = false;
     }
@@ -705,10 +766,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _payMethod = payMethod;
         _payAccountId = payAccountId;
         _pinPayAccount();
-        _priceWarning = issues.isNotEmpty
-            ? 'ข้อมูลเปลี่ยนระหว่างพักบิล:\n${issues.join('\n')}'
-            : null;
       });
+      _setWarning(
+        issues.isNotEmpty
+            ? 'ข้อมูลเปลี่ยนระหว่างพักบิล:\n${issues.join('\n')}'
+            : null,
+      );
     } catch (e) {
       if (!mounted) return;
       _alert('เรียกคืนบิลไม่สำเร็จ: ${_msg(e)}');
@@ -892,6 +955,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _revealPayment();
       return;
     }
+    if (_payMethod == 'เงินสด' &&
+        isImplausibleCash(cash, total) &&
+        !await _confirmCash(cash, total)) {
+      return;
+    }
     // The counter's answer to 'ยืนยันขายเครดิต?', carried into SaleInput below.
     // It is a value rather than something the repository works out for itself
     // because consent cannot be re-derived: this screen tests the MechanicRow it
@@ -1066,6 +1134,35 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   String _msg(Object e) => ServerErrorResolver.resolveCounterError(e);
+
+  /// Cash far above the total ([isImplausibleCash]): a slip or a scanned code.
+  /// 'แก้ไข' has the focus, so a scanner's Enter cannot confirm.
+  Future<bool> _confirmCash(double cash, double total) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        // agent ร่าง — owner approval (title, text, แก้ไข)
+        title: const Text('ตรวจจำนวนเงินที่รับ'),
+        content: Text(
+          'รับเงิน ${baht(cash)}\n'
+          'ยอดบิล ${baht(total)}\n'
+          'เงินทอน ${baht(cash - total)}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('ยืนยัน'),
+          ),
+          FilledButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('แก้ไข'),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
 
   /// Scroll the cart pane until the end of the payment section (cash box, quick
   /// amounts, change) is in view; no move when it already is.
@@ -1323,7 +1420,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           const SizedBox(width: 8),
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
-            onPressed: () => context.go(AppRoutes.cashDrawer),
+            onPressed: _goToCashDrawer,
             child: const Text('ไปหน้าลิ้นชัก'), // agent ร่าง — owner approval
           ),
         ],
@@ -2105,7 +2202,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 _mechanicSection(),
                 _cartSection(cart, products),
                 _totalsSection(cart, mechanicDelta),
-                _paymentSection(),
+                _paymentSection(products),
               ],
             ),
           ),
@@ -3382,7 +3479,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   );
 
   // ── Payment ──
-  Widget _paymentSection() {
+  Widget _paymentSection(List<ProductRow> products) {
     final total = _total;
     final baseMethods = ['เงินสด', 'โอน/QR'];
     final methods = _selectedMechanic != null
@@ -3421,49 +3518,57 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           if (_payMethod == 'เงินสด') ...[
             const SizedBox(height: 12),
-            TextField(
+            ScanGuard(
               controller: _cashCtrl,
-              focusNode: _cashFocus,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: moneyInputFormatters,
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-              decoration: InputDecoration(
-                hintText: 'รับเงิน ฿…',
-                errorText:
-                    _cashShort &&
-                        (double.tryParse(_cashCtrl.text.trim()) ?? 0) < total
-                    ? 'รับเงินไม่ครบ'
-                    : null,
-                hintStyle: TextStyle(
-                  fontSize: 20,
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.3),
+              onScan: (code) {
+                _barcodeCtrl.text = code;
+                _submitBarcode(products);
+                setState(() {}); // the change row, back to the earlier cash
+              },
+              child: TextField(
+                controller: _cashCtrl,
+                focusNode: _cashFocus,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
                 ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(
+                inputFormatters: moneyInputFormatters,
+                textAlign: TextAlign.right,
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+                decoration: InputDecoration(
+                  hintText: 'รับเงิน ฿…',
+                  errorText:
+                      _cashShort &&
+                          (double.tryParse(_cashCtrl.text.trim()) ?? 0) < total
+                      ? 'รับเงินไม่ครบ'
+                      : null,
+                  hintStyle: TextStyle(
+                    fontSize: 20,
                     color: Theme.of(
                       context,
-                    ).dividerColor.withValues(alpha: 0.3),
+                    ).colorScheme.onSurface.withValues(alpha: 0.3),
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: Theme.of(
+                        context,
+                      ).dividerColor.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: _orange, width: 1.5),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
                   ),
                 ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: _orange, width: 1.5),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 14,
-                ),
+                onChanged: (_) => _onCashChanged(),
               ),
-              onChanged: (_) => _onCashChanged(),
             ),
             const SizedBox(height: 10),
             Row(

@@ -83,20 +83,13 @@ class ApiSalesRepository implements SalesRepository {
   @override
   bool get hasParkedAttempt => _pending.anyParked;
 
-  /// The shift a sale may be rung on — the one rule behind [saveSale]'s refusal
-  /// and [watchBlockedByNoShift].
-  SimpleSelectStatement<$ShiftsTable, ShiftRow> _openShift() =>
-      db.select(db.shifts)
-        ..where((t) => t.isActive.equals(true) & t.closedAt.isNull())
-        ..limit(1);
-
   /// Re-reads on every `Shifts` write. Not a Drift `watch()`, whose cancel
   /// leaves a timer pending in widget tests.
   @override
   Stream<bool> watchBlockedByNoShift() => Stream.multi((out) {
     Future<void> emit() async {
-      final shift = await _openShift().getSingleOrNull();
-      if (!out.isClosed) out.add(shift == null);
+      final open = await hasOpenShift(db);
+      if (!out.isClosed) out.add(!open);
     }
 
     final sub = db
@@ -132,7 +125,10 @@ class ApiSalesRepository implements SalesRepository {
     return rethrowThai(() async {
       // No open drawer, no sale (owner, 2026-09-13). Checked before an attempt is
       // parked, so a refused press leaves nothing to replay.
-      final activeShift = await _openShift().getSingleOrNull();
+      final activeShift = await (db.select(db.shifts)
+            ..where((t) => t.isActive.equals(true) & t.closedAt.isNull())
+            ..limit(1))
+          .getSingleOrNull();
       if (activeShift == null) {
         throw const PosException('NO_OPEN_SHIFT', noOpenShiftForSale);
       }
