@@ -99,9 +99,15 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
     });
   }
 
+  /// Matching the search; whoever owes comes first (largest balance on top),
+  /// the rest keep the repository's order.
   List<MechanicRow> _filtered(List<MechanicRow> mechanics) {
     final q = _search.toLowerCase();
-    return mechanics.where((m) {
+    final owing = mechanics.where((m) => m.creditBalance > 0).toList()
+      ..sort((a, b) => b.creditBalance.compareTo(a.creditBalance));
+    return owing.followedBy(mechanics.where((m) => m.creditBalance <= 0)).where((
+      m,
+    ) {
       if (q.isEmpty) return true;
       return (m.nameTH ?? '').contains(q) ||
           (m.nickname ?? '').contains(q) ||

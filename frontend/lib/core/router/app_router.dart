@@ -48,11 +48,15 @@ class AppRoutes {
   static const String ownerReview = '/owner-review';
   static const String devices = '/devices';
 
+  /// The sales-tax report on its own page (ร้านวันนี้ → ภาษีขาย, UX stage D);
+  /// it is still in ตั้งค่า → ส่งออก CSV too.
+  static const String salesTax = '/sales-tax';
+
   /// #143 — registered only on the API build (see [buildAppRouter]).
   static const String login = '/login';
 }
 
-/// The Drift-only shop build's router: the 13 shell routes (no /login), no auth, no redirect.
+/// The Drift-only shop build's router: the 14 shell routes (no /login), no auth, no redirect.
 final GoRouter appRouter = buildAppRouter();
 
 /// Builds the app router.
@@ -206,6 +210,10 @@ ShellRoute _buildShell() => ShellRoute(
     GoRoute(
       path: AppRoutes.devices,
       builder: (context, state) => const DevicesScreen(),
+    ),
+    GoRoute(
+      path: AppRoutes.salesTax,
+      builder: (context, state) => const SalesTaxScreen(),
     ),
   ],
 );

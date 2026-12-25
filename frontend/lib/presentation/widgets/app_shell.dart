@@ -2,8 +2,9 @@
 //
 // Ports the POS.html shell: a navy topbar with a 3px orange bottom border
 // (shop name on the left, who is signed in + date on the right; the theme
-// toggle moved to ตั้งค่า → ธีม on 2026-11-30), plus
-// the 11-destination nav. NavigationRail on wide (>=1000px); a Drawer on narrow.
+// toggle moved to ตั้งค่า → ธีม on 2026-11-30), plus the menu: five places and
+// ตั้งค่า apart at the bottom (UX stage D, place_nav.dart). NavigationRail on
+// wide (>=760px); a Drawer on narrow.
 // The router passes the active child via the `child` parameter (ShellRoute).
 // The active route is highlighted via GoRouterState.
 
@@ -21,125 +22,61 @@ import '../../data/repositories/settings_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../blocs/auth_cubit.dart';
 import 'password_changed_banner.dart';
+import 'place_nav.dart';
 import 'thai_format.dart';
 
-class _NavDest {
-  final String path;
-  final IconData icon;
-  final String label;
-  const _NavDest(this.path, this.icon, this.label);
-}
-
-// Order + Thai labels match the POS.html nav.
-const List<_NavDest> _destinations = [
-  _NavDest(AppRoutes.checkout, Icons.point_of_sale, 'ขายสินค้า'),
-  _NavDest(AppRoutes.products, Icons.inventory_2, 'สินค้า/สต็อก'),
-  _NavDest(AppRoutes.purchaseOrders, Icons.shopping_cart, 'สั่งซื้อ'),
-  _NavDest(AppRoutes.vehicleSearch, Icons.directions_car, 'ค้นหารุ่น'),
-  _NavDest(AppRoutes.customers, Icons.people, 'ลูกค้า'),
-  _NavDest(AppRoutes.mechanics, Icons.build, 'ช่าง'),
-  _NavDest(AppRoutes.returns, Icons.assignment_return, 'คืนสินค้า'),
-  _NavDest(AppRoutes.quotes, Icons.description, 'ใบเสนอราคา'),
-  _NavDest(AppRoutes.reports, Icons.bar_chart, 'รายงาน'),
-  _NavDest(AppRoutes.settings, Icons.settings, 'ตั้งค่า'),
-  _NavDest(AppRoutes.cashDrawer, Icons.account_balance_wallet, 'ลิ้นชัก'),
-  _NavDest(AppRoutes.ownerReview, Icons.verified_user_outlined, 'รอเจ้าของ'),
-];
-
-class _NavIcon extends StatelessWidget {
-  final _NavDest destination;
-  final Color? color;
-
-  const _NavIcon({required this.destination, this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final iconWidget = Icon(destination.icon, color: color);
-    if (destination.path != AppRoutes.ownerReview) {
-      return iconWidget;
-    }
-
-    SyncFacade? syncFacade;
-    try {
-      syncFacade = context.read<SyncFacade>();
-    } catch (_) {
-      syncFacade = null;
-    }
-
-    if (syncFacade == null) {
-      return iconWidget;
-    }
-
-    return StreamBuilder<List<OutboxOpView>>(
-      stream: syncFacade.needsOwner,
-      builder: (context, snapshot) {
-        final count = snapshot.data?.length ?? 0;
-        if (count > 0) {
-          return Badge.count(
-            count: count,
-            backgroundColor: AppColors.error,
-            child: iconWidget,
-          );
-        }
-        return iconWidget;
-      },
-    );
-  }
+/// The place's icon, with the owner count on the place that holds that list.
+Widget _placeIcon(NavPlace place, {Color? color}) {
+  final icon = Icon(place.icon, color: color);
+  return place.hasOwnerReview ? OwnerCountBadge(child: icon) : icon;
 }
 
 class AppShell extends StatelessWidget {
   final Widget child;
   const AppShell({super.key, required this.child});
 
-  // #465(b): `/devices` (and any future route reachable outside the rail/
-  // drawer, e.g. opened from Settings) is not one of the 12 [_destinations],
-  // so `indexWhere` returns -1. Returning `null` here (instead of the old
-  // `idx < 0 ? 0 : idx` fallback) means "no menu item matches" — the rail and
-  // drawer accept a null `selectedIndex`/no `selected` match, so nothing gets
-  // wrongly highlighted (it used to fall back to index 0, "ขายสินค้า").
-  int? _selectedIndex(BuildContext context) {
-    final loc = GoRouterState.of(context).uri.path;
-    final idx = _destinations.indexWhere(
-      (d) =>
-          d.path == AppRoutes.checkout ? loc == d.path : loc.startsWith(d.path),
-    );
-    return idx < 0 ? null : idx;
-  }
-
-  /// Topbar title for the current route: the matched destination's label, or
-  /// a route-specific fallback for a route outside [_destinations] (#465b).
-  /// Reuses `DevicesScreen`'s own heading text verbatim — never invents new
-  /// Thai copy for a title bar.
-  String _title(BuildContext context, int? selected) {
-    if (selected != null) return _destinations[selected].label;
-    final loc = GoRouterState.of(context).uri.path;
-    if (loc.startsWith(AppRoutes.devices)) {
-      return 'จัดการเครื่อง (Device Management)';
-    }
-    return '';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final selected = _selectedIndex(context);
-    final title = _title(context, selected);
+    final location = GoRouterState.of(context).uri.path;
+    // Null on ตั้งค่า and on a route outside the menu (`/devices`, #465b).
+    final place = navPlaces.where((p) => p.contains(location)).firstOrNull;
+    final size = MediaQuery.sizeOf(context);
     // Persistent NavigationRail from tablet width up; Drawer below. Lowered
     // from 1000 to AppBreakpoints.rail (760) so iPad portrait gets the Rail.
-    final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.rail;
+    final wide = size.width >= AppBreakpoints.rail;
+
+    // A laptop at 2x-3x zoom is ~320-384 px tall: there the switcher takes the
+    // shop name's room in the top bar instead of a strip of its own.
+    final inTopBar = place != null && size.height < 480;
+    final switcher = place == null
+        ? null
+        : PlaceSwitcher(place: place, location: location, onNavy: inTopBar);
+    final content = Column(
+      children: [
+        if (switcher != null && !inTopBar) _SwitcherStrip(child: switcher),
+        // Its own semantics boundary: a page's modal barrier hides everything
+        // painted before it from a screen reader, which was the whole menu.
+        Expanded(child: Semantics(container: true, child: child)),
+      ],
+    );
+    final topBar = _TopBar(
+      showMenu: !wide,
+      switcher: inTopBar ? switcher : null,
+    );
 
     if (wide) {
       return Scaffold(
         body: Column(
           children: [
-            _TopBar(title: title),
+            topBar,
             const SyncAlertBanner(),
             const PasswordChangedBanner(),
             Expanded(
               child: Row(
                 children: [
-                  _Rail(selected: selected),
+                  _Rail(location: location),
                   const VerticalDivider(width: 1),
-                  Expanded(child: child),
+                  Expanded(child: content),
                 ],
               ),
             ),
@@ -149,74 +86,129 @@ class AppShell extends StatelessWidget {
     }
 
     return Scaffold(
-      drawer: _NavDrawer(selected: selected),
+      drawer: _NavDrawer(location: location),
       body: Column(
         children: [
-          _TopBar(title: title, showMenu: true),
+          topBar,
           const SyncAlertBanner(),
           const PasswordChangedBanner(),
-          Expanded(child: child),
+          Expanded(child: content),
         ],
       ),
     );
   }
 }
 
-class _Rail extends StatelessWidget {
-  final int? selected;
-  const _Rail({required this.selected});
+class _SwitcherStrip extends StatelessWidget {
+  final Widget child;
+  const _SwitcherStrip({required this.child});
 
   @override
   Widget build(BuildContext context) {
-    // #465a: at some viewport heights (e.g. 1440x900) 12 destinations at
-    // `labelType.all` don't fit, and the rail overflowed by a few px. The
-    // previous `SingleChildScrollView(child: ConstrainedBox(minHeight:
-    // MediaQuery.height - 68, child: IntrinsicHeight(NavigationRail(...))))`
-    // both (a) guessed the topbar's real height with a bare `- 68` that never
-    // accounted for safe-area top padding, the topbar's own border, or the
-    // sync/password-changed banners, and (b) leaned on `IntrinsicHeight`,
-    // which Flutter's own docs call unreliable for a RenderFlex with
-    // Flexible/Expanded descendants — NavigationRail's internals use
-    // `Flexible` for the destination list, so its speculative intrinsic-size
-    // pass could under-report the real height needed, and the *actual* layout
-    // pass would then overflow inside NavigationRail itself.
-    //
-    // `NavigationRail.scrollable` is the supported fix for "the destinations
-    // don't fit": it scrolls just the destination list internally, sized
-    // against the real height the parent Row gives it — no guessing, no
-    // IntrinsicHeight. The rail still fills the full available height (its
-    // outer Column defaults to `mainAxisSize.max`), so the navy background
-    // still reaches the bottom when there IS enough room.
+    final theme = Theme.of(context);
+    // Material, not a Container colour: the buttons' ink draws on it.
+    return Material(
+      color: theme.colorScheme.surface,
+      child: Container(
+        width: double.infinity,
+        alignment: Alignment.centerLeft,
+        height: 49,
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: theme.dividerColor)),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _Rail extends StatelessWidget {
+  final String location;
+  const _Rail({required this.location});
+
+  static const _width = 88.0;
+  static final _indicator = AppColors.orange.withValues(alpha: 0.22);
+
+  // From the theme: NavigationRail uses the style as it is, and one without
+  // the bundled Thai font waits for a fallback from the network.
+  static TextStyle _labelStyle(BuildContext context, bool selected) =>
+      Theme.of(context).textTheme.labelMedium!.copyWith(
+        color: selected ? AppColors.orange : AppColors.gray300,
+        fontSize: 14,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = navPlaces.indexWhere((p) => p.contains(location));
+    // The five places and ตั้งค่า fit both iPad orientations. `scrollable` is
+    // for a much shorter window (#465a): the places scroll, ตั้งค่า stays.
     return NavigationRail(
-      selectedIndex: selected,
+      selectedIndex: selected < 0 ? null : selected,
       labelType: NavigationRailLabelType.all,
+      minWidth: _width,
       scrollable: true,
       backgroundColor: AppColors.navyDeep,
       // Brand-tinted pill behind the current page's icon (the seeded M3
       // default was a pale pill that clashed with the navy rail).
-      indicatorColor: AppColors.orange.withValues(alpha: 0.22),
+      indicatorColor: _indicator,
       selectedIconTheme: const IconThemeData(color: AppColors.orange),
-      selectedLabelTextStyle: const TextStyle(
-        color: AppColors.orange,
-        fontWeight: FontWeight.w700,
-      ),
+      selectedLabelTextStyle: _labelStyle(context, true),
       unselectedIconTheme: const IconThemeData(color: AppColors.gray300),
-      unselectedLabelTextStyle: const TextStyle(color: AppColors.gray300),
-      onDestinationSelected: (i) => context.go(_destinations[i].path),
+      unselectedLabelTextStyle: _labelStyle(context, false),
+      onDestinationSelected: (i) => openPlace(context, navPlaces[i], location),
       destinations: [
-        for (final d in _destinations)
+        for (final p in navPlaces)
           NavigationRailDestination(
-            icon: _NavIcon(destination: d),
-            label: Text(d.label),
+            icon: _placeIcon(p),
+            label: Text(p.label),
+            padding: const EdgeInsets.symmetric(vertical: 4),
           ),
       ],
+      trailingAtBottom: true,
+      trailing: _settings(context),
+    );
+  }
+
+  Widget _settings(BuildContext context) {
+    final selected = navSettings.contains(location);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: () => openPlace(context, navSettings, location),
+        child: SizedBox(
+          width: _width,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              children: [
+                Container(
+                  width: 56,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: selected ? _indicator : null,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(
+                    navSettings.icon,
+                    color: selected ? AppColors.orange : AppColors.gray300,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(navSettings.label, style: _labelStyle(context, selected)),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
 class _NavDrawer extends StatelessWidget {
-  final int? selected;
-  const _NavDrawer({required this.selected});
+  final String location;
+  const _NavDrawer({required this.location});
 
   @override
   Widget build(BuildContext context) {
@@ -244,52 +236,54 @@ class _NavDrawer extends StatelessWidget {
                 ),
               ),
             ),
-            for (var i = 0; i < _destinations.length; i++)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-                child: ListTile(
-                  // Current page = orange text + a tinted, rounded tile, so it
-                  // stands out at a glance; hover/press tinted for the navy.
-                  minTileHeight: 52,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  selectedTileColor: AppColors.orange.withValues(alpha: 0.16),
-                  hoverColor: AppColors.white.withValues(alpha: 0.06),
-                  focusColor: AppColors.white.withValues(alpha: 0.12),
-                  splashColor: AppColors.orange.withValues(alpha: 0.2),
-                  leading: _NavIcon(
-                    destination: _destinations[i],
-                    color: i == selected ? AppColors.orange : AppColors.gray300,
-                  ),
-                  title: Text(
-                    _destinations[i].label,
-                    style: TextStyle(
-                      color: i == selected ? AppColors.orange : AppColors.gray300,
-                      fontWeight: i == selected
-                          ? FontWeight.w700
-                          : FontWeight.w400,
-                    ),
-                  ),
-                  selected: i == selected,
-                  onTap: () {
-                    Navigator.pop(context);
-                    context.go(_destinations[i].path);
-                  },
-                ),
-              ),
+            for (final p in navPlaces) _tile(context, p),
+            const Divider(color: Colors.white24, indent: 16, endIndent: 16),
+            _tile(context, navSettings),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _tile(BuildContext context, NavPlace place) {
+    final selected = place.contains(location);
+    final color = selected ? AppColors.orange : AppColors.gray300;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      child: ListTile(
+        // Current page = orange text + a tinted, rounded tile, so it
+        // stands out at a glance; hover/press tinted for the navy.
+        minTileHeight: 52,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        selectedTileColor: AppColors.orange.withValues(alpha: 0.16),
+        hoverColor: AppColors.white.withValues(alpha: 0.06),
+        focusColor: AppColors.white.withValues(alpha: 0.12),
+        splashColor: AppColors.orange.withValues(alpha: 0.2),
+        leading: _placeIcon(place, color: color),
+        title: Text(
+          place.label,
+          style: TextStyle(
+            color: color,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+          ),
+        ),
+        selected: selected,
+        onTap: () {
+          Navigator.pop(context);
+          openPlace(context, place, location);
+        },
       ),
     );
   }
 }
 
 class _TopBar extends StatefulWidget {
-  final String title;
   final bool showMenu;
-  const _TopBar({required this.title, this.showMenu = false});
+
+  /// Shown instead of the shop name in a very short window.
+  final Widget? switcher;
+  const _TopBar({required this.showMenu, this.switcher});
 
   @override
   State<_TopBar> createState() => _TopBarState();
@@ -349,7 +343,7 @@ class _TopBarState extends State<_TopBar> {
 
     return Container(
       key: const Key('app-shell-top-bar'),
-      constraints: BoxConstraints(minHeight: 68 + topPadding),
+      constraints: BoxConstraints(minHeight: 56 + topPadding),
       decoration: const BoxDecoration(
         color: AppColors.navyDeep,
         border: Border(bottom: BorderSide(color: AppColors.orange, width: 3)),
@@ -365,7 +359,7 @@ class _TopBarState extends State<_TopBar> {
               ),
             ),
           Expanded(
-            child: StreamBuilder(
+            child: widget.switcher ?? StreamBuilder(
               stream: settings,
               builder: (context, snap) {
                 final shopName = snap.data?.shopName ?? 'Srisurart';
@@ -683,7 +677,7 @@ class SyncStatusIndicator extends StatelessWidget {
   Widget _buildNeedsOwnerBadge(BuildContext context, int count) {
     final label = 'รอตรวจสอบ ($count)';
     // The pill itself is ~22 px tall; the InkWell's box gives the finger a
-    // 40 px target around it (the topbar is 68 px, so it still fits).
+    // 40 px target around it (the topbar is 56 px, so it still fits).
     final badge = InkWell(
       borderRadius: BorderRadius.circular(999),
       onTap: () => context.go(AppRoutes.ownerReview),

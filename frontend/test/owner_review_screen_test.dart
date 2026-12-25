@@ -302,7 +302,9 @@ void main() {
 
   group('AppShell - Navigation destination and badge', () {
     testWidgets(
-        'renders รอเจ้าของ nav destination with badge when needsOwner > 0',
+        // UX stage D: รอเจ้าของ is a screen of ร้านวันนี้ now, so the menu shows
+        // its count on that place.
+        'renders the needsOwner count on ร้านวันนี้ in the menu',
         (tester) async {
       await tester.runAsync(() async {
         tester.view.physicalSize = const Size(1280, 800);
@@ -354,8 +356,18 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
 
-        expect(find.text('รอเจ้าของ'), findsOneWidget);
-        expect(find.byType(Badge), findsWidgets);
+        final rail = find.byType(NavigationRail);
+        expect(
+          find.descendant(of: rail, matching: find.text('ร้านวันนี้')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.descendant(of: rail, matching: find.byType(Badge)),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
 
         // Unmount AppShell to cancel _TopBar's 1-second live clock timer.
         await tester.pumpWidget(const SizedBox());

@@ -113,11 +113,13 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // A zoomed laptop leaves ~260 px here: the title gives way to the search.
+    final short = MediaQuery.sizeOf(context).height < 360;
     return Scaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _header(context),
+          if (!short) _header(context),
           _searchArea(context),
           _quickRow(context),
           Expanded(

@@ -63,6 +63,23 @@ class ShiftsRepository {
     return ShiftWithEntries(shift, entries);
   }
 
+  /// Whether a shift is open right now, re-read on every `Shifts` write. Not a
+  /// Drift `watch()`, whose cancel leaves a timer pending in widget tests.
+  Stream<bool> watchShiftOpen() => Stream.multi((out) {
+    Future<void> emit() async {
+      final drawer = await getCashDrawer();
+      if (!out.isClosed) {
+        out.add(drawer != null && drawer.shift.closedAt == null);
+      }
+    }
+
+    final sub = db
+        .tableUpdates(TableUpdateQuery.onTable(db.shifts))
+        .listen((_) => emit());
+    out.onCancel = sub.cancel;
+    emit();
+  });
+
   /// All inactive shifts (isActive == false), newest openedAt first, each with
   /// its drawer entries.
   Future<List<ShiftWithEntries>> getShiftHistory() async {
