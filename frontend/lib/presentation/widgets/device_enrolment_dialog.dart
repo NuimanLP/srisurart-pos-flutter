@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/errors/pos_exception.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../blocs/auth_cubit.dart';
 import 'app_button.dart';
 import 'app_text_field.dart';
@@ -99,9 +100,9 @@ class _DeviceEnrolmentDialogState extends State<DeviceEnrolmentDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'กรอกรหัสผูกเครื่องที่เจ้าของร้านออกให้จากระบบ เพื่อเปิดสิทธิ์การขายและบันทึกเงินสดหน้าร้าน (ADR-0004)',
-              style: TextStyle(fontSize: 13, color: AppColors.steelBlue),
+              style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
             ),
             const SizedBox(height: 16),
             AppTextField(

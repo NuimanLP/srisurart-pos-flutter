@@ -62,13 +62,15 @@ class AppButton extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.center,
     );
-    // Busy spinner takes the button's own label colour: the default (orange
-    // primary) all but vanished on the gray disabled fill.
+    // Busy spinner takes the disabled label's colour (secondary keeps its own:
+    // it has no fill).
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final spinnerColor =
-        variant == AppButtonVariant.secondary && !isDark
-            ? AppColors.navy
-            : AppColors.white;
+        variant != AppButtonVariant.secondary
+            ? AppColors.gray500
+            : isDark
+            ? AppColors.white
+            : AppColors.navy;
     final child = busy
         ? SizedBox(
             width: 18,
@@ -95,9 +97,10 @@ class AppButton extends StatelessWidget {
         button = FilledButton(
           onPressed: enabled ? onPressed : null,
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.orange,
+            backgroundColor: AppColors.action,
             foregroundColor: AppColors.white,
-            disabledBackgroundColor: AppColors.gray500,
+            disabledBackgroundColor: AppColors.gray200,
+            disabledForegroundColor: AppColors.gray500,
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
             minimumSize: _minSize,
             shape: RoundedRectangleBorder(
@@ -134,7 +137,8 @@ class AppButton extends StatelessWidget {
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.error,
             foregroundColor: AppColors.white,
-            disabledBackgroundColor: AppColors.gray500,
+            disabledBackgroundColor: AppColors.gray200,
+            disabledForegroundColor: AppColors.gray500,
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
             minimumSize: _minSize,
             shape: RoundedRectangleBorder(

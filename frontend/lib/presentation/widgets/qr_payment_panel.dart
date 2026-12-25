@@ -73,8 +73,9 @@ class QrPaymentPanel extends StatelessWidget {
                       ),
                     ),
                     // The step most bills take next (turn the screen to the
-                    // customer), so a filled button, not a text link.
-                    FilledButton.tonalIcon(
+                    // customer), so a button, not a text link — outlined:
+                    // orange is the button that records the sale.
+                    OutlinedButton.icon(
                       onPressed: () => showQrFullscreen(context, a, total),
                       icon: const Icon(Icons.fullscreen),
                       label: const Text('ขยาย'), // เจ้าของรับรอง 2026-10-10
@@ -89,7 +90,6 @@ class QrPaymentPanel extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800,
-                    color: AppColors.orange,
                   ),
                 ),
                 if (accounts.length > 1) ...[
@@ -227,7 +227,7 @@ Future<void> showQrFullscreen(
                           style: const TextStyle(
                             fontSize: 40,
                             fontWeight: FontWeight.w800,
-                            color: AppColors.orange,
+                            color: AppColors.navy,
                           ),
                         ),
                       ],

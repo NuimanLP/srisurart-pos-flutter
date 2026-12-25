@@ -31,6 +31,7 @@ import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/backup_file.dart';
 import '../../core/utils/backup_pick_options.dart';
 import '../../core/utils/csv_safe.dart';
@@ -2342,7 +2343,7 @@ class _InfoBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = danger ? AppColors.error : AppColors.steelBlue;
+    final color = danger ? AppColors.error : AppTones.of(context).muted;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
@@ -2884,7 +2885,7 @@ class _ExportTabState extends State<_ExportTab> {
                 title: '🗂 สต็อกปัจจุบัน',
                 desc: 'ไม่ขึ้นกับช่วงวันที่ · รหัส, ราคา, สต็อก, ซัพพลายเออร์',
                 meta: '${_products.length} รายการ',
-                color: AppColors.steelBlue,
+                color: AppTones.of(context).muted,
                 onTap: _exportInventory,
               ),
               if (_exported != null) ...[

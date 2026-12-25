@@ -16,6 +16,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
@@ -498,7 +499,7 @@ class _RangeBar extends StatelessWidget {
                     periodLabel(range, DateTime.now()),
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: isDark ? AppColors.steelBlue : AppColors.gray500,
+                      color: AppTones.of(context).muted,
                     ),
                   ),
                 ],
@@ -603,7 +604,6 @@ class _RangeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final text = Text(
       label,
       maxLines: 1,
@@ -612,7 +612,7 @@ class _RangeButton extends StatelessWidget {
         letterSpacing: 0.5,
         color: active
             ? Colors.white
-            : (isDark ? AppColors.steelBlue : AppColors.gray500),
+            : AppTones.of(context).muted,
       ),
     );
     return AnimatedContainer(
@@ -639,7 +639,7 @@ class _RangeButton extends StatelessWidget {
                     size: 15,
                     color: active
                         ? Colors.white
-                        : (isDark ? AppColors.steelBlue : AppColors.gray500),
+                        : AppTones.of(context).muted,
                   ),
                 if (!compact) ...[const SizedBox(width: 5), text],
                 // Inside the wide bar's sideways scroll a Flexible would see
@@ -864,7 +864,7 @@ class _StatCard extends StatelessWidget {
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.8,
-                      color: isDark ? AppColors.steelBlue : AppColors.gray500,
+                      color: AppTones.of(context).muted,
                     ),
                   ),
                   // sub lives inside the FittedBox so it scales down with the
@@ -876,9 +876,7 @@ class _StatCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: isDark
-                            ? AppColors.steelBlue.withValues(alpha: 0.7)
-                            : AppColors.gray400,
+                        color: AppTones.of(context).muted,
                         fontSize: 11,
                       ),
                     ),
@@ -984,9 +982,7 @@ class _ReportCard extends StatelessWidget {
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontWeight: FontWeight.w500,
                           letterSpacing: 0.8,
-                          color: isDark
-                              ? AppColors.steelBlue
-                              : AppColors.gray400,
+                          color: AppTones.of(context).muted,
                         ),
                       ),
                     ],
@@ -1095,7 +1091,7 @@ class _TopProductRow extends StatelessWidget {
                     '$rank',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: isDark ? AppColors.steelBlue : AppColors.gray400,
+                      color: AppTones.of(context).muted,
                     ),
                   ),
           ),
@@ -1153,7 +1149,7 @@ class _TopProductRow extends StatelessWidget {
                   '$qty ชิ้น',
                   style: theme.textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: isDark ? AppColors.steelBlue : AppColors.gray500,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
               ),
@@ -1458,16 +1454,14 @@ class _RecentRow extends StatelessWidget {
                     Icon(
                       Icons.access_time_rounded,
                       size: 12,
-                      color: isDark ? AppColors.steelBlue : AppColors.gray400,
+                      color: AppTones.of(context).muted,
                     ),
                     const SizedBox(width: 4),
                     Flexible(
                       child: Text(
                         thaiDateTime(s.date),
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: isDark
-                              ? AppColors.steelBlue
-                              : AppColors.gray400,
+                          color: AppTones.of(context).muted,
                           fontSize: 11,
                         ),
                       ),
@@ -1539,7 +1533,7 @@ class _InfoChip extends StatelessWidget {
         label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           fontWeight: FontWeight.w500,
-          color: isDark ? AppColors.steelBlue : AppColors.gray500,
+          color: AppTones.of(context).muted,
         ),
       ),
     );

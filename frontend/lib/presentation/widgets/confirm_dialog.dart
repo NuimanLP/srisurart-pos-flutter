@@ -43,7 +43,7 @@ Future<bool> showConfirm(
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: danger ? AppColors.error : AppColors.orange,
+            backgroundColor: danger ? AppColors.error : AppColors.action,
             foregroundColor: AppColors.white,
           ),
           onPressed: () => Navigator.of(ctx).pop(true),
