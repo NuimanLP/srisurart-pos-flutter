@@ -37,6 +37,8 @@ import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/screens/purchase_orders_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
+import 'support/product_form.dart';
+
 const _landscape = Size(1180, 820);
 const _portrait = Size(820, 1180);
 const _split = Size(507, 820);
@@ -225,6 +227,7 @@ void main() {
     await tester.runAsync(() async {
       await _pump(tester, db, const ProductsScreen());
       await _openAdd(tester);
+      await completeProductForm(tester);
       await _type(tester, 'รหัสสินค้า', 'IPAD-001');
       await _type(tester, 'ชื่อ (TH)', 'ผ้าเบรกหน้า');
       await _type(tester, 'สต็อก', '12.5');
@@ -261,6 +264,7 @@ void main() {
     await tester.runAsync(() async {
       await _pump(tester, db, const ProductsScreen(), products: repo);
       await _openAdd(tester);
+      await completeProductForm(tester);
       await _type(tester, 'รหัสสินค้า', 'IPAD-002');
       await _type(tester, 'ชื่อ (TH)', 'กรองน้ำมันเครื่อง');
       await tester.tap(_saveButton);
@@ -290,6 +294,7 @@ void main() {
     await tester.runAsync(() async {
       await _pump(tester, db, const ProductsScreen(), products: repo);
       await _openAdd(tester);
+      await completeProductForm(tester);
       await _type(tester, 'รหัสสินค้า', 'IPAD-003');
       await _type(tester, 'ชื่อ (TH)', 'หัวเทียน');
       await _type(tester, 'ราคาขาย ฿ (รวม VAT)', '120');
@@ -315,6 +320,7 @@ void main() {
       await _pump(tester, db, const ProductsScreen());
       final existing = (await db.select(db.products).get()).first;
       await _openAdd(tester);
+      await completeProductForm(tester);
       await _type(tester, 'รหัสสินค้า', existing.partNo);
       await _type(tester, 'ชื่อ (TH)', 'ซ้ำ');
       await tester.tap(_saveButton);
@@ -582,6 +588,7 @@ void main() {
       await tester.runAsync(() async {
         await _pump(tester, db, const ProductsScreen());
         await _openAdd(tester);
+      await completeProductForm(tester);
         await _type(tester, 'รหัสสินค้า', 'IPAD-BLANK');
         await _type(tester, 'ชื่อ (TH)', 'ว่าง');
         await _type(tester, label, '');
@@ -608,6 +615,7 @@ void main() {
     await tester.runAsync(() async {
       await _pump(tester, db, const ProductsScreen());
       await _openAdd(tester);
+      await completeProductForm(tester);
       await _type(tester, 'ชื่อ (TH)', 'ไม่มีรหัส');
       await tester.tap(_saveButton);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));

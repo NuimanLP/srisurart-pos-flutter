@@ -30,6 +30,7 @@ import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/product_form.dart';
 
 const _landscape = Size(1180, 820);
 const _portrait = Size(820, 1180);
@@ -210,6 +211,7 @@ void main() {
         await _openAdd(tester);
         expect(_text(tester, 'สต็อกขั้นต่ำ'), '1');
 
+        await completeProductForm(tester);
         await _type(tester, 'รหัสสินค้า', 'MIN-001');
         await _type(tester, 'ชื่อ (TH)', 'ผ้าเบรก');
         await _type(tester, 'สต็อกขั้นต่ำ', '3');
@@ -219,6 +221,7 @@ void main() {
         expect((await _byPartNo(db, 'MIN-001'))!.minStock, 3);
         expect(_text(tester, 'สต็อกขั้นต่ำ'), '1');
 
+        await completeProductForm(tester);
         await _type(tester, 'รหัสสินค้า', 'MIN-002');
         await _type(tester, 'ชื่อ (TH)', 'กรองน้ำมัน');
         await tester.ensureVisible(_saveNext);

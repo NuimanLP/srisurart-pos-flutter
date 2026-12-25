@@ -33,6 +33,7 @@ import '../../domain/models/aggregates.dart';
 import '../../domain/reports/drawer_expense.dart';
 import '../widgets/app_button.dart';
 import '../widgets/closing_report.dart';
+import '../widgets/confirm_dialog.dart';
 import '../widgets/device_role_banner.dart';
 import '../widgets/drawer_expense_summary.dart';
 import '../widgets/empty_state.dart';
@@ -215,13 +216,40 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
     _entryType = value;
   });
 
-  Future<void> _handleClose() async {
+  /// Counted − expected: what the close tab, its confirm and the closed
+  /// banner all call short, over or exact.
+  static Color _varianceColor(double v) => v == 0
+      ? AppColors.successLight
+      : v > 0
+      ? AppColors.warning
+      : AppColors.error;
+
+  static String _varianceLabel(double v) => v == 0
+      ? '✓ ตรงยอด'
+      : v > 0
+      ? 'เงินเกิน +${baht(v.abs())}'
+      : 'เงินขาด −${baht(v.abs())}';
+
+  Future<void> _handleClose(double expected) async {
     if (context.isDegraded) {
       _toast('ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถปิดกะได้');
       return;
     }
     final v = double.tryParse(_physCtl.text) ?? -1;
     if (!(v >= 0)) return;
+    final variance = round2(round2(v) - expected);
+    if (variance != 0) {
+      final ok = await showConfirm(
+        context,
+        _varianceLabel(variance),
+        // agent ร่าง — owner approval
+        'ควรมี ${baht(expected)} · นับได้ ${baht(v)}\n\nปิดลิ้นชักด้วยยอดนี้เลยไหม',
+        danger: variance < 0,
+        confirmLabel: 'ปิดลิ้นชักเลย', // agent ร่าง — owner approval
+        cancelLabel: 'กลับไปนับใหม่', // agent ร่าง — owner approval
+      );
+      if (!ok || !mounted || _busy) return;
+    }
     final repo = context.read<ShiftsRepository>();
     setState(() => _busy = true);
     try {
@@ -830,16 +858,13 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
     final phys = round2(parsedPhys ?? 0);
     final variance = round2(phys - d.expectedCash);
     final hasPhys = parsedPhys != null;
-    final varColor = variance == 0
-        ? AppColors.successLight
-        : variance > 0
-        ? AppColors.warning
-        : AppColors.error;
-    final varLabel = variance == 0
-        ? '✓ ตรงยอด'
-        : variance > 0
-        ? 'เงินเกิน +${baht(variance.abs())}'
-        : 'เงินขาด −${baht(variance.abs())}';
+    final varColor = _varianceColor(variance);
+    final varLabel = _varianceLabel(variance);
+    final counted = shift.shift.physicalCash;
+    final closedVariance = counted == null
+        ? null
+        : round2(counted - d.expectedCash);
+    final closedColor = _varianceColor(closedVariance ?? 0);
 
     // The breakdown rows (label, value, alwaysShow) — filter like the JSX.
     final rows = <List<Object>>[
@@ -861,24 +886,38 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
             children: [
               if (closed)
                 Container(
+                  key: const Key('drawer-closed-banner'),
                   margin: const EdgeInsets.only(bottom: 16),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 12,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.successLight.withValues(alpha: 0.12),
+                    color: closedColor.withValues(alpha: 0.12),
                     border: Border.all(
-                      color: AppColors.successLight.withValues(alpha: 0.4),
+                      color: closedColor.withValues(alpha: 0.4),
                     ),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(
-                    '✓ ปิดลิ้นชักแล้วเวลา ${_hhmm(shift.shift.closedAt!)} · นับจริง ${baht(shift.shift.physicalCash ?? 0)}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: AppColors.successLight,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (closedVariance != null)
+                        Text(
+                          _varianceLabel(closedVariance),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            color: closedColor,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      Text(
+                        '✓ ปิดลิ้นชักแล้วเวลา ${_hhmm(shift.shift.closedAt!)} · นับจริง ${baht(counted ?? 0)}',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: closedColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               if (closed) _reopenCard(context),
@@ -1070,7 +1109,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                             busy: _busy,
                             fullWidth: true,
                             onPressed: (hasPhys && !isDegraded && !queued)
-                                ? _handleClose
+                                ? () => _handleClose(d.expectedCash)
                                 : null,
                           ),
                           if (blocked != null && !closed)

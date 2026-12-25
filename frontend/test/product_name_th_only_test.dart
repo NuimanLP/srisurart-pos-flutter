@@ -14,6 +14,8 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 
+import 'support/product_form.dart';
+
 void main() {
   test('Thai-only name is used for both columns', () {
     expect(productNameOrThai('', ' สินค้าทดสอบ UX '), 'สินค้าทดสอบ UX');
@@ -85,6 +87,7 @@ void formTests() {
       // Both names blank -> refused, nothing written.
       await tester.tap(find.text('เพิ่มสินค้า'));
       await settle();
+      await completeProductForm(tester);
       await tester.enterText(field(0), 'TH-ONLY-1');
       await save();
       await settle();
