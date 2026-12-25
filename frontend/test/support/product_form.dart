@@ -6,14 +6,24 @@ import 'package:flutter_test/flutter_test.dart';
 /// Call it before typing; a test's own values then replace these.
 Future<void> completeProductForm(WidgetTester tester) async {
   pickFirstCategory(tester);
-  final fields = find.descendant(
-    of: find.byType(Dialog),
-    matching: find.byType(EditableText),
-  );
-  await tester.enterText(fields.at(5), '100'); // ราคาขาย
-  await tester.enterText(fields.at(8), '1'); // สต็อก
+  await tester.enterText(_fieldLabelled('ราคาขาย ฿ (รวม VAT)'), '100');
+  await tester.enterText(_fieldLabelled('สต็อก'), '1');
   await tester.pump();
 }
+
+/// The text field in the same column as the form label [label].
+Finder _fieldLabelled(String label) => find.descendant(
+  of: find
+      .ancestor(
+        of: find.descendant(
+          of: find.byType(Dialog),
+          matching: find.text(label, findRichText: true),
+        ),
+        matching: find.byType(Column),
+      )
+      .first,
+  matching: find.byType(EditableText),
+);
 
 void pickFirstCategory(WidgetTester tester) {
   final dropdown = find.descendant(

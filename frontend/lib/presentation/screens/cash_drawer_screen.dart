@@ -225,18 +225,29 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
       : AppColors.error;
 
   static String _varianceLabel(double v) => v == 0
-      ? '✓ ตรงยอด'
+      ? 'ตรงยอด'
       : v > 0
       ? 'เงินเกิน +${baht(v.abs())}'
       : 'เงินขาด −${baht(v.abs())}';
 
-  Future<void> _handleClose(double expected) async {
+  /// [shownExpected] is what the screen shows; money may have moved since.
+  Future<void> _handleClose(double shownExpected) async {
     if (context.isDegraded) {
       _toast('ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถปิดกะได้');
       return;
     }
     final v = double.tryParse(_physCtl.text) ?? -1;
     if (!(v >= 0)) return;
+    var expected = shownExpected;
+    setState(() => _busy = true);
+    try {
+      final fresh = await _loadData();
+      if (fresh.shift != null) expected = fresh.expectedCash;
+    } catch (_) {
+      // Never block closing on this read: ask about the amount on screen.
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
     final variance = round2(round2(v) - expected);
     if (variance != 0) {
       final ok = await showConfirm(
@@ -248,7 +259,12 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
         confirmLabel: 'ปิดลิ้นชักเลย', // agent ร่าง — owner approval
         cancelLabel: 'กลับไปนับใหม่', // agent ร่าง — owner approval
       );
-      if (!ok || !mounted || _busy) return;
+      if (!mounted || _busy) return;
+      if (!ok) {
+        // Back to counting against the amount the question named.
+        if (expected != shownExpected) _refresh();
+        return;
+      }
     }
     final repo = context.read<ShiftsRepository>();
     setState(() => _busy = true);
@@ -899,22 +915,35 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                     ),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      if (closedVariance != null)
-                        Text(
-                          _varianceLabel(closedVariance),
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: closedColor,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      Text(
-                        '✓ ปิดลิ้นชักแล้วเวลา ${_hhmm(shift.shift.closedAt!)} · นับจริง ${baht(counted ?? 0)}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: closedColor,
-                          fontWeight: FontWeight.w600,
+                      Icon(
+                        (closedVariance ?? 0) == 0
+                            ? Icons.check_circle
+                            : Icons.warning_amber_rounded,
+                        color: closedColor,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (closedVariance != null)
+                              Text(
+                                _varianceLabel(closedVariance),
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  color: closedColor,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            Text(
+                              'ปิดลิ้นชักแล้วเวลา ${_hhmm(shift.shift.closedAt!)} · นับจริง ${baht(counted ?? 0)}',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: closedColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -1052,15 +1081,30 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                           ),
                           const SizedBox(width: 8),
                           Flexible(
-                            child: Text(
-                              varLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: varColor,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (variance == 0) ...[
+                                  Icon(
+                                    Icons.check_circle,
+                                    size: 20,
+                                    color: varColor,
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    varLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.right,
+                                    style: theme.textTheme.titleLarge?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: varColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],

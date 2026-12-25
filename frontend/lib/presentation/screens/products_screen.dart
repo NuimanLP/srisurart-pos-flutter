@@ -2059,6 +2059,8 @@ String _aiSkippedNote(List<String> fields) =>
 // agent ร่าง — owner approval
 const _aiNothingNote = 'ไม่มีข้อมูลให้เติม';
 // agent ร่าง — owner approval
+const _aiBrandClearedNote = 'ล้างแบรนด์ของชิ้นก่อนแล้ว — AI ไม่ได้ระบุแบรนด์';
+// agent ร่าง — owner approval
 String _aiUnknownCategoryNote(String cat) =>
     'ไม่มีประเภท "$cat" ในร้าน — ยังไม่ได้เลือกประเภท';
 
@@ -2540,6 +2542,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _category = v;
       _categoryPicked = true;
       _aiCategory = false;
+      _saveError = null;
       _newCatCtrl.clear();
     });
   }
@@ -2787,6 +2790,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   void _applyAiPaste(AiProductPaste r) {
     final filled = <String>[];
     final skipped = <String>[];
+    final brandCleared = _brandCarried && r.brand.isEmpty;
     void put(TextEditingController c, String value, String label) {
       if (c == _brand && _brandCarried) {
         _brandCarried = false;
@@ -2823,6 +2827,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _aiSummary = [
         filled.isEmpty ? _aiNothingNote : _aiFilledNote(filled),
         if (skipped.isNotEmpty) _aiSkippedNote(skipped),
+        if (brandCleared) _aiBrandClearedNote,
         if (r.unknownCategory case final c?) _aiUnknownCategoryNote(c),
       ].join('\n');
       _saveError = null;
@@ -3604,9 +3609,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                initialValue: _categories.contains(_category)
-                    ? _category
-                    : null,
+                initialValue: _categoryMissing ? null : _category,
                 isDense: true,
                 decoration: InputDecoration(
                   isDense: true,
@@ -3619,7 +3622,12 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   helperText: _aiCategory ? _aiFilledMark : null,
                   helperStyle: _aiMarkStyle,
                 ),
-                items: _categories
+                // A product's own category stays listed after it was deleted.
+                items: [
+                  if (!_categoryMissing && !_categories.contains(_category))
+                    _category!,
+                  ..._categories,
+                ]
                     .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                     .toList(),
                 onChanged: (v) => setState(() {
