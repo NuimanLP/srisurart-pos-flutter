@@ -112,7 +112,12 @@ export class ProductsController {
     return this.idempotency.runIdempotent(
       idempotencyParamsOf(req, 201),
       res,
-      () => this.products.create(parseProductCreate(body)),
+      () =>
+        this.products.create(parseProductCreate(body), {
+          role: req.user.role,
+          userId: req.user.userId,
+          deviceId: req.user.deviceId,
+        }),
     );
   }
 

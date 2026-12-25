@@ -38,6 +38,17 @@ export interface AppConfig {
    * build), never a guess. Shown by `GET /platform/system`.
    */
   gitSha?: string | null;
+  /** Vision model that drafts product fields from a photo. Absent = the feature is off. */
+  ai?: AiConfig;
+  /** Why a non-blank AI setting was ignored; logged once at boot, never a boot failure. */
+  aiConfigError?: string;
+}
+
+export interface AiConfig {
+  /** Origin of an Ollama server, no trailing slash. */
+  baseUrl: string;
+  model: string;
+  timeoutMs: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -234,7 +245,48 @@ export function loadConfig(env = process.env): AppConfig {
     platformAdminIps: csvAllowlist(env, 'PLATFORM_ADMIN_IPS'),
     docNumberFallback: env.DOC_NUMBER_FALLBACK !== 'false',
     gitSha: parseGitSha(env.GIT_SHA),
+    ...parseAiConfig(env),
   };
+}
+
+/** Below nginx's `proxy_read_timeout` (30 s), so the client gets our 504 and not nginx's. */
+const AI_TIMEOUT_MAX_MS = 25_000;
+/** The most allowed: a photo that has to wait for a cold model took 18 s (gemma4:12b). */
+const AI_TIMEOUT_DEFAULT_MS = AI_TIMEOUT_MAX_MS;
+
+/**
+ * `AI_OLLAMA_URL` + `AI_OLLAMA_MODEL` + `AI_TIMEOUT_MS`. Blank URL = off. Unlike the settings
+ * above, a bad value turns the feature off instead of refusing to boot: this is an optional
+ * typing aid, and a typo in it must not stop the shop from selling.
+ */
+export function parseAiConfig(
+  env: NodeJS.ProcessEnv,
+): Pick<AppConfig, 'ai' | 'aiConfigError'> {
+  const rawUrl = env.AI_OLLAMA_URL?.trim();
+  if (!rawUrl) return {};
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return { aiConfigError: 'AI_OLLAMA_URL is not a URL' };
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { aiConfigError: 'AI_OLLAMA_URL must be http:// or https://' };
+  }
+  if (url.username || url.password) {
+    return { aiConfigError: 'AI_OLLAMA_URL must not carry a user name or password' };
+  }
+  if (url.pathname !== '/' || url.search || url.hash) {
+    return { aiConfigError: 'AI_OLLAMA_URL must be host and port only, without a path' };
+  }
+  const model = env.AI_OLLAMA_MODEL?.trim();
+  if (!model) return { aiConfigError: 'AI_OLLAMA_MODEL is required when AI_OLLAMA_URL is set' };
+  const rawTimeout = env.AI_TIMEOUT_MS?.trim();
+  const timeoutMs = rawTimeout ? Number(rawTimeout) : AI_TIMEOUT_DEFAULT_MS;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > AI_TIMEOUT_MAX_MS) {
+    return { aiConfigError: `AI_TIMEOUT_MS must be an integer from 1000 to ${AI_TIMEOUT_MAX_MS}` };
+  }
+  return { ai: { baseUrl: url.origin, model, timeoutMs } };
 }
 
 /** A 7–40 character lower-case hex commit id, or null — validated, never passed through raw. */

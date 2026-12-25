@@ -161,6 +161,70 @@ describe('catalogue (e2e)', () => {
     await app.close();
   });
 
+  describe('owner review entry for a product a non-owner adds', () => {
+    const staff = (f = fixture) =>
+      accessToken({
+        tenantId: f.tenantId,
+        userId: f.userId,
+        role: 'cashier',
+        deviceId: f.backofficeDeviceId,
+        deviceRole: 'backoffice',
+      });
+    const pending = async (token = manager) => (await get('/review-items', token)).body.data;
+
+    it('writes one entry with the product, without the cost, and the product is live at once', async () => {
+      const res = await post('/products', newProduct(), staff());
+      expect(res.status).toBe(201);
+      const id = res.body.data.id as string;
+      const items = await pending();
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ kind: 'product_created', refId: id, reviewedAt: null });
+      expect(items[0].details).toEqual({
+        partNo: 'NEW-001',
+        name: 'New Part',
+        nameTH: 'ของใหม่',
+        category: 'ไฟฟ้า',
+        brand: 'Acme',
+        price: '100.00',
+        stock: 5,
+        createdBy: fixture.userId,
+        deviceId: fixture.backofficeDeviceId,
+      });
+      expect((await get(`/products/${id}`)).status).toBe(200);
+      // The other shop sees nothing of it.
+      expect(await pending(otherManager)).toEqual([]);
+    });
+
+    it('a product the owner adds asks for no review', async () => {
+      expect((await post('/products', newProduct())).status).toBe(201);
+      expect(await pending()).toEqual([]);
+    });
+
+    it('an idempotent replay adds no second entry, and a refused product none', async () => {
+      const key = `rev-${Date.now()}`;
+      const send = () =>
+        http().post('/api/v1/products').set(auth(staff())).set('Idempotency-Key', key).send(newProduct());
+      const first = await send();
+      const again = await send();
+      expect([first.status, again.status]).toEqual([201, 201]);
+      expect(again.body.data.id).toBe(first.body.data.id);
+      expect((await post('/products', newProduct(), staff())).status).toBe(409);
+      expect(await pending()).toHaveLength(1);
+    });
+
+    it('rolls the product back when the entry cannot be written', async () => {
+      await admin.query(
+        `ALTER TABLE owner_review_items ADD CONSTRAINT ck_test_refuse CHECK (tenant_id <> '${TENANT}')`,
+      );
+      try {
+        expect((await post('/products', newProduct(), staff())).status).toBe(500);
+      } finally {
+        await admin.query(`ALTER TABLE owner_review_items DROP CONSTRAINT ck_test_refuse`);
+      }
+      expect(await liveCount()).toBe(3);
+    });
+  });
+
   describe('Dart parity — products_repository_test.dart', () => {
     it('getAll returns the seeded products, each with a category', async () => {
       const res = await get('/products');
