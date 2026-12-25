@@ -152,6 +152,34 @@ export function processSalePhoto(
   );
 }
 
+/**
+ * A photo for the AI field suggestion (`src/ai/`): the same guards and the same one slot, but
+ * one JPEG and no file — the result only lives until the model has answered. Re-encoding also
+ * drops EXIF, so a phone photo's GPS position never leaves this process.
+ */
+export function processAiPhoto(input: Buffer, slot: ImageSlotOptions = {}): Promise<Buffer> {
+  return guardedImage(
+    input,
+    async () => {
+      try {
+        return await sharp(input, {
+          failOn: 'error',
+          limitInputPixels: INPUT_PIXEL_LIMIT,
+          animated: false,
+        })
+          .rotate()
+          .resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: 'inside', withoutEnlargement: true })
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality: 88 })
+          .toBuffer();
+      } catch {
+        throw productImageInvalid();
+      }
+    },
+    slot,
+  );
+}
+
 export interface ImageSlotOptions {
   /**
    * Refuse with `503 IMAGE_BUSY` instead of queueing when this many jobs already wait behind
@@ -195,9 +223,18 @@ function processImage(
   limits: { previewSize: number; inputPixelLimit: number },
   slot: ImageSlotOptions,
 ): Promise<ProcessedImage> {
+  return guardedImage(input, () => encode(input, limits), slot);
+}
+
+/** Size and magic-number checks, then `work` in the one image slot. */
+function guardedImage<T>(
+  input: Buffer,
+  work: () => Promise<T>,
+  slot: ImageSlotOptions,
+): Promise<T> {
   if (input.length > PRODUCT_IMAGE_MAX_BYTES) return Promise.reject(productImageTooLarge());
   if (sniffImageType(input) === null) return Promise.reject(productImageInvalid());
-  return withImageSlot(() => encode(input, limits), slot);
+  return withImageSlot(work, slot);
 }
 
 async function encode(
