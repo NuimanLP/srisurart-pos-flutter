@@ -20,7 +20,6 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
-import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
@@ -81,8 +80,8 @@ class _LowStockBannerState extends State<LowStockBanner> {
   bool _busy = false;
   bool _printed = false;
 
-  /// Phone width only: the full list pushed the checkout grid off a 390 px
-  /// screen, so it starts as a one-line strip the counter can open.
+  /// The full list covers the top half of the sell screen, so it starts as a
+  /// one-line strip the counter can open.
   bool _expanded = false;
 
   static const Color _outColor = AppColors.error; // #C0392B
@@ -282,10 +281,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
     final lowN = widget.lowStock.length;
     final visible = _visibleCount;
 
-    if (!_expanded &&
-        MediaQuery.sizeOf(context).width < AppBreakpoints.compact) {
-      return _compactStrip(theme, outN, lowN);
-    }
+    if (!_expanded) return _compactStrip(theme, outN, lowN);
 
     return Material(
       color: Colors.transparent,
@@ -337,7 +333,12 @@ class _LowStockBannerState extends State<LowStockBanner> {
               ),
             ),
             // ── Item list (out then low) ──
-            Flexible(
+            // Capped: the host Column gives no height limit, so a long list
+            // would push the sell screen (and the footer) off the display.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.35,
+              ),
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

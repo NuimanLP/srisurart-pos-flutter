@@ -1680,7 +1680,8 @@ class _SummaryBox extends StatelessWidget {
                   : (!isDegraded && !isVoided)
                   ? AppButton(
                       label: '✕ ยกเลิกบิลทั้งบิล',
-                      variant: AppButtonVariant.danger,
+                      // Outlined: must not outweigh the return button.
+                      variant: AppButtonVariant.secondary,
                       fullWidth: c.maxWidth < 480,
                       onPressed: busy ? null : onVoid,
                     )

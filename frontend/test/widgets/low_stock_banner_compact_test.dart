@@ -1,7 +1,7 @@
 // UI/UX pass 2026-10-11: on a 390 px phone the full LowStockBanner pushed the
-// checkout product grid down to y≈790 until dismissed. At phone width it now
-// starts as a one-line strip (both counts) with ดูรายการ to open the same full
-// list; ✕ ปิด dismisses exactly as before. Wider screens are unchanged.
+// checkout product grid down to y≈790 until dismissed. It starts as a one-line
+// strip (both counts) with ดูรายการ to open the same full list; ✕ ปิด dismisses
+// exactly as before. UX plan 2026-12-25 item 8: on every width, not only phones.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,7 +25,11 @@ ProductRow _p(String partNo, int stock, int minStock) => ProductRow(
 void main() {
   var closed = 0;
 
-  Future<void> pump(WidgetTester tester, Size size) async {
+  Future<void> pump(
+    WidgetTester tester,
+    Size size, {
+    List<ProductRow>? out,
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -37,7 +41,7 @@ void main() {
           body: Column(
             children: [
               LowStockBanner(
-                outOfStock: [_p('A1', 0, 2)],
+                outOfStock: out ?? [_p('A1', 0, 2)],
                 lowStock: [_p('B2', 1, 5), _p('C3', 2, 4)],
                 onClose: () => closed++,
                 onOrder: () {},
@@ -80,10 +84,32 @@ void main() {
     expect(closed, 1);
   });
 
-  testWidgets('tablet width: full banner as before', (tester) async {
-    await pump(tester, const Size(820, 1180));
+  for (final size in const [Size(1210, 834), Size(834, 1210)]) {
+    testWidgets('${size.width.toInt()} px: one-line strip too, details on tap', (
+      tester,
+    ) async {
+      await pump(tester, size);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Part A1'), findsNothing);
+      expect(tester.getTopLeft(find.byKey(const Key('grid'))).dy, lessThan(80));
+      await tester.tap(find.text('ดูรายการ'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Part A1'), findsOneWidget);
+    });
+  }
+
+  testWidgets('opened with 60 items: the list scrolls inside the banner, the '
+      'footer and the grid stay on screen', (tester) async {
+    await pump(
+      tester,
+      const Size(1210, 834),
+      out: [for (var i = 0; i < 60; i++) _p('N$i', 0, 2)],
+    );
+    await tester.tap(find.text('ดูรายการ'));
+    await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(find.text('Part A1'), findsOneWidget);
-    expect(find.text('ดูรายการ'), findsNothing);
+    expect(tester.getRect(find.text('🛒 ไปหน้าสั่งซื้อ')).bottom, lessThan(600));
+    expect(tester.getTopLeft(find.byKey(const Key('grid'))).dy, lessThan(600));
   });
 }
