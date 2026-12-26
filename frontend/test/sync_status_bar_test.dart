@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:srisurart_pos/app.dart';
+import 'package:srisurart_pos/core/theme/app_colors.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
@@ -71,6 +72,13 @@ void main() {
 
         expect(find.byType(SyncStatusIndicator), findsOneWidget);
         expect(find.text('ออนไลน์'), findsOneWidget);
+        // Readable on the navy top bar.
+        final label = tester.widget<Text>(find.text('ออนไลน์')).style!.color!;
+        expect(
+          (label.computeLuminance() + 0.05) /
+              (AppColors.navyDeep.computeLuminance() + 0.05),
+          greaterThan(7),
+        );
         // Alert banner should be empty/shrink
         expect(find.textContaining('ออฟไลน์ (ขายสำรอง)'), findsNothing);
         expect(find.textContaining('มีรายการรอเจ้าของร้านตรวจสอบ'), findsNothing);

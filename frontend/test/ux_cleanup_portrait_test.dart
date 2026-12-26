@@ -3,6 +3,7 @@
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
@@ -11,6 +12,7 @@ import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/customers_screen.dart';
 import 'package:srisurart_pos/presentation/screens/mechanics_screen.dart';
+import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/screens/vehicle_search_screen.dart';
 
 /// Content width of a screen beside the menu rail, iPad portrait.
@@ -80,4 +82,76 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('พบ', findRichText: true), findsOneWidget);
   });
+
+  // The category colours are dark (navy, purple …), and so is the page.
+  testWidgets('สินค้า, dark mode: category chips and buttons are readable', (
+    tester,
+  ) async {
+    await _pump(tester, const ProductsScreen(), theme: AppTheme.dark);
+    final page = AppTheme.dark.colorScheme.surface;
+    double contrast(Color a, Color b) {
+      final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
+      return x > y ? x / y : y / x;
+    }
+
+    for (final label in [
+      'เครื่องยนต์',
+      'ไฟฟ้า',
+      'น้ำมัน',
+      'เบรก',
+      'ตัวถัง',
+      'ตรวจนับสต็อก',
+      'เลือกเพื่อลบ',
+    ]) {
+      final button = find.ancestor(
+        of: find.text(label),
+        matching: find.bySubtype<OutlinedButton>(),
+      );
+      final style = tester.widget<OutlinedButton>(button.first).style!;
+      final color = style.foregroundColor!.resolve({})!;
+      expect(contrast(color, page), greaterThan(4.5), reason: label);
+    }
+    // The filled print button has to stand out from the page, not only its label.
+    final print = tester.widget<FilledButton>(
+      find
+          .ancestor(
+            of: find.text('พิมพ์ป้าย'),
+            matching: find.bySubtype<FilledButton>(),
+          )
+          .first,
+    );
+    final fill = print.style!.backgroundColor!.resolve({})!;
+    expect(contrast(fill, page), greaterThan(3));
+  });
+
+  // Last: it loads the real font, whose widths decide what fits.
+  for (final scale in [1.0, 1.25]) {
+    testWidgets('สินค้า: all four tabs fit in portrait, text x$scale', (
+      tester,
+    ) async {
+      final font = FontLoader('Sarabun');
+      for (final weight in ['Regular', 'Bold']) {
+        font.addFont(rootBundle.load('assets/fonts/Sarabun-$weight.ttf'));
+      }
+      await font.load();
+      await _pump(tester, const ProductsScreen(), textScale: scale);
+      final search = tester.getRect(
+        find
+            .ancestor(
+              of: find.text('ค้นหาตามรุ่นรถ'),
+              matching: find.bySubtype<FilledButton>(),
+            )
+            .first,
+      );
+      for (final label in [
+        'สต็อก',
+        'คำนวณราคา',
+        'ซัพพลายเออร์',
+        'รายงานสต็อก',
+      ]) {
+        final tab = tester.getRect(find.widgetWithText(Tab, label));
+        expect(tab.right, lessThan(search.left), reason: label);
+      }
+    });
+  }
 }

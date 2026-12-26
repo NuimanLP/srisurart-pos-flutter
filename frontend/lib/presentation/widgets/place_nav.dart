@@ -121,6 +121,7 @@ class OwnerCountBadge extends StatelessWidget {
           count: count,
           offset: offset,
           backgroundColor: AppColors.error,
+          textColor: AppColors.white, // the dark theme's default is dark
           child: child,
         );
       },
