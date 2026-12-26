@@ -102,6 +102,7 @@ void main() {
   testWidgets('390 px phone: offline + unsent + owner item, no overflow', (
     tester,
   ) async {
+    final started = DateTime.now();
     await pumpShell(tester, const Size(390, 844));
     expect(tester.takeException(), isNull);
     // Compact pill: the count stays visible, the words move to the tooltip.
@@ -111,12 +112,12 @@ void main() {
     // The banner below the bar still states the offline mode in words.
     expect(find.textContaining('ออฟไลน์ (ขายสำรอง) —'), findsOneWidget);
     // Time only on the bar; the full day + date sits in its tooltip.
-    final now = DateTime.now();
+    // The minute may turn between the build and this line: either one is right.
+    String label(DateTime t) =>
+        '${DateFormat('EEE', 'th').format(t)} ${thaiDate(t)} · ${thaiTime(t)}';
+    final labels = {label(started), label(DateTime.now())};
     expect(
-      find.byTooltip(
-        '${DateFormat('EEE', 'th').format(now)} '
-        '${thaiDate(now)} · ${thaiTime(now)}',
-      ),
+      find.byWidgetPredicate((w) => w is Tooltip && labels.contains(w.message)),
       findsOneWidget,
     );
     await unmount(tester);
