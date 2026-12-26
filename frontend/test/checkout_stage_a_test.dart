@@ -32,6 +32,8 @@ import 'package:srisurart_pos/presentation/repositories/repository_providers.dar
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 
+import 'support/scan_keys.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -255,50 +257,13 @@ void main() {
   final cashBox = find.widgetWithText(TextField, 'รับเงิน ฿…');
   TextField cashField(WidgetTester tester) => tester.widget<TextField>(cashBox);
 
-  /// Types [text] and Enter as the platform delivers them: the key event (with
-  /// a real timestamp, which `sendKeyEvent` does not give) up the focus tree,
-  /// then the character, or the field's Enter action, into the text box.
-  var clock = 0;
   Future<void> keys(
     WidgetTester tester,
     String text,
     int gap, {
     bool intoField = true,
   }) async {
-    bool handled(LogicalKeyboardKey key, String? char) {
-      clock += gap;
-      final event = KeyDownEvent(
-        physicalKey: PhysicalKeyboardKey.keyA,
-        logicalKey: key,
-        character: char,
-        timeStamp: Duration(milliseconds: clock),
-      );
-      final focus = FocusManager.instance.primaryFocus!;
-      return [
-        focus,
-        ...focus.ancestors,
-      ].any((n) => n.onKeyEvent?.call(n, event) == KeyEventResult.handled);
-    }
-
-    clock += 1000; // reaching for the scanner / the keyboard
-    for (final c in text.split('')) {
-      if (handled(LogicalKeyboardKey(c.codeUnitAt(0)), c)) continue;
-      if (!intoField) continue;
-      final v = FocusManager.instance.primaryFocus!.context!
-          .findAncestorStateOfType<EditableTextState>()!
-          .textEditingValue
-          .text;
-      tester.testTextInput.updateEditingValue(
-        TextEditingValue(
-          text: '$v$c',
-          selection: TextSelection.collapsed(offset: v.length + 1),
-        ),
-      );
-      await tester.pump();
-    }
-    if (!handled(LogicalKeyboardKey.enter, null) && intoField) {
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-    }
+    await typeKeys(tester, text, gap, intoField: intoField);
     await settle(tester);
   }
 
