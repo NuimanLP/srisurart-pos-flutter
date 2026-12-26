@@ -203,7 +203,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _refreshAfterSale();
       _warn(note.text, info: true);
     } else if (note != null) {
-      unawaited(_sayFailure(_failed(note.text)));
+      unawaited(_sayFailure(_showFailed(note.text)));
     } else if (opened) {
       unawaited(_settleUnclear()); // left by a page that was refreshed
     }
@@ -1056,11 +1056,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       var text = _msg(e);
       final roleDialog = mounted && isDeviceRoleRefusal(e);
       // Not for an unclear bill: whether they go on this one is still open.
-      if (salesRepo.hasParkedAttempt &&
-          cartCubit.isSaving(cart) &&
-          // That one is about another bill, from another tab.
+      if (cartCubit.isSaving(cart) &&
+          // Then it is another bill that is unclear.
           !(e is PosException && e.code == 'SALE_UNCLEAR')) {
-        cartCubit.unclearBill = (await salesRepo.unclearSale())?.id;
+        cartCubit.unclearBill = salesRepo.unclearSentHere;
       }
       if (!roleDialog &&
           !salesRepo.hasParkedAttempt &&
@@ -1082,7 +1081,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           roleDialog
               // The server's word for the same thing (#476): not a dead end.
               ? showNotPosDeviceDialog(context)
-              : _failed('ขายไม่สำเร็จ: $text'),
+              : _showFailed('ขายไม่สำเร็จ: $text'),
         ),
       );
     } finally {
@@ -1161,7 +1160,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// Says [text], a failed sale — or, when that did not say whether the bill
   /// was recorded, finds out.
-  Future<void> _failed(String text) async {
+  Future<void> _showFailed(String text) async {
     if (!await _settleUnclear() && mounted) await _alert(text);
   }
 
@@ -1179,8 +1178,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
       // The session can end under the dialog and take this screen away. The
       // cart stays, so a bill found recorded leaves it here, not further down.
-      Future<SaleWithItems?> ask(Future<SaleWithItems?> Function() how) async {
-        final bill = await how();
+      Future<UnclearSaleResult> ask(
+        Future<UnclearSaleResult> Function() how,
+      ) async {
+        final result = await how();
+        final bill = result.recorded;
         if (bill != null && !mounted && cartCubit.unclearBill == open.id) {
           cartCubit.clear();
           cartCubit.saveNote = (
@@ -1188,12 +1190,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             sold: true,
           );
         }
-        return bill;
+        return result;
       }
 
-      Future<SaleWithItems?> check() =>
+      Future<UnclearSaleResult> check() =>
           ask(() => sales.checkUnclearSale(open.id));
-      Future<SaleWithItems?> resend() =>
+      Future<UnclearSaleResult> resend() =>
           ask(() => sales.resendUnclearSale(open.id));
       final result = await showDialog<UnclearSaleResult>(
         context: context,
@@ -1202,7 +1204,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           sale: open,
           check: check,
           resend: resend,
-          isSettled: () async => !await sales.hasUnclearSale(),
         ),
       );
       if (!mounted) return true;
@@ -1277,7 +1278,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
     if (cart == null) return _alert('$why\n\nบิล $total');
     // Not in the cart any more: given back as a parked bill, to sell or delete.
-    await context.read<ParkedRepository>().parkPayload(cart);
+    try {
+      await context.read<ParkedRepository>().parkPayload(cart);
+    } catch (e) {
+      if (!mounted) return;
+      return _alert('$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" ไม่ได้: ${_msg(e)}');
+    }
     unawaited(_refreshParked());
     if (!mounted) return;
     await _alert('$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" แล้ว');

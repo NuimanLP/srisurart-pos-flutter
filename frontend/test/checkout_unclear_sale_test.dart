@@ -318,6 +318,28 @@ void main() {
     });
   });
 
+  testWidgets('another tab ended it and nobody here can tell how: never '
+      '"not recorded"', (tester) async {
+    await run(tester, () async {
+      final answer = Completer<void>();
+      server
+        ..nextPost = lost
+        ..onGet = (_) async {
+          await answer.future;
+          return FakeSalesServer.error(401, 'UNAUTHORIZED');
+        };
+      await sell(tester, a);
+      await db.delete(db.appMeta).go();
+      answer.complete();
+      await wait(tester);
+      expect(dialog, findsOneWidget);
+      await press(tester, 'ตรวจสอบอีกครั้ง');
+      expect(find.textContaining('ในอีกแท็บหนึ่ง'), findsOneWidget);
+      expect(find.textContaining('ขายใหม่ได้'), findsNothing);
+      expect(await ParkedRepository(db).getParked(), isEmpty);
+    });
+  });
+
   testWidgets('the screen was left during the save: asked on coming back', (
     tester,
   ) async {

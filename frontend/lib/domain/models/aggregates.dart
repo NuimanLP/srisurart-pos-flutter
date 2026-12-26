@@ -178,6 +178,10 @@ class UnclearSale {
   const UnclearSale(this.id, this.input);
 }
 
+/// What became of an [UnclearSale]: [recorded], or surely not (null) and then
+/// perhaps [why]. While neither is known there is no such answer, but an error.
+typedef UnclearSaleResult = ({SaleWithItems? recorded, String? why});
+
 /// One refund line passed to [ReturnsRepository.createReturn].
 /// Mirrors db.js createReturn items: { productId, name, qty, price, originalQty? }.
 /// `qty` = how many units of this product to refund.

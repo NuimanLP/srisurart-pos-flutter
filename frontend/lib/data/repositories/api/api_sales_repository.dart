@@ -109,6 +109,9 @@ class ApiSalesRepository implements SalesRepository {
   bool get hasParkedAttempt => _hasUnclear;
 
   @override
+  String? get unclearSentHere => _hasUnclear ? _sentHere : null;
+
+  @override
   Stream<bool> watchBlockedByNoShift() =>
       ShiftsRepository(db).watchShiftOpen().map((open) => !open);
 
@@ -358,15 +361,32 @@ class ApiSalesRepository implements SalesRepository {
       UnclearSale(e.id, _inputFromWire(e.body, cart: e.cart));
 
   @override
-  Future<SaleWithItems?> checkUnclearSale(String id) =>
+  Future<UnclearSaleResult> checkUnclearSale(String id) =>
       rethrowThai(() => _check(id)).whenComplete(_publishUnclear);
 
-  Future<SaleWithItems?> _check(String id) async {
-    final known = await _takeCached(id);
-    if (known != null) return known;
-    final open = await _store.read();
-    // Settled by another tab, and not as recorded.
-    if (open == null || open.id != id) return null;
+  /// The bill [id] if this device has it by now, else its entry. Both in one
+  /// transaction: another tab writes the one and removes the other at once.
+  ///
+  /// 🔴 With neither, another tab ended it, and this one cannot tell how. That is
+  /// never "not recorded": only [_check] says so, of an entry it removed itself.
+  Future<(SaleWithItems?, UnclearSaleEntry?)> _look(String id) =>
+      db.transaction(() async {
+        final known = await _takeCached(id);
+        if (known != null) return (known, null);
+        final open = await _store.read();
+        if (open?.id == id) return (null, open);
+        throw const PosException(
+          'SALE_SETTLED_ELSEWHERE',
+          // agent ร่าง — owner approval
+          'บิลนี้ถูกจัดการในอีกแท็บหนึ่งไปแล้ว '
+              'กรุณาดูที่แท็บนั้นหรือดูรายการบิลก่อนขายของชุดนี้อีก',
+        );
+      });
+
+  Future<UnclearSaleResult> _check(String id) async {
+    final (known, entry) = await _look(id);
+    if (known != null) return (recorded: known, why: null);
+    final open = entry!;
 
     final waited = now().difference(open.sentAt); // before asking
     final Map<String, dynamic> bill;
@@ -380,7 +400,7 @@ class ApiSalesRepository implements SalesRepository {
       if (e.code != 'SALE_NOT_FOUND') rethrow;
       if (waited >= notRunningAfter &&
           await _store.settle(id, sentAt: open.sentAt)) {
-        return null;
+        return (recorded: null, why: null);
       }
       // The clock was set back: count from here, or this would never end.
       if (waited.isNegative) {
@@ -412,9 +432,9 @@ class ApiSalesRepository implements SalesRepository {
     }
     if (bill['voided'] == true) {
       await _store.settle(id);
-      throw const PosException(
-        'SALE_VOIDED',
-        'บิลนี้บันทึกไปแล้ว และถูกยกเลิกแล้ว', // agent ร่าง — owner approval
+      return (
+        recorded: null,
+        why: 'บิลนี้บันทึกไปแล้ว และถูกยกเลิกแล้ว', // agent ร่าง — owner approval
       );
     }
     // Stock, points and ledgers are not in this reply; the pull brings them.
@@ -425,15 +445,14 @@ class ApiSalesRepository implements SalesRepository {
     } on FormatException {
       throw unreadableResponse();
     }
-    return _takeCached(id);
+    return (recorded: (await _look(id)).$1, why: null);
   }
 
   @override
-  Future<SaleWithItems?> resendUnclearSale(String id) => rethrowThai(() async {
-    final known = await _takeCached(id);
-    if (known != null) return known;
-    final open = await _store.read();
-    if (open == null || open.id != id) return null; // see [_check]
+  Future<UnclearSaleResult> resendUnclearSale(String id) => rethrowThai(() async {
+    final (known, entry) = await _look(id);
+    if (known != null) return (recorded: known, why: null);
+    final open = entry!;
     final input = _inputFromWire(open.body);
     if (_isDegraded) {
       if (!await hasOpenShift(db)) {
@@ -452,7 +471,7 @@ class ApiSalesRepository implements SalesRepository {
       }
       await _send(again, input, before: open);
     }
-    return _takeCached(id);
+    return (recorded: (await _look(id)).$1, why: null);
   }).whenComplete(_publishUnclear);
 
   /// The bill [id] from the cache, which settles its entry: it is there only
@@ -625,8 +644,14 @@ class ApiSalesRepository implements SalesRepository {
       if (lineNo != null) costByLineNo[lineNo] = moneyOrNull(line['costAtSale']);
     }
 
+    SaleRow? there;
     await db.transaction(() async {
       await _store.settle(saleId);
+      // Another tab got the same answer first, and wrote all of this.
+      there = await (db.select(
+        db.sales,
+      )..where((t) => t.id.equals(sale.id))).getSingleOrNull();
+      if (there != null) return;
       await db.into(db.sales).insert(sale);
 
       // Lines after the header: `SaleItems.saleId` is a real FK.
@@ -741,7 +766,7 @@ class ApiSalesRepository implements SalesRepository {
       }
     });
 
-    return sale;
+    return there ?? sale;
   }
 
   /// Saves a sale offline when the client is in degraded mode or offline.

@@ -27,13 +27,13 @@ void main() {
   late DateTime clock;
 
   /// A new one is what a refreshed page has: only the database is left.
-  ApiSalesRepository open({bool offline = false}) => ApiSalesRepository(
+  ApiSalesRepository open({bool offline = false, SalesRepository? reads}) => ApiSalesRepository(
     api: ApiClient(
       baseUrl: 'http://server.test',
       httpClient: MockClient(server.handle),
     ),
     db: db,
-    drift: SalesRepository(db),
+    drift: reads ?? SalesRepository(db),
     isOffline: offline,
     now: () => clock,
     docNumberService: offline ? _Numbers(db: db) : null,
@@ -143,12 +143,14 @@ void main() {
   /// As the screen asks: for the bill that is unclear now.
   Future<SaleWithItems?> check([ApiSalesRepository? repo]) async {
     repo ??= open();
-    return repo.checkUnclearSale((await repo.unclearSale())!.id);
+    final id = (await repo.unclearSale())!.id;
+    return (await repo.checkUnclearSale(id)).recorded;
   }
 
   Future<SaleWithItems?> resend([ApiSalesRepository? repo]) async {
     repo ??= open();
-    return repo.resendUnclearSale((await repo.unclearSale())!.id);
+    final id = (await repo.unclearSale())!.id;
+    return (await repo.resendUnclearSale(id)).recorded;
   }
 
   Matcher code(String c) =>
@@ -210,7 +212,10 @@ void main() {
     test('voided since: said, and settled', () async {
       await lose(input());
       server.bills.values.single['voided'] = true;
-      expect(await failure(check), code('SALE_VOIDED'));
+      final id = (await open().unclearSale())!.id;
+      final result = await open().checkUnclearSale(id);
+      expect(result.recorded, isNull);
+      expect(result.why, contains('ถูกยกเลิกแล้ว'));
       expect(await open().hasUnclearSale(), isFalse);
     });
 
@@ -465,9 +470,54 @@ void main() {
       await lose(input());
       final id = (await open().unclearSale())!.id;
       await resend();
-      expect((await open().checkUnclearSale(id))!.sale.id, id);
-      expect((await open().resendUnclearSale(id))!.sale.id, id);
+      expect((await open().checkUnclearSale(id)).recorded!.sale.id, id);
+      expect((await open().resendUnclearSale(id)).recorded!.sale.id, id);
       expect(server.totals, ['100.00']);
+    });
+
+    for (final again in [false, true]) {
+      test('recorded by another tab between the two looks '
+          '(${again ? 're-send' : 'check'}): seen as recorded', () async {
+        await lose(input());
+        final id = (await open().unclearSale())!.id;
+        final other = open();
+        final till = open(reads: _Between(db, () => other.checkUnclearSale(id)));
+        final result = again
+            ? await till.resendUnclearSale(id)
+            : await till.checkUnclearSale(id);
+        expect(result.recorded!.sale.id, id);
+        expect(server.totals, ['100.00']);
+      });
+
+      test('ended by another tab, no bill here (${again ? 're-send' : 'check'}): '
+          'unclear, never "not recorded"', () async {
+        await lose(input());
+        final till = open();
+        final id = (await till.unclearSale())!.id;
+        await db.delete(db.appMeta).go();
+        expect(
+          await failure(
+            () => again ? till.resendUnclearSale(id) : till.checkUnclearSale(id),
+          ),
+          code('SALE_SETTLED_ELSEWHERE'),
+        );
+        expect(server.posts, hasLength(1));
+      });
+    }
+
+    test('sent again by another tab while this one gets its 404: unclear', () async {
+      await lose(input(), committed: false);
+      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      final other = open();
+      final id = (await other.unclearSale())!.id;
+      server.onGet = (_) async {
+        clock = clock.add(const Duration(seconds: 1));
+        server.nextPost = (_) async => http.Response('', 504);
+        await failure(() => other.resendUnclearSale(id));
+        return FakeSalesServer.error(404, 'SALE_NOT_FOUND');
+      };
+      expect(await failure(check), code('SALE_NOT_FOUND_YET'));
+      expect(await open().hasUnclearSale(), isTrue);
     });
 
     test('a refused first bill leaves none', () async {
@@ -494,4 +544,23 @@ class _Numbers extends DocNumberService {
   @override
   Future<String> issueOffline({required String docType, DateTime? now}) async =>
       'RC01-6912-${'${++_next}'.padLeft(4, '0')}';
+}
+
+/// Lets [meanwhile] go first, once, right after this one looked for the bill.
+class _Between extends SalesRepository {
+  _Between(super.db, this.meanwhile);
+
+  final Future<void> Function() meanwhile;
+  var _done = false;
+
+  @override
+  Future<List<SaleWithItems>> getSalesByIds(Iterable<String> ids) async {
+    final found = await super.getSalesByIds(ids);
+    if (!_done) {
+      _done = true;
+      unawaited(Zone.root.run(meanwhile));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return found;
+  }
 }

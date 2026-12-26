@@ -8,25 +8,19 @@ import '../../core/utils/money.dart';
 import '../../domain/models/aggregates.dart';
 import 'checkout_cart_line.dart' show thaiNameFirst;
 
-/// The recorded bill, or null: it was not recorded, for the reason [why].
-typedef UnclearSaleResult = ({SaleWithItems? recorded, String? why});
-
 /// Pops an [UnclearSaleResult], or null when the cashier puts it off. It asks
-/// [check] at once, and again when [resend] fails. An error ends it only when
-/// [isSettled] says so.
+/// [check] at once, and again when [resend] fails; no error ever ends it.
 class UnclearSaleDialog extends StatefulWidget {
   const UnclearSaleDialog({
     super.key,
     required this.sale,
     required this.check,
     required this.resend,
-    required this.isSettled,
   });
 
   final UnclearSale sale;
-  final Future<SaleWithItems?> Function() check;
-  final Future<SaleWithItems?> Function() resend;
-  final Future<bool> Function() isSettled;
+  final Future<UnclearSaleResult> Function() check;
+  final Future<UnclearSaleResult> Function() resend;
 
   @override
   State<UnclearSaleDialog> createState() => _UnclearSaleDialogState();
@@ -51,15 +45,16 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
   Future<void> _check({String? why}) async {
     _start();
     try {
-      final recorded = await widget.check();
-      _done((recorded: recorded, why: why));
+      final result = await widget.check();
+      _done((recorded: result.recorded, why: result.why ?? why));
     } catch (e) {
-      final text = ServerErrorResolver.resolveCounterError(e);
-      if (await widget.isSettled()) return _done((recorded: null, why: text));
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = {?why, text}.join('\n\n');
+        _error = {
+          ?why,
+          ServerErrorResolver.resolveCounterError(e),
+        }.join('\n\n');
       });
     }
   }
@@ -67,7 +62,7 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
   Future<void> _resend() async {
     _start();
     try {
-      _done((recorded: await widget.resend(), why: null));
+      _done(await widget.resend());
     } catch (e) {
       // Not sent, for whatever reason, says nothing of the first time.
       if (mounted) {
