@@ -297,6 +297,22 @@ void main() {
     }
   }
 
+  testWidgets('an amount typed by hand, then Enter, stays the cash', (
+    tester,
+  ) async {
+    await run(tester, (db, cart, products) async {
+      cart.add(products.first);
+      await settle(tester);
+      await openPayment(tester);
+      await typeKeys(tester, '1000\n', gap: 90);
+      await settle(tester);
+      expect(cash(tester), '1000');
+      expect(cart.state.single.qty, 1);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await SalesRepository(db).getSales(), isEmpty);
+    });
+  });
+
   testWidgets('an implausible cash amount asks before the sale is saved', (
     tester,
   ) async {

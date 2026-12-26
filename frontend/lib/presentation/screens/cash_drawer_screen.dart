@@ -38,7 +38,7 @@ import '../widgets/device_role_banner.dart';
 import '../widgets/drawer_expense_summary.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/money_input_formatters.dart';
-import '../widgets/scan_keys.dart';
+import '../widgets/scan_guard.dart';
 import '../widgets/sync_status_builder.dart';
 import '../widgets/thai_format.dart';
 

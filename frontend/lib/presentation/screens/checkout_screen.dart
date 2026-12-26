@@ -77,6 +77,7 @@ import '../widgets/device_role_banner.dart';
 import '../widgets/low_stock_alert.dart';
 import '../widgets/payment_step.dart';
 import '../widgets/receipt_view.dart';
+import '../widgets/scan_guard.dart' show isImplausibleCash;
 import '../widgets/scan_keys.dart';
 import '../widgets/sync_status_builder.dart';
 import '../widgets/tap_target.dart';

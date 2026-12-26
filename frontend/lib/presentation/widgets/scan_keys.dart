@@ -1,14 +1,14 @@
 // A barcode scanner is a keyboard that types a whole code very fast, usually
 // ending with Enter, into whatever has the focus.
 //
-//   • [ScanBurst] tells such a burst from a person typing.
+//   • [ScanDetector] tells such a burst from a person typing. It has the limits
+//     of scan_guard.dart's ScanBurst, which guards one box on another screen,
+//     and also knows a scan before, or without, its Enter.
 //   • [ScanCatcher] listens for one on a whole screen, whatever has the focus
 //     (a money box, a dialog, nothing), puts back what the field held before
 //     the scan, and hands over the code.
-//   • [ScanGuard] does the same for one amount box of a screen that has no use
-//     for scans.
 //
-// PaymentStep has its own focus and its own amount, so it feeds a [ScanBurst]
+// PaymentStep has its own focus and its own amount, so it feeds a [ScanDetector]
 // itself and the catcher leaves it alone.
 
 import 'dart:async';
@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'payment_step.dart';
+import 'scan_guard.dart';
 
 /// Where the characters are going.
 enum ScanInto { number, text, nothing }
@@ -31,8 +32,8 @@ enum ScanInto { number, text, nothing }
 ///
 /// What gets through is a code of 2-3 digits with no Enter, and into a number
 /// one of up to 7 digits from a scanner slower than 50 ms a character.
-class ScanBurst {
-  ScanBurst({
+class ScanDetector {
+  ScanDetector({
     required this.onStart,
     required this.onDetected,
     required this.onCode,
@@ -47,10 +48,6 @@ class ScanBurst {
   /// The scan has ended (Enter, Tab, or a pause).
   final ValueChanged<String> onCode;
 
-  /// A pause this long ends a burst.
-  static const pause = Duration(milliseconds: 250);
-  static const _scanGap = Duration(milliseconds: 50);
-
   final _text = StringBuffer();
   Duration _start = Duration.zero;
   Duration _last = Duration.zero;
@@ -61,7 +58,8 @@ class ScanBurst {
   /// The current burst is a scan.
   bool get scanning => _scanning;
 
-  bool isRunning(Duration now) => _text.isNotEmpty && now - _last <= pause;
+  bool isRunning(Duration now) =>
+      _text.isNotEmpty && now - _last <= ScanBurst.pause;
 
   void reset() {
     _timer?.cancel();
@@ -84,7 +82,7 @@ class ScanBurst {
     _timer?.cancel();
     if (!_scanning) {
       final t = _text.toString();
-      if ((t.length >= 4 && _isFast(now, t.length - 1)) ||
+      if ((t.length >= ScanBurst.minLength && _isFast(now, t.length - 1)) ||
           (_into == ScanInto.number &&
               (RegExp(r'^\d{8,}$').hasMatch(t) ||
                   (t.length >= 3 && RegExp(r'[^\d.,]').hasMatch(t))))) {
@@ -92,14 +90,14 @@ class ScanBurst {
         onDetected();
       }
     }
-    if (_scanning) _timer = Timer(pause, _end);
+    if (_scanning) _timer = Timer(ScanBurst.pause, _end);
     return _scanning;
   }
 
   /// Enter or Tab went down. True when it ended a scan.
   bool terminator(Duration now) {
     if (!isRunning(now)) return false;
-    final enough = _into == ScanInto.text ? 4 : 2;
+    final enough = _into == ScanInto.text ? ScanBurst.minLength : 2;
     if (!_scanning && _text.length >= enough && _isFast(now, _text.length)) {
       _scanning = true;
       onDetected();
@@ -109,7 +107,8 @@ class ScanBurst {
     return scan;
   }
 
-  bool _isFast(Duration now, int gaps) => now - _start < _scanGap * gaps;
+  bool _isFast(Duration now, int gaps) =>
+      now - _start < ScanBurst.maxAverageGap * gaps;
 
   void _end() {
     final code = _scanning ? _text.toString().trim() : '';
@@ -135,57 +134,6 @@ String? typedCharacter(KeyEvent event) {
           keyboard.isMetaPressed
       ? null
       : c;
-}
-
-/// Wraps the amount field of [controller]. A scan into it is undone, its Enter
-/// does not reach the field, and its code goes to [onScan].
-class ScanGuard extends StatefulWidget {
-  const ScanGuard({
-    super.key,
-    required this.controller,
-    required this.onScan,
-    required this.child,
-  });
-
-  final TextEditingController controller;
-  final ValueChanged<String> onScan;
-  final Widget child;
-
-  @override
-  State<ScanGuard> createState() => _ScanGuardState();
-}
-
-class _ScanGuardState extends State<ScanGuard> {
-  TextEditingValue _before = TextEditingValue.empty;
-
-  late final _burst = ScanBurst(
-    onStart: () => _before = widget.controller.value,
-    onDetected: () => widget.controller.value = _before,
-    onCode: (code) => widget.onScan(code),
-  );
-
-  @override
-  void dispose() {
-    _burst.reset();
-    super.dispose();
-  }
-
-  KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    final c = typedCharacter(event);
-    final scan = isScanTerminator(event.logicalKey)
-        ? _burst.terminator(event.timeStamp)
-        : c != null && _burst.char(c, event.timeStamp, ScanInto.number);
-    return scan ? KeyEventResult.handled : KeyEventResult.ignored;
-  }
-
-  @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onKeyEvent: _onKeyEvent,
-    child: widget.child,
-  );
 }
 
 /// The route on top in [navigator].
@@ -230,7 +178,7 @@ class _ScanCatcherState extends State<ScanCatcher> {
   EditableTextState? _field;
   TextEditingValue _before = TextEditingValue.empty;
 
-  late final _burst = ScanBurst(
+  late final _burst = ScanDetector(
     onStart: () {
       _field = _focusedField();
       _before = _field?.textEditingValue ?? TextEditingValue.empty;

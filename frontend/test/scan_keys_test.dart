@@ -1,12 +1,11 @@
-// ScanBurst: a USB scanner is a keyboard. What tells it from a person is speed,
+// ScanDetector: a USB scanner is a keyboard. What tells it from a person is speed,
 // read from the key events' own timestamps, and what was typed.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 import 'package:srisurart_pos/presentation/widgets/scan_keys.dart';
 
 class _Typist {
-  late final burst = ScanBurst(
+  late final burst = ScanDetector(
     onStart: () {},
     onDetected: () {},
     onCode: codes.add,
@@ -83,16 +82,5 @@ void main() {
     expect(t.type('8851234567890', 10, into: ScanInto.number), [
       '8851234567890',
     ]);
-  });
-
-  test('implausible cash: a whole 1,000 note or more too much', () {
-    // Every sane payment, quick amounts included, stays under it.
-    expect(isImplausibleCash(1000, 85), isFalse);
-    expect(isImplausibleCash(1000, 1), isFalse);
-    expect(isImplausibleCash(16000, 15001), isFalse);
-    expect(isImplausibleCash(555, 555), isFalse);
-    expect(isImplausibleCash(2000, 1000), isTrue);
-    expect(isImplausibleCash(90915, 120), isTrue);
-    expect(isImplausibleCash(8851234567890, 555), isTrue);
   });
 }
