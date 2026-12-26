@@ -346,11 +346,13 @@ QuotesManager (in Quote.jsx), BackupRestore.jsx / SettingsScreen backup sub-tab.
 **Input DTOs** (what transactional services accept):
 - `SaleInput { double subtotal, discount, total; String paymentMethod;
   String? customerId, customerName, mechanicId, mechanicName; double? mechanicDelta;
-  bool overrideCreditLimit = false; Map<String, dynamic>? cart; List<SaleLineInput> items }`
+  bool overrideCreditLimit = false; String? id; Map<String, dynamic>? cart; List<SaleLineInput> items }`
   - `overrideCreditLimit` (#56) is the counter's answer to
     'ยืนยันขายเครดิต?', **carried** rather than re-derived: the server refuses an
     over-limit credit bill with `409 CREDIT_LIMIT_EXCEEDED` unless it is set, and
     consent cannot be worked out from a mechanic row a later reader sees.
+  - `id` is new for every press; `CartCubit.sentAs` remembers it, so what is found
+    out about a bill later never touches another customer's cart.
   - `cart` is the parked-bill payload of the same cart, kept on the device while the
     result is unknown; it is never sent.
   - `SaleLineInput { String productId, name; int qty; double price; String? partNo, nameTH }`
