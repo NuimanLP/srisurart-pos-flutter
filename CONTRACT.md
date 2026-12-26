@@ -151,6 +151,7 @@ The other nine are **stubs that `throw UnimplementedError('<name>: pending <agen
 | File | Class | Methods |
 |---|---|---|
 | `bills_repository.dart` | `BillsRepository` (API build: `ApiBillsRepository`) | `Future<BillList> getBills({from, to, askServer})` — read-only; from inclusive, to exclusive; Drift build = local bills, API build = `GET /sales` + `GET /returns` (all pages) merged with this device's unsent work, or the local bills with `localOnly: true` when the server does not answer |
+| `../sync/bill_history_sync.dart` | `BillHistorySync` (API build only) | `Future<bool> run()` — copies the shop's bills and credit notes from the server into Drift (whole history once, then the last 7 days); `upToDate` drives the shared `BillHistoryNotice` |
 | `movements_repository.dart` | `MovementsRepository` | `Future<List<MovementRow>> getMovements()`; `Future<MovementRow> addMovement({productId,partNo,name,delta,type,note?,stockAfter})` |
 | `suppliers_repository.dart` | `SuppliersRepository` | `getSuppliers()`; `getSuppliersForProduct(productId)`; `addSupplier({productId,name,unitCost,freight=0})`; `updateSupplier(id,{...Value patches})`; `deleteSupplier(id)` |
 | `settings_repository.dart` | `SettingsRepository` | `Future<SettingsRowData> getSettings()`; `Stream<SettingsRowData> watchSettings()`; `Future<void> updateSettings(SettingsRowCompanion patch)` |

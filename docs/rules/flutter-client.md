@@ -21,6 +21,14 @@
   (`TENANT_SWITCH_UNSENT_WORK`, `ENROL_UNSENT_WORK`). `cacheGeneration` fences late pulls/seeds, and
   `ApiClient` has a session generation so a stale refresh/401/token never acts for the next user
   (#534/#536). Replies to in-flight online writes are not fenced (accepted limit).
+- **Bill history on the device (API build): `BillHistorySync`.** Every report, the VAT report and the returns search
+  read Drift; it brings the shop's bills and credit notes there. 🔴 It adds rows to `sales` / `sale_items` / `returns` /
+  `return_items` and changes nothing else (no stock, people, drawer, counters); on a bill that is here it only takes over
+  a void, never while an outbox op names the bill; an unclear bill (`UnclearSaleStore`) is not written. State is in
+  `sync_cursors` (`bills`, `bills:returns`, `bills:sales`), so every cache reset clears it with the bills. 🔴 The server
+  filters by a bill's `date`, not by change: each run re-reads the last 7 days, and a bill older than that again when a
+  new credit note names it. **A server change that can alter an older bill in another way needs its own signal here.**
+  A screen that counts from local bills shows `BillHistoryNotice` (one shared line, and the reload when bills came in).
 - **Customer/mechanic pull keeps local totals under unsent money ops** (`outbox_ledger_refs.dart`): rows referenced by `sale.create`/`sale.void_offline`/`return.create`/`credit_payment.create` (any status) or a queued credit payment keep `points`/`totalSpend` / `creditBalance`/`totalSales`/`totalDiscount`/`totalMarkup`; the guard is recomputed per page inside the write txn and the saved cursor never passes a protected row. A new money-op type must be added to `_moneyOps`.
 
 ## Web DB assets (from the migration-status section)

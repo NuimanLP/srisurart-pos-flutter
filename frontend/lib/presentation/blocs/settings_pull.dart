@@ -16,6 +16,7 @@ import 'dart:async';
 
 import '../../data/repositories/api_payment_accounts_repository.dart';
 import '../../data/repositories/api_settings_repository.dart';
+import '../../data/sync/bill_history_sync.dart';
 import 'auth_cubit.dart';
 
 /// Fired and not awaited: [ApiSettingsRepository.pullFromServer] never throws,
@@ -39,5 +40,16 @@ StreamSubscription<AuthState> pullPaymentAccountsOnSignIn(
 ) {
   return auth.stream.listen((state) {
     if (state is Authenticated) unawaited(accounts.pullFromServer());
+  });
+}
+
+/// The shop's bills, same two moments. Fired and not awaited: the first run on a
+/// device takes minutes, and [BillHistorySync.run] never throws.
+StreamSubscription<AuthState> pullBillHistoryOnSignIn(
+  AuthCubit auth,
+  BillHistorySync history,
+) {
+  return auth.stream.listen((state) {
+    if (state is Authenticated) unawaited(history.run());
   });
 }

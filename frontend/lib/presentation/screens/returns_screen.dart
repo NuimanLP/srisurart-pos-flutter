@@ -15,6 +15,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -35,7 +36,9 @@ import '../../data/sync/sync_facade.dart';
 import '../../domain/models/aggregates.dart';
 import '../repositories/repository_providers.dart';
 import '../widgets/app_button.dart';
+import '../widgets/bill_history_notice.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/device_role_banner.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/loading_view.dart';
@@ -92,6 +95,15 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
   void _refreshAll() => setState(() {
     _dataFuture = _loadData();
   });
+
+  /// [_refreshAll] that keeps the screen up: it comes while somebody is typing.
+  Future<void> _showNewBills() async {
+    final data = await _loadData();
+    if (!mounted) return;
+    setState(() {
+      _dataFuture = SynchronousFuture(data);
+    });
+  }
 
   void _selectSale(SaleWithItems s) {
     setState(() {
@@ -215,6 +227,12 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
 
   Future<void> _voidSaleOffline(SaleWithItems s) async {
     if (_busy) return;
+    // The bills of the shop are on every device now; the server takes a void
+    // from the till only, and would refuse this one after it was queued.
+    if (isNotPosSession(context)) {
+      _toast(notPosDeviceMessage);
+      return;
+    }
     if (!s.sale.soldOffline) {
       _toast('บิลออนไลน์สามารถยกเลิกได้เมื่อเชื่อมต่ออินเทอร์เน็ตเท่านั้น');
       return;
@@ -367,6 +385,13 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     );
   }
 
+  Widget _underNotice(Widget body) => Column(
+    children: [
+      BillHistoryNotice(onUpdated: _showNewBills),
+      Expanded(child: body),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 900;
@@ -383,7 +408,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
       builder: (context, statusSnap) {
         final isDegraded = statusSnap.data == SyncStatus.degraded;
         return Scaffold(
-          body: FutureBuilder<_ReturnsData>(
+          body: _underNotice(FutureBuilder<_ReturnsData>(
             future: _dataFuture,
             builder: (context, snap) {
               if (snap.connectionState != ConnectionState.done) {
@@ -462,7 +487,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
                     )
                   : (_selected == null ? left : right);
             },
-          ),
+          )),
         );
       },
     );
