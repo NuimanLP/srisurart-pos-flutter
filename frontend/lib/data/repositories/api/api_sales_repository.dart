@@ -190,7 +190,14 @@ class ApiSalesRepository implements SalesRepository {
     try {
       res = await _post(attempt.body, {'Idempotency-Key': attempt.key});
     } on ApiException catch (e) {
-      if (_isRefused(e)) await _refused(attempt, before);
+      // 🔴 A refusal (a verdict: not a 5xx, nginx's own 504 included, nor a 429)
+      // says that THIS request is over and recorded nothing. That settles a bill
+      // sent once. For one sent [before] it says nothing: the session may have
+      // expired, or stock and shift have changed, since that was recorded. The
+      // entry is then as it was, and only [checkUnclearSale] can end it.
+      if (isVerdict(e)) {
+        await _store.settle(attempt.id, sentAt: attempt.sentAt, next: before);
+      }
       // The cache said open, the server says closed: same words as the pre-check.
       if (e.code == 'NO_OPEN_SHIFT') {
         throw PosException(e.code, noOpenShiftForSale, e.details);
@@ -236,33 +243,6 @@ class ApiSalesRepository implements SalesRepository {
     // throws, the bill is committed but the counter still sees a failure, so
     // it is exactly as unresolved as after a lost socket.
     return _patchFromResponse(attempt.id, input, res);
-  }
-
-  /// Whether [e] says that the bill was not recorded. A 5xx (nginx's own 504
-  /// included) and a 429 say nothing of it — see [isVerdict].
-  static bool _isRefused(ApiException e) =>
-      isVerdict(e) &&
-      // A bill is there under this id or key: [checkUnclearSale] reads it.
-      e.code != 'IDEMPOTENCY_KEY_REUSED' &&
-      e.code != 'SALE_ID_REUSED';
-
-  /// The server refused [attempt]. 🔴 That settles the bill only when no earlier
-  /// request for it can still arrive: a refusal rolls its key claim back, so a
-  /// late first request is a new one to the server, and what refused this one
-  /// (stock, shift, credit) may have changed by then. Until that is over the
-  /// entry stays as it was [before].
-  Future<void> _refused(
-    UnclearSaleEntry attempt,
-    UnclearSaleEntry? before,
-  ) async {
-    final over =
-        before == null ||
-        now().difference(before.sentAt) >= notRunningAfter;
-    await _store.settle(
-      attempt.id,
-      sentAt: attempt.sentAt,
-      next: over ? null : before,
-    );
   }
 
   SyncService? get _sync =>
@@ -377,31 +357,38 @@ class ApiSalesRepository implements SalesRepository {
       UnclearSale(e.id, _inputFromWire(e.body, cart: e.cart));
 
   @override
-  Future<SaleWithItems?> checkUnclearSale() =>
-      rethrowThai(_check).whenComplete(_publishUnclear);
+  Future<SaleWithItems?> checkUnclearSale(String id) =>
+      rethrowThai(() => _check(id)).whenComplete(_publishUnclear);
 
-  Future<SaleWithItems?> _check() async {
-    final open = await _store.read();
-    if (open == null) return null;
-    final known = await _takeCached(open.id);
+  Future<SaleWithItems?> _check(String id) async {
+    final known = await _takeCached(id);
     if (known != null) return known;
+    final open = await _store.read();
+    // Settled by another tab, and not as recorded.
+    if (open == null || open.id != id) return null;
 
     final waited = now().difference(open.sentAt); // before asking
     final Map<String, dynamic> bill;
     final SaleInput input;
     try {
-      final res = await api.get('/api/v1/sales/${open.id}');
+      final res = await api.get('/api/v1/sales/$id');
       bill = (res as Map).cast<String, dynamic>();
       // What the server recorded, not what this device sent.
       input = _inputFromWire(bill);
     } on ApiException catch (e) {
       if (e.code != 'SALE_NOT_FOUND') rethrow;
       if (waited >= notRunningAfter &&
-          await _store.settle(open.id, sentAt: open.sentAt)) {
+          await _store.settle(id, sentAt: open.sentAt)) {
         return null;
       }
       // The clock was set back: count from here, or this would never end.
-      if (waited.isNegative) await _store.write(open.sentAgain(now()));
+      if (waited.isNegative) {
+        await _store.settle(
+          id,
+          sentAt: open.sentAt,
+          next: open.sentAgain(now()),
+        );
+      }
       final left = waited.isNegative ? notRunningAfter : notRunningAfter - waited;
       throw PosException(
         'SALE_NOT_FOUND_YET',
@@ -423,7 +410,7 @@ class ApiSalesRepository implements SalesRepository {
       );
     }
     if (bill['voided'] == true) {
-      await _store.settle(open.id);
+      await _store.settle(id);
       throw const PosException(
         'SALE_VOIDED',
         'บิลนี้บันทึกไปแล้ว และถูกยกเลิกแล้ว', // agent ร่าง — owner approval
@@ -431,21 +418,21 @@ class ApiSalesRepository implements SalesRepository {
     }
     // Stock, points and ledgers are not in this reply; the pull brings them.
     try {
-      await _patchFromResponse(open.id, input, bill);
+      await _patchFromResponse(id, input, bill);
     } on TypeError {
       throw unreadableResponse();
     } on FormatException {
       throw unreadableResponse();
     }
-    return _takeCached(open.id);
+    return _takeCached(id);
   }
 
   @override
-  Future<SaleWithItems?> resendUnclearSale() => rethrowThai(() async {
-    final open = await _store.read();
-    if (open == null) return null;
-    final known = await _takeCached(open.id);
+  Future<SaleWithItems?> resendUnclearSale(String id) => rethrowThai(() async {
+    final known = await _takeCached(id);
     if (known != null) return known;
+    final open = await _store.read();
+    if (open == null || open.id != id) return null; // see [_check]
     final input = _inputFromWire(open.body);
     if (_isDegraded) {
       if (!await hasOpenShift(db)) {
@@ -458,10 +445,13 @@ class ApiSalesRepository implements SalesRepository {
       );
     } else {
       final again = open.sentAgain(now());
-      await _store.write(again);
+      // Not when another tab has done something about it since.
+      if (!await _store.settle(id, sentAt: open.sentAt, next: again)) {
+        return _check(id);
+      }
       await _send(again, input, before: open);
     }
-    return _takeCached(open.id);
+    return _takeCached(id);
   }).whenComplete(_publishUnclear);
 
   /// The bill [id] from the cache, which settles its entry: it is there only

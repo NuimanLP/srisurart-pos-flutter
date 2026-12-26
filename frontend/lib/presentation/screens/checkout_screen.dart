@@ -1185,8 +1185,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         return bill;
       }
 
-      Future<SaleWithItems?> check() => ask(sales.checkUnclearSale);
-      Future<SaleWithItems?> resend() => ask(sales.resendUnclearSale);
+      Future<SaleWithItems?> check() =>
+          ask(() => sales.checkUnclearSale(open.id));
+      Future<SaleWithItems?> resend() =>
+          ask(() => sales.resendUnclearSale(open.id));
       final result = await showDialog<UnclearSaleResult>(
         context: context,
         barrierDismissible: false,

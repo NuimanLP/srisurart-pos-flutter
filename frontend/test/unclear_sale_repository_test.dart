@@ -140,13 +140,24 @@ void main() {
     await failure(() => open().saveSale(input));
   }
 
+  /// As the screen asks: for the bill that is unclear now.
+  Future<SaleWithItems?> check([ApiSalesRepository? repo]) async {
+    repo ??= open();
+    return repo.checkUnclearSale((await repo.unclearSale())!.id);
+  }
+
+  Future<SaleWithItems?> resend([ApiSalesRepository? repo]) async {
+    repo ??= open();
+    return repo.resendUnclearSale((await repo.unclearSale())!.id);
+  }
+
   Matcher code(String c) =>
       isA<PosException>().having((e) => e.code, 'code', c);
 
   group('finding out', () {
     test('recorded: the bill comes back, with its own lines and number', () async {
       await lose(input(qty: 2));
-      final bill = await open().checkUnclearSale();
+      final bill = await check();
       expect(bill!.sale.receiptNo, 'RC-1');
       expect(bill.items.single.qty, 2);
       expect(await open().unclearSale(), isNull);
@@ -165,14 +176,14 @@ void main() {
       await failure(() => repo.saveSale(input()));
 
       clock = clock.add(const Duration(minutes: 5, seconds: 59));
-      expect(await failure(repo.checkUnclearSale), code('SALE_NOT_FOUND_YET'));
+      expect(await failure(() => check(repo)), code('SALE_NOT_FOUND_YET'));
       expect(
         await failure(() => repo.saveSale(input(product: 'p2'))),
         code('SALE_UNCLEAR'),
       );
 
       server.post(late); // it arrives now
-      expect((await repo.checkUnclearSale())!.items.single.productId, 'p1');
+      expect((await check(repo))!.items.single.productId, 'p1');
       expect(server.totals, ['100.00']);
     });
 
@@ -180,7 +191,7 @@ void main() {
         'and key — also with the same total', () async {
       await lose(input(), committed: false);
       clock = clock.add(ApiSalesRepository.notRunningAfter);
-      expect(await open().checkUnclearSale(), isNull);
+      expect(await check(), isNull);
       await open().saveSale(input(product: 'p2'));
       expect(server.bills.values.single['items'], [
         containsPair('productId', 'p2'),
@@ -191,15 +202,15 @@ void main() {
     test('the clock was set back: it still ends', () async {
       await lose(input(), committed: false);
       clock = clock.subtract(const Duration(days: 400));
-      expect(await failure(open().checkUnclearSale), code('SALE_NOT_FOUND_YET'));
+      expect(await failure(check), code('SALE_NOT_FOUND_YET'));
       clock = clock.add(ApiSalesRepository.notRunningAfter);
-      expect(await open().checkUnclearSale(), isNull);
+      expect(await check(), isNull);
     });
 
     test('voided since: said, and settled', () async {
       await lose(input());
       server.bills.values.single['voided'] = true;
-      expect(await failure(open().checkUnclearSale), code('SALE_VOIDED'));
+      expect(await failure(check), code('SALE_VOIDED'));
       expect(await open().hasUnclearSale(), isFalse);
     });
 
@@ -214,7 +225,7 @@ void main() {
         await lose(input());
         clock = clock.add(const Duration(days: 1));
         server.onGet = (_) => answer();
-        expect(await failure(open().checkUnclearSale), isNotNull);
+        expect(await failure(check), isNotNull);
         expect(await open().unclearSale(), isNotNull);
         expect(
           await failure(() => open().saveSale(input())),
@@ -230,7 +241,7 @@ void main() {
       test('the server ${committed ? 'had it' : 'did not have it'}: one bill, '
           'the same request', () async {
         await lose(input(), committed: committed);
-        final bill = await open().resendUnclearSale();
+        final bill = await resend();
         expect(bill!.sale.receiptNo, 'RC-1');
         expect(server.totals, ['100.00']);
         expect(server.sentPairs, hasLength(1));
@@ -251,7 +262,7 @@ void main() {
       await failure(() => open().saveSale(input(method: 'เครดิตช่าง')));
       clock = clock.add(const Duration(minutes: 1));
       expect(
-        await failure(open().resendUnclearSale),
+        await failure(resend),
         code('CREDIT_LIMIT_EXCEEDED'),
       );
       expect(
@@ -263,7 +274,7 @@ void main() {
       server
         ..creditLimit = 500 // the mechanic has paid
         ..post(late);
-      expect(await open().checkUnclearSale(), isNotNull);
+      expect(await check(), isNotNull);
       expect(server.totals, ['100.00']);
     });
 
@@ -273,23 +284,24 @@ void main() {
       server.nextPost = (_) async {
         clock = clock.add(const Duration(seconds: 1));
         server.nextPost = (_) async => http.Response('', 504);
-        await failure(open().resendUnclearSale);
+        await failure(resend);
         return FakeSalesServer.error(409, 'OUT_OF_STOCK');
       };
-      await failure(open().resendUnclearSale);
+      await failure(resend);
       expect(await open().hasUnclearSale(), isTrue);
     });
 
-    test('refused after the first can no longer arrive: settled, and the '
-        'changed bill is a new one', () async {
+    test('refused, and the first can no longer arrive: the server is asked, '
+        'and the changed bill is a new one', () async {
       server.creditLimit = 50;
       await lose(input(method: 'เครดิตช่าง'), committed: false);
       clock = clock.add(ApiSalesRepository.notRunningAfter);
       expect(
-        await failure(open().resendUnclearSale),
+        await failure(resend),
         code('CREDIT_LIMIT_EXCEEDED'),
       );
-      expect(await open().hasUnclearSale(), isFalse);
+      expect(await open().hasUnclearSale(), isTrue);
+      expect(await check(), isNull);
       await open().saveSale(input(method: 'เครดิตช่าง', override: true));
       expect(server.totals, ['100.00']);
       expect(server.sentPairs, hasLength(2));
@@ -298,17 +310,35 @@ void main() {
     for (final (status, errorCode) in [
       (401, 'UNAUTHORIZED'),
       (403, 'POS_DEVICE_REQUIRED'),
-      (429, 'RATE_LIMITED'),
-      (503, 'IDEMPOTENCY_KEY_IN_FLIGHT'),
+      (409, 'OUT_OF_STOCK'),
       (409, 'SALE_ID_REUSED'),
       (409, 'IDEMPOTENCY_KEY_REUSED'),
+      (422, 'NO_OPEN_SHIFT'),
+      (429, 'RATE_LIMITED'),
+      (503, 'IDEMPOTENCY_KEY_IN_FLIGHT'),
     ]) {
-      test('$status $errorCode says nothing of the first one', () async {
+      test('refused with $status $errorCode, however late: the bill that was '
+          'recorded is not forgotten', () async {
         await lose(input());
+        clock = clock.add(const Duration(hours: 1));
         server.nextPost = (_) async => FakeSalesServer.error(status, errorCode);
-        expect(await failure(open().resendUnclearSale), isNotNull);
-        expect(await open().unclearSale(), isNotNull);
-        expect(await open().checkUnclearSale(), isNotNull);
+        expect(await failure(resend), isNotNull);
+
+        for (final (status, errorCode) in [
+          (401, 'UNAUTHORIZED'),
+          (403, 'POS_DEVICE_REQUIRED'),
+        ]) {
+          server.onGet = (_) async => FakeSalesServer.error(status, errorCode);
+          expect(await failure(check), isNotNull);
+        }
+        expect(
+          await failure(() => open().saveSale(input())),
+          code('SALE_UNCLEAR'),
+        );
+
+        server.onGet = null;
+        expect((await check())!.sale.receiptNo, 'RC-1');
+        expect(server.totals, ['100.00']);
       });
     }
 
@@ -316,8 +346,8 @@ void main() {
       await lose(input(), committed: false);
       clock = clock.add(ApiSalesRepository.notRunningAfter);
       server.nextPost = (_) async => http.Response('', 504);
-      await failure(open().resendUnclearSale);
-      expect(await failure(open().checkUnclearSale), code('SALE_NOT_FOUND_YET'));
+      await failure(resend);
+      expect(await failure(check), code('SALE_NOT_FOUND_YET'));
     });
   });
 
@@ -344,7 +374,7 @@ void main() {
     test('kept as an offline bill under its own id and key', () async {
       await lose(input(product: 'xp1'));
       final sent = server.posts.single;
-      final bill = await open(offline: true).resendUnclearSale();
+      final bill = await resend(open(offline: true));
       final op = await db.select(db.outboxOps).getSingle();
       expect(bill!.sale.soldOffline, isTrue);
       expect(op.idempotencyKey, sent.headers['Idempotency-Key']);
@@ -370,7 +400,7 @@ void main() {
 
     test('what cannot be stored stays unclear', () async {
       await lose(input(product: 'xp1', qty: 6)); // more than this till has
-      expect(await failure(open(offline: true).resendUnclearSale), isNotNull);
+      expect(await failure(() => resend(open(offline: true))), isNotNull);
       expect(await db.select(db.outboxOps).get(), isEmpty);
       expect(await open().hasUnclearSale(), isTrue);
     });
@@ -425,9 +455,18 @@ void main() {
         await failure(() => second.saveSale(input(product: 'p2'))),
         code('SALE_UNCLEAR'),
       );
-      expect(await second.checkUnclearSale(), isNotNull);
+      expect(await check(second), isNotNull);
       answer.complete(http.Response('', 504));
       expect((await sale).receiptNo, 'RC-1');
+      expect(server.totals, ['100.00']);
+    });
+
+    test('settled by another tab: this one is told what that one found', () async {
+      await lose(input());
+      final id = (await open().unclearSale())!.id;
+      await resend();
+      expect((await open().checkUnclearSale(id))!.sale.id, id);
+      expect((await open().resendUnclearSale(id))!.sale.id, id);
       expect(server.totals, ['100.00']);
     });
 

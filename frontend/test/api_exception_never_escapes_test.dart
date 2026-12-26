@@ -406,7 +406,10 @@ ApiMechanicsRepository _mechanics(_World w) =>
 
 /// One entry per public method that can reach `ApiClient`.
 /// With a bill on the device whose answer was lost.
-Future<ApiSalesRepository> _withUnclearSale(_World w) async {
+Future<void> _withUnclearSale(
+  _World w,
+  Future<void> Function(ApiSalesRepository repo, String id) run,
+) async {
   ApiSalesRepository repo(ApiClient api) => ApiSalesRepository(
         api: api,
         db: w.db,
@@ -416,7 +419,8 @@ Future<ApiSalesRepository> _withUnclearSale(_World w) async {
         baseUrl: 'http://server.test',
         httpClient: MockClient((_) async => http.Response('', 504)),
       )).saveSale(_sale()));
-  return repo(w.api);
+  final till = repo(w.api);
+  await run(till, (await till.unclearSale())!.id);
 }
 
 final Map<String, _Call> _cases = {
@@ -622,10 +626,10 @@ final Map<String, _Call> _cases = {
         db: w.db,
         drift: SalesRepository(w.db),
       ).saveSale(_sale()),
-  'ApiSalesRepository.checkUnclearSale': (w) async =>
-      (await _withUnclearSale(w)).checkUnclearSale(),
-  'ApiSalesRepository.resendUnclearSale': (w) async =>
-      (await _withUnclearSale(w)).resendUnclearSale(),
+  'ApiSalesRepository.checkUnclearSale': (w) =>
+      _withUnclearSale(w, (repo, id) => repo.checkUnclearSale(id)),
+  'ApiSalesRepository.resendUnclearSale': (w) =>
+      _withUnclearSale(w, (repo, id) => repo.resendUnclearSale(id)),
   'ApiReturnsRepository.createReturn': (w) async {
     final sale = await SalesRepository(w.db).saveSale(_sale());
     return ApiReturnsRepository(api: w.api, db: w.db, drift: ReturnsRepository(w.db))

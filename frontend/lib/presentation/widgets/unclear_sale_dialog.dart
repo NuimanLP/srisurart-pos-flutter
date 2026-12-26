@@ -12,7 +12,8 @@ import 'checkout_cart_line.dart' show thaiNameFirst;
 typedef UnclearSaleResult = ({SaleWithItems? recorded, String? why});
 
 /// Pops an [UnclearSaleResult], or null when the cashier puts it off. It asks
-/// [check] at once. An error of either ends it only when [isSettled] says so.
+/// [check] at once, and again when [resend] fails. An error ends it only when
+/// [isSettled] says so.
 class UnclearSaleDialog extends StatefulWidget {
   const UnclearSaleDialog({
     super.key,
@@ -38,27 +39,40 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
   @override
   void initState() {
     super.initState();
-    _run(widget.check);
+    _check();
   }
 
-  Future<void> _run(Future<SaleWithItems?> Function() ask) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+  void _start() => setState(() {
+    _busy = true;
+    _error = null;
+  });
+
+  /// [why]: what the last attempt to send it was refused for.
+  Future<void> _check({String? why}) async {
+    _start();
     try {
-      final recorded = await ask();
-      _done((recorded: recorded, why: null));
+      final recorded = await widget.check();
+      _done((recorded: recorded, why: why));
     } catch (e) {
-      final why = ServerErrorResolver.resolveCounterError(e);
-      if (await widget.isSettled()) return _done((recorded: null, why: why));
+      final text = ServerErrorResolver.resolveCounterError(e);
+      if (await widget.isSettled()) return _done((recorded: null, why: text));
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = ask == widget.resend
-            ? '$why\nบิลนี้ยังค้างอยู่ เพราะที่ส่งไปครั้งแรกอาจยังไปไม่ถึงระบบ'
-            : why;
+        _error = {?why, text}.join('\n\n');
       });
+    }
+  }
+
+  Future<void> _resend() async {
+    _start();
+    try {
+      _done((recorded: await widget.resend(), why: null));
+    } catch (e) {
+      // Not sent, for whatever reason, says nothing of the first time.
+      if (mounted) {
+        await _check(why: ServerErrorResolver.resolveCounterError(e));
+      }
     }
   }
 
@@ -109,11 +123,11 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
             child: const Text('ไว้ทีหลัง'),
           ),
           OutlinedButton(
-            onPressed: _busy ? null : () => _run(widget.check),
+            onPressed: _busy ? null : _check,
             child: const Text('ตรวจสอบอีกครั้ง'),
           ),
           FilledButton(
-            onPressed: _busy ? null : () => _run(widget.resend),
+            onPressed: _busy ? null : _resend,
             child: const Text('ส่งบิลเดิมอีกครั้ง'),
           ),
         ],
