@@ -23,9 +23,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/unmirrored_jpeg.dart';
 import 'camera_access.dart'
     if (dart.library.js_interop) 'camera_access_web.dart';
 
@@ -57,18 +59,25 @@ typedef SalePhotoCamera =
       required SalePhotoShotHandler onShot,
     });
 
+/// [hint] replaces the line above the shutter (the Add-product form's photo).
 Future<void> showSalePhotoCamera(
   BuildContext context, {
   required int count,
   required int limit,
   required SalePhotoShotHandler onShot,
+  String? hint,
 }) {
   return showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => Dialog.fullscreen(
       backgroundColor: AppColors.navyDeep,
-      child: SalePhotoCameraView(count: count, limit: limit, onShot: onShot),
+      child: SalePhotoCameraView(
+        count: count,
+        limit: limit,
+        onShot: onShot,
+        hint: hint,
+      ),
     ),
   );
 }
@@ -79,8 +88,14 @@ class SalePhotoCameraView extends StatefulWidget {
     required this.count,
     required this.limit,
     required this.onShot,
+    this.hint,
+    this.isWeb = kIsWeb,
   });
 
+  final String? hint;
+
+  /// The web camera mirrors front photos. A parameter for tests only.
+  final bool isWeb;
   final int count;
   final int limit;
   final SalePhotoShotHandler onShot;
@@ -282,7 +297,16 @@ class _SalePhotoCameraViewState extends State<SalePhotoCameraView>
     });
     try {
       final file = await c.takePicture();
-      final bytes = await file.readAsBytes();
+      Uint8List bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } finally {
+        releaseCameraFile(file.path);
+      }
+      if (widget.isWeb &&
+          c.description.lensDirection != CameraLensDirection.back) {
+        bytes = unmirroredJpeg(bytes);
+      }
       if (!mounted) return;
       // Wait for the sheet's verdict, so the counter only counts kept photos.
       final dropped = await widget.onShot(bytes);
@@ -396,7 +420,7 @@ class _SalePhotoCameraViewState extends State<SalePhotoCameraView>
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Text(
-                _shotError ?? _hint(widget.limit),
+                _shotError ?? widget.hint ?? _hint(widget.limit),
                 key: const Key('sale-camera-hint'),
                 textAlign: TextAlign.center,
                 maxLines: 2,

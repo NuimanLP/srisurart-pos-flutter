@@ -5,3 +5,7 @@
 
 /// Null when the camera API is reachable, else a Thai reason to show instead.
 String? cameraBlockedReason() => null;
+
+/// Frees a taken photo's file once its bytes are read. Native: nothing (a
+/// cache file the system clears).
+void releaseCameraFile(String path) {}
