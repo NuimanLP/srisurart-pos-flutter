@@ -8,6 +8,7 @@ import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:srisurart_pos/core/utils/unmirrored_jpeg.dart';
 import 'package:srisurart_pos/presentation/widgets/sale_photo_camera.dart';
 
 import 'support/fake_camera_platform.dart';
@@ -166,6 +167,45 @@ void main() {
     expect(fake.created, [fakeBackCamera, fakeFrontCamera]);
     expect(fake.disposed, [1]);
     expect(find.byKey(const Key('fake-preview-2')), findsOneWidget);
+  });
+
+  testWidgets('web: a photo of a camera that is not a back camera is '
+      'un-mirrored; a back camera\'s, and any native one, is left alone', (
+    tester,
+  ) async {
+    const jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
+    fake.photo = jpeg;
+    for (final (camera, isWeb, mirrored) in [
+      (fakeFrontCamera, true, true),
+      (fakeBackCamera, true, false),
+      (fakeFrontCamera, false, false),
+    ]) {
+      fake.cameras = [camera];
+      Uint8List? shot;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(child: SalePhotoCameraView(
+            key: UniqueKey(),
+            count: 0,
+            limit: 2,
+            isWeb: isWeb,
+            onShot: (bytes) async {
+              shot = bytes;
+              return null;
+            },
+          )),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('sale-camera-shutter')));
+      await _settle(tester);
+      expect(
+        shot,
+        mirrored ? unmirroredJpeg(Uint8List.fromList(jpeg)) : jpeg,
+        reason: '${camera.name}, web: $isWeb',
+      );
+    }
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('one camera: no switch button', (tester) async {

@@ -49,6 +49,54 @@ Future<String?> prepareWebScanner() async {
   return null;
 }
 
+/// Call before the scanner opens its camera; the returned function stops every
+/// track the scanner opened — also one the browser hands over only later (the
+/// dialog closed while it still asked for permission).
+///
+/// mobile_scanner 7.4.2 drops its MediaStream on stop() and dispose() without
+/// stopping the tracks, so each scan left the camera running. It keeps the
+/// stream private and never shows the video when closed early, so the streams
+/// are noted where they come from: getUserMedia, for as long as this is held.
+void Function() holdScannerCamera() {
+  const name = 'getUserMedia';
+  final media = web.window.navigator.mediaDevices as JSObject;
+  final original = media.getProperty<JSFunction>(name.toJS);
+  final streams = <web.MediaStream>[];
+  var released = false;
+
+  void stop(web.MediaStream stream) {
+    for (final track in stream.getTracks().toDart) {
+      track.stop();
+    }
+  }
+
+  final noting = ((JSAny? constraints) {
+    final result =
+        original.callAsFunction(media, constraints)!
+            as JSPromise<web.MediaStream>;
+    if (!released) {
+      unawaited(
+        result.toDart.then(
+          (stream) => released ? stop(stream) : streams.add(stream),
+          onError: (_) {}, // the scanner gets the same promise and shows why
+        ),
+      );
+    }
+    return result;
+  }).toJS;
+  media.setProperty(name.toJS, noting);
+
+  return () {
+    if (released) return;
+    released = true;
+    // Not when a later scanner holds it by now: this one only passes through.
+    if (media.getProperty<JSAny?>(name.toJS).strictEquals(noting).toDart) {
+      media.setProperty(name.toJS, original);
+    }
+    streams.forEach(stop);
+  };
+}
+
 Future<bool> _nativeDetectorWorks() async {
   if (!globalContext.has('BarcodeDetector')) return false;
   try {

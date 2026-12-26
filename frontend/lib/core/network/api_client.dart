@@ -259,7 +259,8 @@ class ApiClient {
 
   /// [bytes] as the raw request body under [contentType] (an image, a backup
   /// `.zip`) — not JSON-encoded. Same envelope, refresh, timeout and error
-  /// handling as [post]; [timeout] defaults to [writeTimeout].
+  /// handling as [post]; [timeout] defaults to [writeTimeout]. Completing
+  /// [abort] cancels the request (it fails like a dropped socket).
   Future<dynamic> sendBytes(
     String method,
     String path,
@@ -268,6 +269,7 @@ class ApiClient {
     Map<String, String>? headers,
     Map<String, dynamic>? queryParameters,
     Duration? timeout,
+    Future<void>? abort,
   }) {
     return _sendWithRetry(
       (abortTrigger, session) async {
@@ -280,7 +282,9 @@ class ApiClient {
           _buildUri(path, queryParameters),
           headers: h,
           bodyBytes: bytes,
-          abortTrigger: abortTrigger,
+          abortTrigger: abort == null
+              ? abortTrigger
+              : Future.any([abortTrigger, abort]),
         );
       },
       path: path,

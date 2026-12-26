@@ -25,6 +25,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/utils/ids.dart';
 import '../../core/utils/product_image.dart';
 import '../../domain/models/aggregates.dart';
+import '../../domain/models/ai_product_suggestion.dart';
 import '../db/database.dart';
 import '../db/product_stamp.dart';
 import '../sync/outbox_product_refs.dart';
@@ -335,6 +336,18 @@ class ProductsRepository {
   /// Removes [productId]'s picture. API build only — callers gate on [getImageUrls].
   Future<void> removeImage(String productId) =>
       throw UnsupportedError('product images need the server');
+
+  /// Whether the shop's server can fill the Add form from a photo
+  /// (02_API_SCREENS.md §3.2.1). Never on the Drift build.
+  Future<bool> isAiSuggestionEnabled() async => false;
+
+  /// Reads a product photo ([jpeg], already shrunk) into a proposal; writes
+  /// nothing. API build only — callers gate on [isAiSuggestionEnabled].
+  /// Completing [abort] cancels the request.
+  Future<AiProductSuggestion> suggestFromPhoto(
+    Uint8List jpeg, {
+    Future<void>? abort,
+  }) => throw UnsupportedError('AI suggestions need the server');
 
   /// db.js adjustStock — MANUAL adjust CLAMPS at 0 (max(0, stock+delta)),
   /// updates the product, then logs a movement. No-op if product not found.
