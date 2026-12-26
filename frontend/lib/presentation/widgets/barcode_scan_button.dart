@@ -31,6 +31,13 @@ typedef BarcodeScanner = Future<String?> Function(BuildContext context);
 @visibleForTesting
 BarcodeScanner barcodeScanner = showBarcodeScannerDialog;
 
+/// What the real scanner dialog prepares, then holds its camera with. Tests
+/// delay the first and count the release of the second.
+@visibleForTesting
+Future<String?> Function() scannerPrepare = prepareWebScanner;
+@visibleForTesting
+void Function() Function() scannerCameraHold = holdScannerCamera;
+
 /// One scan with [barcodeScanner]: the trimmed code, or null when it was
 /// cancelled or empty.
 Future<String?> scanBarcode(BuildContext context) async {
@@ -109,12 +116,15 @@ class _ScannerDialogState extends State<_ScannerDialog> {
   /// Turns the camera off for good (see [holdScannerCamera]).
   void Function() _releaseCamera = () {};
 
+  /// Popped, and only animating out: no camera is opened any more.
+  bool _closed = false;
+
   @override
   void initState() {
     super.initState();
-    prepareWebScanner().then((reason) {
-      if (!mounted) return;
-      if (reason == null) _releaseCamera = holdScannerCamera();
+    scannerPrepare().then((reason) {
+      if (!mounted || _closed) return;
+      if (reason == null) _releaseCamera = scannerCameraHold();
       setState(() {
         _blocked = reason;
         _ready = reason == null;
@@ -209,7 +219,18 @@ class _ScannerDialogState extends State<_ScannerDialog> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    // At the pop, not in dispose (after the closing animation): the photo
+    // camera may be opened meanwhile, and would be taken for the scanner's.
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) return;
+      _closed = true;
+      _releaseCamera();
+    },
+    child: _dialog(context),
+  );
+
+  Widget _dialog(BuildContext context) {
     return Dialog(
       backgroundColor: AppColors.navyDeep,
       insetPadding: const EdgeInsets.all(16),
@@ -271,7 +292,7 @@ class _ScannerDialogState extends State<_ScannerDialog> {
                 children: [
                   if (_blocked != null)
                     _message(_blocked!)
-                  else if (_ready)
+                  else if (_ready && !_closed)
                     MobileScanner(
                       controller: _controller,
                       onDetect: _onDetect,

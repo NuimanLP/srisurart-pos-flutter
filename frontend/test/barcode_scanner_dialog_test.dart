@@ -6,6 +6,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -56,8 +57,23 @@ void main() {
   late _FakeScanner scanner;
   late MobileScannerPlatform original;
   setUpAll(() => original = MobileScannerPlatform.instance);
-  setUp(() => MobileScannerPlatform.instance = scanner = _FakeScanner());
-  tearDown(() => MobileScannerPlatform.instance = original);
+  final originalHold = scannerCameraHold;
+  final originalPrepare = scannerPrepare;
+  late int held;
+  late int released;
+  setUp(() {
+    MobileScannerPlatform.instance = scanner = _FakeScanner();
+    held = released = 0;
+    scannerCameraHold = () {
+      held++;
+      return () => released++;
+    };
+  });
+  tearDown(() {
+    MobileScannerPlatform.instance = original;
+    scannerCameraHold = originalHold;
+    scannerPrepare = originalPrepare;
+  });
 
   final dialog = find.byType(MobileScanner);
   final nav = GlobalKey<NavigatorState>();
@@ -69,7 +85,7 @@ void main() {
     }
   }
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> show(WidgetTester tester) async {
     answers = [];
     tester.view.physicalSize = const Size(1210, 834);
     tester.view.devicePixelRatio = 1.0;
@@ -86,6 +102,10 @@ void main() {
       ).then<void>((v) => answers.add(v)),
     );
     await settle(tester);
+  }
+
+  Future<void> open(WidgetTester tester) async {
+    await show(tester);
     expect(dialog, findsOneWidget);
     expect(scanner.started, 1);
   }
@@ -123,20 +143,59 @@ void main() {
     expect(scanner.stopped, greaterThan(0));
   });
 
-  testWidgets('closed by hand while the camera stops: only the scanner closes', (
-    tester,
-  ) async {
-    await open(tester);
-    scanner.stopGate = Completer<void>();
-    scanner.see('8851');
-    await tester.pump();
+  for (final (name, close) in <(String, Future<void> Function(WidgetTester))>[
+    ('✕', (t) => t.tap(find.byIcon(Icons.close))),
+    ('Escape', (t) => t.sendKeyEvent(LogicalKeyboardKey.escape)),
+    ('a tap outside', (t) => t.tapAt(const Offset(5, 5))),
+    ('back', (t) => t.binding.handlePopRoute()),
+  ]) {
+    testWidgets('$name releases the camera at once, not after the closing '
+        'animation', (tester) async {
+      await open(tester);
+      expect((held, released), (1, 0));
+      await close(tester);
+      await tester.pump();
+      expect(released, greaterThan(0));
+      expect(dialog, findsOneWidget, reason: 'still animating out');
+      await settle(tester);
+      expect(answers, [null]);
+    });
+  }
+
+  testWidgets('closed while the decoder loads: ready during the closing '
+      'animation, it still opens no camera', (tester) async {
+    final ready = Completer<String?>();
+    scannerPrepare = () => ready.future;
+    await show(tester);
     await tester.tap(find.byIcon(Icons.close));
     await tester.pump();
-    scanner.stopGate!.complete();
+    ready.complete(null);
+    await tester.pump();
+    expect(find.byType(Dialog), findsOneWidget, reason: 'still animating out');
     await settle(tester);
     expect(answers, [null]);
-    expect(find.text('form'), findsOneWidget, reason: 'the page is not popped');
+    expect((held, scanner.started), (0, 0));
   });
+
+  testWidgets(
+    'closed by hand while the camera stops: only the scanner closes',
+    (tester) async {
+      await open(tester);
+      scanner.stopGate = Completer<void>();
+      scanner.see('8851');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pump();
+      scanner.stopGate!.complete();
+      await settle(tester);
+      expect(answers, [null]);
+      expect(
+        find.text('form'),
+        findsOneWidget,
+        reason: 'the page is not popped',
+      );
+    },
+  );
 
   testWidgets('a scan while another route is on top closes the scanner under '
       'it and leaves that route', (tester) async {
