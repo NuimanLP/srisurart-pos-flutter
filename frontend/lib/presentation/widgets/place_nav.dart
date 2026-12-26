@@ -14,9 +14,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
-import '../../data/repositories/review_items_repository.dart';
 import '../../data/repositories/shifts_repository.dart';
 import '../../data/sync/sync_facade.dart';
+import '../blocs/review_count_cubit.dart';
 import 'device_role_banner.dart';
 
 class NavScreen {
@@ -88,8 +88,7 @@ void openPlace(BuildContext context, NavPlace place, String location) {
 }
 
 /// [child] with the number of items on the รอเจ้าของ screen, when there are any:
-/// refused or stuck outbox items plus the รอตรวจ tab. The second part is asked
-/// from the server, by [AppShell], on sign-in and on entering ร้านวันนี้.
+/// refused or stuck outbox items plus the รอตรวจ tab ([ReviewCountCubit]).
 class OwnerCountBadge extends StatelessWidget {
   final Widget child;
   const OwnerCountBadge({super.key, required this.child});
@@ -102,28 +101,24 @@ class OwnerCountBadge extends StatelessWidget {
     } catch (_) {
       syncFacade = null;
     }
-    ReviewItemsRepository? reviews;
+    var toReview = 0;
     try {
-      reviews = context.read<ReviewItemsRepository>();
-    } catch (_) {
-      reviews = null;
+      toReview = context.watch<ReviewCountCubit>().state;
+    } on ProviderNotFoundException {
+      // Screen tests.
     }
 
     return StreamBuilder<List<OutboxOpView>>(
       stream: syncFacade?.needsOwner,
-      builder: (context, snapshot) => ValueListenableBuilder<int>(
-        valueListenable:
-            reviews?.pendingCount ?? const AlwaysStoppedAnimation(0),
-        builder: (context, toReview, _) {
-          final count = (snapshot.data?.length ?? 0) + toReview;
-          if (count == 0) return child;
-          return Badge.count(
-            count: count,
-            backgroundColor: AppColors.error,
-            child: child,
-          );
-        },
-      ),
+      builder: (context, snapshot) {
+        final count = (snapshot.data?.length ?? 0) + toReview;
+        if (count == 0) return child;
+        return Badge.count(
+          count: count,
+          backgroundColor: AppColors.error,
+          child: child,
+        );
+      },
     );
   }
 }

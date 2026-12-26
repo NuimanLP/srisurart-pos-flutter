@@ -64,7 +64,7 @@ lib/
     models/aggregates.dart        ← read aggregates + input DTOs (Contract — frozen)
   presentation/
     repositories/repository_providers.dart ← flutter_bloc RepositoryProvider tree (Contract — frozen)
-    blocs/                        ← Cubits (ThemeMode, FontScale, UiZoom, PendingQuote, Cart)
+    blocs/                        ← Cubits (ThemeMode, FontScale, UiZoom, PendingQuote, Cart, ReviewCount)
     screens/                      ← one stub file per screen (screen agents fill in)
     widgets/app_shell.dart        ← nav frame (Contract; screen agents may extend)
   app.dart                        ← SrisurartApp (Contract)
@@ -273,6 +273,7 @@ alongside their persistence helpers), wired via `MultiBlocProvider` in
 | `UiZoomCubit` | `double` | whole-screen zoom (1/1.5/2/2.5/3x, capped per screen), persisted `sa_pos_ui_zoom`; applied via `UiZoom` in `MaterialApp.builder` |
 | `PendingQuoteCubit` | `QuoteWithItems?` | QuotesScreen → CheckoutScreen quote hand-off |
 | `CartCubit` | `List<CartLine>` | checkout cart (add/setQty/setPrice/clear) |
+| `ReviewCountCubit` | `int` | items pending in รอเจ้าของ → รอตรวจ, for the menu's owner count (`refresh`/`reviewedOne`; no polling) |
 
 Screen agents may add their own Cubit **inside their own screen file or a new
 file under `lib/presentation/blocs/`** — do not add repositories to
@@ -321,7 +322,7 @@ the others (in the top bar when the window is under 480 px tall or the on-screen
 | บิล | `/returns` คืนสินค้า · `/quotes` ใบเสนอราคา |
 | สินค้า | `/products` สินค้า/สต็อก · `/purchase-orders` สั่งซื้อ |
 | ลูกค้า·ช่าง | `/mechanics` ช่าง (whoever owes first, largest balance on top) · `/customers` ลูกค้า |
-| ร้านวันนี้ | `/cash-drawer` ลิ้นชัก + the shift state (`ShiftsRepository.watchShiftOpen`; not on a back-office session) · `/reports` รายงาน · `/sales-tax` ภาษีขาย · `/owner-review` รอเจ้าของ; its menu icon carries the `needsOwner` count plus the รอตรวจ count (`ReviewItemsRepository.pendingCount`, asked once on sign-in and on entering the place) |
+| ร้านวันนี้ | `/cash-drawer` ลิ้นชัก + the shift state (`ShiftsRepository.watchShiftOpen`; not on a back-office session) · `/reports` รายงาน · `/sales-tax` ภาษีขาย · `/owner-review` รอเจ้าของ; its menu icon carries the `needsOwner` count plus the รอตรวจ count (`ReviewCountCubit`) |
 | ตั้งค่า (bottom, apart) | `/settings`; `/devices` is opened from inside it and highlights nothing |
 
 A new screen goes into a place in `navPlaces`, never as a new menu item.

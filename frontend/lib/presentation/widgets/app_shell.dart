@@ -18,10 +18,10 @@ import 'package:intl/intl.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
-import '../../data/repositories/review_items_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../blocs/auth_cubit.dart';
+import '../blocs/review_count_cubit.dart';
 import 'password_changed_banner.dart';
 import 'place_nav.dart';
 import 'thai_format.dart';
@@ -43,6 +43,10 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   bool? _inOwnerPlace;
 
+  /// The switcher moves between the top bar and its strip as the keyboard opens
+  /// and closes; the key keeps its scroll position and a tap in progress.
+  final _switcherKey = GlobalKey();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -52,26 +56,20 @@ class _AppShellState extends State<AppShell> {
     _inOwnerPlace = now;
     // The shell is built once per sign-in, so null is app open / login.
     if (before == null || (now && !before)) {
-      unawaited(_refreshReviewCount(reset: before == null));
+      _refreshReviewCount(newSession: before == null);
     }
   }
 
-  /// One request for the รอตรวจ part of the menu's owner count.
-  Future<void> _refreshReviewCount({required bool reset}) async {
-    final ReviewItemsRepository reviews;
+  /// The รอตรวจ part of the menu's owner count.
+  void _refreshReviewCount({required bool newSession}) {
     try {
       // The Drift build never signs in and has no server to ask.
       if (context.read<AuthCubit>().state is! Authenticated) return;
-      reviews = context.read<ReviewItemsRepository>();
+      unawaited(
+        context.read<ReviewCountCubit>().refresh(newSession: newSession),
+      );
     } on ProviderNotFoundException {
-      return; // screen tests
-    }
-    try {
-      await reviews.listPending(limit: 1);
-    } catch (_) {
-      // Offline or refused: the last known count stays, but never the count of
-      // the session before this one.
-      if (reset) reviews.pendingCount.value = 0;
+      // Screen tests.
     }
   }
 
@@ -92,7 +90,12 @@ class _AppShellState extends State<AppShell> {
     final inTopBar = place != null && (size.height < 480 || keyboardOpen);
     final switcher = place == null
         ? null
-        : PlaceSwitcher(place: place, location: location, onNavy: inTopBar);
+        : PlaceSwitcher(
+            key: _switcherKey,
+            place: place,
+            location: location,
+            onNavy: inTopBar,
+          );
     final content = Column(
       children: [
         if (switcher != null && !inTopBar) _SwitcherStrip(child: switcher),

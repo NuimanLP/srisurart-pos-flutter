@@ -14,6 +14,7 @@ import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/domain/models/review_item.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
+import 'package:srisurart_pos/presentation/blocs/review_count_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/owner_review_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/font_scale_controller.dart';
@@ -28,7 +29,7 @@ class FakeReviewItemsRepository implements ReviewItemsRepository {
   Object? nextError;
 
   @override
-  final pendingCount = ValueNotifier<int>(0);
+  Future<int> countPending() async => items.length;
 
   @override
   Future<List<ReviewItem>> listPending({int page = 1, int limit = 50}) async {
@@ -59,6 +60,7 @@ Widget buildTestWidget({
         BlocProvider(create: (_) => ThemeModeCubit()),
         BlocProvider(create: (_) => FontScaleCubit()),
         BlocProvider(create: (_) => UiZoomCubit()),
+        BlocProvider(create: (_) => ReviewCountCubit(reviewItemsRepo)),
       ],
       child: MaterialApp(
         home: child,
@@ -298,11 +300,17 @@ void main() {
       expect(find.text('อ้างอิง: m_101'), findsOneWidget);
       expect(find.text('ตรวจแล้ว'), findsNWidgets(2));
 
+      final count = tester
+          .element(find.byType(OwnerReviewScreen))
+          .read<ReviewCountCubit>();
+      expect(count.state, 2);
+
       // Tap "ตรวจแล้ว" on first item
       await tester.tap(find.widgetWithText(ElevatedButton, 'ตรวจแล้ว').first);
       await tester.pumpAndSettle();
 
       expect(fakeReviewItemsRepo.reviewedCalls, ['rev_1']);
+      expect(count.state, 1);
       expect(find.text('บันทึกการตรวจสอบเรียบร้อยแล้ว'), findsOneWidget);
       expect(find.text('อ้างอิง: RC670919_01'), findsNothing);
       expect(find.text('อ้างอิง: m_101'), findsOneWidget);

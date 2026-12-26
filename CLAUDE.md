@@ -132,7 +132,7 @@ frontend/
                                  20 repos incl. AuthRepository and PaymentAccountsRepository, +
                                  ApiClient/BootstrapService/DocCounterSeeder/SyncFacade) — recounted
                                  2026-10-10; `useApi` swaps in the #56 API repos
-      blocs/                    ← Cubits (ThemeMode, FontScale, UiZoom, PendingQuote, Cart)
+      blocs/                    ← Cubits (ThemeMode, FontScale, UiZoom, PendingQuote, Cart, ReviewCount)
       screens/                  ← 14 screen files; the menu groups them into 5 places + ตั้งค่า
                                  (widgets/place_nav.dart, CONTRACT §5)
       widgets/                  ← shared UI kit + AppShell nav + sub-views (receipt, A4 quote,
