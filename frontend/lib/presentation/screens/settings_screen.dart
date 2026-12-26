@@ -1406,6 +1406,7 @@ class _ThemeCard extends StatelessWidget {
               ),
               alignment: Alignment.center,
               child: Text(
+                // agent ร่าง — owner approval
                 'ตัวอย่าง',
                 style: TextStyle(
                   color: data.fg,

@@ -1287,6 +1287,7 @@ class _CreditCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
+                      // agent ร่าง — owner approval
                       'ยอดเครดิตค้างชำระ${overLimit ? ' · เกินวงเงิน' : ''}',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
@@ -1750,6 +1751,7 @@ class _SaleRow extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
+                    // agent ร่าง — owner approval
                     '${d > 0 ? '+' : '−'}${baht(d.abs())} ${d > 0 ? 'ส่วนต่าง' : 'ลดให้'}',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,

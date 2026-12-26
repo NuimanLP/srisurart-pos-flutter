@@ -369,6 +369,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
                                 theme,
                                 p,
                                 statusColor: _outColor,
+                                // agent ร่าง — owner approval
                                 statusLabel: 'หมด',
                               ),
                           ],
@@ -635,6 +636,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
                     ),
                   ),
                   Text(
+                    // agent ร่าง — owner approval
                     'ขั้นต่ำ ${p.minStock}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: AppTones.of(context).muted,

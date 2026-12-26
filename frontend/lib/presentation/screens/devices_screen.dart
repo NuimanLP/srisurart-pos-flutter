@@ -274,6 +274,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                           Expanded(
                             child: Text(
                               currentDeviceRole == 'pos'
+                                  // agent ร่าง — owner approval
                                   ? 'เครื่องปัจจุบันนี้: เครื่องขายหน้าร้าน (POS)'
                                   : (currentDeviceToken != null
                                       ? 'เครื่องปัจจุบันนี้: เครื่องจัดการทั่วไป (Backoffice)'
@@ -363,6 +364,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     // 1. Active POS Terminal
+                    // agent ร่าง — owner approval
                     _buildSectionHeader('เครื่องขายหน้าร้าน (POS)', posDevices.length, 1),
                     if (posDevices.isEmpty)
                       _buildEmptyCard('ยังไม่มีเครื่องขายหน้าร้านที่ใช้งานอยู่ กด "ออกรหัสผูกเครื่องใหม่" เพื่อเพิ่ม POS')
@@ -372,6 +374,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     const SizedBox(height: 24),
 
                     // 2. Active Backoffice Terminals
+                    // agent ร่าง — owner approval
                     _buildSectionHeader('เครื่องจัดการทั่วไป (Backoffice)', backofficeDevices.length, null),
                     if (backofficeDevices.isEmpty)
                       _buildEmptyCard('ยังไม่มีเครื่อง Backoffice กด "ออกรหัสผูกเครื่องใหม่" เพื่อเพิ่มเครื่องใช้งาน')
@@ -1166,6 +1169,7 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                       const SizedBox(height: 6),
                       const Text(
                         'หากไม่สามารถต่อเน็ตเพื่อส่งรายการค้างได้ สามารถเลือก "บังคับปลดเครื่อง" '
+                        // agent ร่าง — owner approval
                         'ระบบจะปิดเครื่องและส่งเรื่องไปยังหน้า "รอเจ้าของ"',
                         style: TextStyle(fontSize: 13, height: 1.4),
                       ),
