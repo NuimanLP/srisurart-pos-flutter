@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/tax_identity.dart';
@@ -256,7 +257,7 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
             if (snap.hasError) {
               return Text(
                 'โหลดรายงานไม่สำเร็จ: ${snap.error}',
-                style: const TextStyle(color: AppColors.error),
+                style: TextStyle(color: AppTones.of(context).danger),
               );
             }
             if (!snap.hasData) {
@@ -327,8 +328,8 @@ class _ReportBody extends StatelessWidget {
               ? 'ยังไม่ได้กรอกเลขประจำตัวผู้เสียภาษี — กรอกได้ที่ ตั้งค่า → ทั่วไป'
               : 'เลขประจำตัวผู้เสียภาษี ${formatTaxId(taxId)}',
           style: taxId.isEmpty
-              ? const TextStyle(
-                  color: AppColors.error,
+              ? TextStyle(
+                  color: AppTones.of(context).danger,
                   fontWeight: FontWeight.w600,
                 )
               : null,
@@ -337,8 +338,8 @@ class _ReportBody extends StatelessWidget {
         Text('อัตราภาษี ${formatRate(report.taxRate)}%'),
         Text(
           salesTaxRateNote(report.taxRate),
-          style: const TextStyle(
-            color: AppColors.warning,
+          style: TextStyle(
+            color: AppTones.of(context).warning,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -363,14 +364,10 @@ class _ReportBody extends StatelessWidget {
         const SizedBox(height: 12),
         Align(
           alignment: Alignment.centerLeft,
-          child: FilledButton(
+          child: FilledButton.icon(
             onPressed: onDownload,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.orange,
-              foregroundColor: AppColors.white,
-              minimumSize: const Size(0, 44),
-            ),
-            child: const Text('⬇ ดาวน์โหลด CSV'),
+            icon: const Icon(Icons.download, size: 18),
+            label: const Text('ดาวน์โหลด CSV'),
           ),
         ),
       ],
@@ -405,7 +402,7 @@ class _LineTile extends StatelessWidget {
                   '${thaiDate(line.date)} · $title',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: cn ? AppColors.error : null,
+                    color: cn ? AppTones.of(context).danger : null,
                   ),
                 ),
               ),

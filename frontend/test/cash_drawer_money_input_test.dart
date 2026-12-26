@@ -53,7 +53,7 @@ void main() {
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-      await tester.tap(find.text('🔒 ปิดลิ้นชัก'));
+      await tester.tap(find.text('ปิดลิ้นชัก'));
       await tester.pumpAndSettle();
 
       final field = find.byType(TextField);
@@ -89,7 +89,7 @@ void main() {
       expect(find.textContaining('เงินขาด').hitTestable(), findsNothing);
       final close = tester.widget<AppButton>(
         find.ancestor(
-          of: find.text('🔒 ยืนยันปิดลิ้นชัก'),
+          of: find.text('ยืนยันปิดลิ้นชัก'),
           matching: find.byType(AppButton),
         ),
       );

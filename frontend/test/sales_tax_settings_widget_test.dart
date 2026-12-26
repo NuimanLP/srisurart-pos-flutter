@@ -334,7 +334,7 @@ void main() {
       expect(find.text(salesTaxDisclaimer), findsOneWidget);
       expect(find.textContaining('อย่างย่อ'), findsNothing);
 
-      await tester.tap(find.text('⬇ ดาวน์โหลด CSV'));
+      await tester.tap(find.text('ดาวน์โหลด CSV'));
       await settle(tester);
       final last = _lastMonth(1, 0);
       expect(
@@ -386,7 +386,7 @@ void main() {
         await settle(tester);
         await tester.tap(find.text('ส่งออก CSV'));
         await settle(tester);
-        await tester.ensureVisible(find.text('⬇ ดาวน์โหลด CSV'));
+        await tester.ensureVisible(find.text('ดาวน์โหลด CSV'));
         await settle(tester);
         expect(find.textContaining('RC01-2569-09-0001–RC01-2569-09-0003'), findsOneWidget);
         expect(tester.takeException(), isNull, reason: 'last month');

@@ -22,7 +22,7 @@ import 'package:srisurart_pos/data/repositories/shifts_repository.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/cash_drawer_screen.dart';
-import 'package:srisurart_pos/core/theme/app_colors.dart';
+import 'package:srisurart_pos/core/theme/app_tones.dart';
 
 /// Reads fail while [fail] is set.
 class _FailingReread extends ShiftsRepository {
@@ -88,13 +88,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      await tester.tap(find.text('🔒 ปิดลิ้นชัก'));
+      await tester.tap(find.text('ปิดลิ้นชัก'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), counted);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('🔒 ยืนยันปิดลิ้นชัก'));
+      await tester.ensureVisible(find.text('ยืนยันปิดลิ้นชัก'));
       await beforeClose?.call(db);
-      await tester.tap(find.text('🔒 ยืนยันปิดลิ้นชัก'));
+      await tester.tap(find.text('ยืนยันปิดลิ้นชัก'));
       await settle(tester);
       await body(tester, db);
       await db.close();
@@ -119,14 +119,14 @@ void main() {
     expect((await db.select(db.shifts).getSingle()).closedAt, isNull);
     expect(find.text('900'), findsOneWidget, reason: 'the count is kept');
 
-    await tester.tap(find.text('🔒 ยืนยันปิดลิ้นชัก'));
+    await tester.tap(find.text('ยืนยันปิดลิ้นชัก'));
     await settle(tester);
     await tester.tap(find.text('ปิดลิ้นชักเลย'));
     await settle(tester);
     final shift = await db.select(db.shifts).getSingle();
     expect(shift.closedAt, isNotNull);
     expect(shift.physicalCash, 900);
-    expect(bannerColor(tester, 'เงินขาด −฿100'), AppColors.error);
+    expect(bannerColor(tester, 'เงินขาด −฿100'), AppTones.light.danger);
   });
 
   closeTest('an overage is asked about and shown as a warning', '1050', (
@@ -139,7 +139,7 @@ void main() {
     );
     await tester.tap(find.text('ปิดลิ้นชักเลย'));
     await settle(tester);
-    expect(bannerColor(tester, 'เงินเกิน +฿50'), AppColors.warning);
+    expect(bannerColor(tester, 'เงินเกิน +฿50'), AppTones.light.warning);
   });
 
   closeTest('an exact count closes without a question, in green', '1000', (
@@ -149,7 +149,7 @@ void main() {
     expect(dialog, findsNothing);
     await settle(tester);
     expect((await db.select(db.shifts).getSingle()).closedAt, isNotNull);
-    expect(bannerColor(tester, 'ตรงยอด'), AppColors.successLight);
+    expect(bannerColor(tester, 'ตรงยอด'), AppTones.light.success);
     // An icon, not a glyph that needs a fallback font.
     expect(
       find.descendant(of: banner, matching: find.textContaining('✓')),
@@ -221,7 +221,7 @@ void main() {
       await tester.tap(find.text('ปิดลิ้นชักเลย'));
       await settle(tester);
       expect(closes, 1);
-      expect(bannerColor(tester, 'เงินขาด −฿100'), AppColors.error);
+      expect(bannerColor(tester, 'เงินขาด −฿100'), AppTones.light.danger);
     },
     shifts: (db) => ApiShiftsRepository(
       api: ApiClient(

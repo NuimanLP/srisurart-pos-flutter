@@ -18,6 +18,7 @@ import 'package:intl/intl.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../blocs/auth_cubit.dart';
@@ -612,14 +613,15 @@ class SyncStatusIndicator extends StatelessWidget {
       case SyncStatus.online:
         bg = AppColors.successLight.withValues(alpha: 0.15);
         border = AppColors.successLight.withValues(alpha: 0.4);
-        fg = AppColors.successLight;
+        // The top bar is navy in both themes.
+        fg = AppTones.dark.success;
         icon = Icons.cloud_done;
         label = 'ออนไลน์';
         break;
       case SyncStatus.degraded:
         bg = AppColors.warning.withValues(alpha: 0.15);
         border = AppColors.warning.withValues(alpha: 0.4);
-        fg = AppColors.warning;
+        fg = AppTones.dark.warning;
         icon = Icons.cloud_off;
         label = remaining > 0
             ? 'ออฟไลน์ (ขายสำรอง) · ค้าง $remaining'
@@ -628,7 +630,7 @@ class SyncStatusIndicator extends StatelessWidget {
       case SyncStatus.syncing:
         bg = AppColors.steelBlue.withValues(alpha: 0.15);
         border = AppColors.steelBlue.withValues(alpha: 0.4);
-        fg = AppColors.steelBlue;
+        fg = AppTones.dark.muted;
         icon = Icons.sync;
         isSpinning = true;
         label = remaining > 0

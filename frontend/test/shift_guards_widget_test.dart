@@ -288,11 +288,11 @@ void main() {
         await _queue(db, amount: '300.00');
         await pumpScreen(tester, db, const CashDrawerScreen(), shifts: shifts);
 
-        await tester.tap(find.text('🔒 ปิดลิ้นชัก'));
+        await tester.tap(find.text('ปิดลิ้นชัก'));
         await tester.pumpAndSettle();
         await tester.enterText(find.byType(TextField), '1000');
         await tester.pumpAndSettle();
-        await tester.tap(find.text('🔒 ยืนยันปิดลิ้นชัก'));
+        await tester.tap(find.text('ยืนยันปิดลิ้นชัก'));
         await tester.pumpAndSettle();
 
         expect(
@@ -398,7 +398,7 @@ void main() {
         expect(find.text(baht(800)), findsWidgets);
         expect(find.text(baht(840)), findsNothing);
 
-        await tester.tap(find.text('📊 สรุปยอดปิดร้าน'));
+        await tester.tap(find.text('สรุปยอดปิดร้าน'));
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         final report = find.byType(Dialog);
         expect(report, findsOneWidget);
