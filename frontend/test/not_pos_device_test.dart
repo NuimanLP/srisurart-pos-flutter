@@ -304,7 +304,7 @@ void main() {
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         await tester.enterText(
           find.widgetWithText(TextField, 'รับเงิน ฿…'),
-          '100000',
+          '1000',
         );
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         await tester.tap(payButton);
@@ -336,7 +336,7 @@ void main() {
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         await tester.enterText(
           find.widgetWithText(TextField, 'รับเงิน ฿…'),
-          '100000',
+          '1000',
         );
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         await tester.tap(payButton);

@@ -83,6 +83,22 @@ class ApiSalesRepository implements SalesRepository {
   @override
   bool get hasParkedAttempt => _pending.anyParked;
 
+  /// Re-reads on every `Shifts` write. Not a Drift `watch()`, whose cancel
+  /// leaves a timer pending in widget tests.
+  @override
+  Stream<bool> watchBlockedByNoShift() => Stream.multi((out) {
+    Future<void> emit() async {
+      final open = await hasOpenShift(db);
+      if (!out.isClosed) out.add(!open);
+    }
+
+    final sub = db
+        .tableUpdates(TableUpdateQuery.onTable(db.shifts))
+        .listen((_) => emit());
+    out.onCancel = sub.cancel;
+    emit();
+  });
+
   bool get _isDegraded {
     if (isOffline) return true;
     final sync = syncService ??

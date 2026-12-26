@@ -36,6 +36,9 @@ class FakeCameraPlatform extends CameraPlatform {
   final settings = <MediaSettings>[];
   final disposed = <int>[];
   int shots = 0;
+
+  /// What every shot returns.
+  List<int> photo = fakeCameraPng;
   int _nextId = 0;
   final _initialized = StreamController<CameraInitializedEvent>.broadcast();
   final _errors = StreamController<CameraErrorEvent>.broadcast();
@@ -99,7 +102,7 @@ class FakeCameraPlatform extends CameraPlatform {
   Future<XFile> takePicture(int cameraId) async {
     shots++;
     return XFile.fromData(
-      Uint8List.fromList(fakeCameraPng),
+      Uint8List.fromList(photo),
       name: 'shot$shots.jpg',
     );
   }

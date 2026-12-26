@@ -14,6 +14,8 @@
 //
 // All Thai strings here are `agent ร่าง` (owner to ratify).
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -29,6 +31,20 @@ typedef BarcodeScanner = Future<String?> Function(BuildContext context);
 @visibleForTesting
 BarcodeScanner barcodeScanner = showBarcodeScannerDialog;
 
+/// What the real scanner dialog prepares, then holds its camera with. Tests
+/// delay the first and count the release of the second.
+@visibleForTesting
+Future<String?> Function() scannerPrepare = prepareWebScanner;
+@visibleForTesting
+void Function() Function() scannerCameraHold = holdScannerCamera;
+
+/// One scan with [barcodeScanner]: the trimmed code, or null when it was
+/// cancelled or empty.
+Future<String?> scanBarcode(BuildContext context) async {
+  final v = (await barcodeScanner(context))?.trim();
+  return v == null || v.isEmpty ? null : v;
+}
+
 class BarcodeScanButton extends StatelessWidget {
   /// Receives the trimmed, non-empty scanned value.
   final ValueChanged<String> onScanned;
@@ -39,9 +55,8 @@ class BarcodeScanButton extends StatelessWidget {
   static const scanTooltip = 'สแกนบาร์โค้ดด้วยกล้อง';
 
   Future<void> _scan(BuildContext context) async {
-    final value = await barcodeScanner(context);
-    final v = value?.trim();
-    if (v != null && v.isNotEmpty) onScanned(v);
+    final v = await scanBarcode(context);
+    if (v != null) onScanned(v);
   }
 
   @override
@@ -98,11 +113,18 @@ class _ScannerDialogState extends State<_ScannerDialog> {
   /// A Thai reason scanning cannot start (shown instead of the camera).
   String? _blocked;
 
+  /// Turns the camera off for good (see [holdScannerCamera]).
+  void Function() _releaseCamera = () {};
+
+  /// Popped, and only animating out: no camera is opened any more.
+  bool _closed = false;
+
   @override
   void initState() {
     super.initState();
-    prepareWebScanner().then((reason) {
-      if (!mounted) return;
+    scannerPrepare().then((reason) {
+      if (!mounted || _closed) return;
+      if (reason == null) _releaseCamera = scannerCameraHold();
       setState(() {
         _blocked = reason;
         _ready = reason == null;
@@ -128,6 +150,7 @@ class _ScannerDialogState extends State<_ScannerDialog> {
 
   @override
   void dispose() {
+    _releaseCamera();
     _controller.dispose();
     super.dispose();
   }
@@ -138,9 +161,31 @@ class _ScannerDialogState extends State<_ScannerDialog> {
       final v = b.rawValue?.trim();
       if (v != null && v.isNotEmpty) {
         _done = true;
-        Navigator.of(context).pop(v);
+        // Release the camera before answering: the caller may open the photo
+        // camera next, and on Android a scanner stopping later would unbind it.
+        unawaited(
+          _controller
+              .stop()
+              .timeout(const Duration(seconds: 2))
+              .catchError((_) {})
+              .whenComplete(() => _answer(v)),
+        );
         return;
       }
+    }
+  }
+
+  void _answer(String code) {
+    _releaseCamera();
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    // Closed by hand meanwhile: a second pop would close the page.
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.of(context).pop(code);
+    } else {
+      // Something opened on top: that stays, the scanner under it goes.
+      Navigator.of(context).removeRoute(route, code);
     }
   }
 
@@ -174,7 +219,18 @@ class _ScannerDialogState extends State<_ScannerDialog> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    // At the pop, not in dispose (after the closing animation): the photo
+    // camera may be opened meanwhile, and would be taken for the scanner's.
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) return;
+      _closed = true;
+      _releaseCamera();
+    },
+    child: _dialog(context),
+  );
+
+  Widget _dialog(BuildContext context) {
     return Dialog(
       backgroundColor: AppColors.navyDeep,
       insetPadding: const EdgeInsets.all(16),
@@ -236,13 +292,14 @@ class _ScannerDialogState extends State<_ScannerDialog> {
                 children: [
                   if (_blocked != null)
                     _message(_blocked!)
-                  else if (_ready)
+                  else if (_ready && !_closed)
                     MobileScanner(
                       controller: _controller,
                       onDetect: _onDetect,
                       errorBuilder: (context, error) {
                         // Release the camera on every error path.
                         _controller.stop().catchError((_) {});
+                        _releaseCamera();
                         return _message(_errorText(error));
                       },
                     ),

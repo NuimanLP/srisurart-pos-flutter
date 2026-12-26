@@ -46,6 +46,32 @@ class CartLine {
   bool get overridden => price != originalPrice;
 }
 
+/// The rest of an open bill, which lives in the checkout screen: kept here
+/// while the counter goes to the cash drawer and back.
+class CheckoutDraft {
+  final CustomerRow? customer;
+  final MechanicRow? mechanic;
+  final double discountAmount;
+  final bool discountIsPct;
+  final double discountPct;
+  final String discountText;
+  final String payMethod;
+  final String? payAccountId;
+  final String cashText;
+
+  const CheckoutDraft({
+    required this.customer,
+    required this.mechanic,
+    required this.discountAmount,
+    required this.discountIsPct,
+    required this.discountPct,
+    required this.discountText,
+    required this.payMethod,
+    required this.payAccountId,
+    required this.cashText,
+  });
+}
+
 class CartCubit extends Cubit<List<CartLine>> {
   CartCubit() : super(const []);
 
@@ -63,13 +89,28 @@ class CartCubit extends Cubit<List<CartLine>> {
   String? get quoteId => _quoteId;
   String? _quoteId;
 
+  /// Belongs to the current lines, so it goes with them: dropped by [clear]
+  /// (sign-out included) and [setLines].
+  CheckoutDraft? _draft;
+
+  void keepDraft(CheckoutDraft draft) => _draft = draft;
+
+  /// The kept draft, once.
+  CheckoutDraft? takeDraft() {
+    final draft = _draft;
+    _draft = null;
+    return draft;
+  }
+
   void clear() {
     _quoteId = null;
+    _draft = null;
     emit(const []);
   }
 
   void setLines(List<CartLine> lines, {String? quoteId}) {
     _quoteId = quoteId;
+    _draft = null;
     emit(lines);
   }
 

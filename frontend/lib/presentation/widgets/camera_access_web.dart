@@ -16,3 +16,9 @@ String? cameraBlockedReason() {
   }
   return null;
 }
+
+/// Frees a taken photo's file once its bytes are read: camera_web hands over a
+/// blob URL, which keeps the full-size photo in memory until it is revoked.
+void releaseCameraFile(String path) {
+  if (path.startsWith('blob:')) web.URL.revokeObjectURL(path);
+}

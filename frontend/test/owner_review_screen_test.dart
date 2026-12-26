@@ -253,6 +253,12 @@ void main() {
     expect(kind.labelTh, 'เงินออกจากลิ้นชักเกินยอดตอนออฟไลน์');
   });
 
+  test('product_created (02 §3.2.1) is a known kind with its Thai label', () {
+    final kind = ReviewItemKind.fromString('product_created');
+    expect(kind, ReviewItemKind.productCreated);
+    expect(kind.labelTh, 'สินค้าใหม่ที่พนักงานเพิ่ม');
+  });
+
   group('OwnerReviewScreen - Tab 2 (รอตรวจ)', () {
     testWidgets('loads and renders review items and handles markReviewed',
         (tester) async {

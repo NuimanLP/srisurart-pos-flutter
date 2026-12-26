@@ -98,6 +98,18 @@
   503/504 has the rule `pos-ai-route-error`. One deadline covers queue + categories + model; a closed request hangs up on the
   model at once. 🔴 Hanging up during a cold load makes Ollama discard the load, so `finishLoading` sends one message-less
   `/api/chat` with the **same `num_ctx`** (another value reloads the model). Use no other Ollama path: the shop's gateway allows only that one.
+  **Client (Add product, `products_screen.dart`):** `ถ่ายรูปให้ AI กรอก` / `เลือกรูปจากเครื่อง` show only when `GET /ai/status` says so (asked
+  once per open form; any failure = off = the form as before). The code comes first, from a scan or typing, never from the AI. 🔴 Every
+  photo, cancel, save and reset bumps `_aiGen`; an answer from an older one is dropped, so none lands in the next product (a save drops
+  the photo before the zero-price question, else an answer would be saved unseen). Typed and pasted values are never replaced (`_pasted`; a
+  paste cancels a photo being read, and its CHECK line stays while a pasted field is left); an untouched value of an earlier photo
+  is replaced or emptied by the next one, unless that one could not be read at all; the brand carried by `บันทึกและเพิ่มต่อ` is emptied when a photo is sent. The shrunk photo
+  becomes the product's picture through `ProductImageEditor.photo`, which decides (owner only, never over a picked one; `ลบรูป` takes it
+  off). Another code than the photo's (`_photoCode`) shows a notice with one tap to clear. After a camera photo, `บันทึกและเพิ่มต่อ` opens
+  the scanner, then the camera — not while the AI fails (`_aiDown`). The scanner dialog turns its camera off before it answers — keep that
+  (Android: a scanner stopping late unbinds the photo camera). 🔴 On the web `mobile_scanner` 7.4.2 never stops its camera tracks, neither
+  in `stop()` nor in `dispose()`: `holdScannerCamera` (`barcode_scan_web.dart`) does it, on every way the dialog closes. Its test runs only
+  in a browser, by hand, not in CI (how: the header of `test/barcode_scan_web_test.dart`). New strings `agent ร่าง`.
 
 ## Owner backup import (from the phase-1 "Still open" log)
 

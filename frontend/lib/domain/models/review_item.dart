@@ -16,6 +16,11 @@ enum ReviewItemKind {
     'drawer_overdrawn_offline',
     'เงินออกจากลิ้นชักเกินยอดตอนออฟไลน์',
   ),
+  // 02_API_SCREENS.md §3.2.1/§8.1.1 (2026-12-25). refId = the product's id.
+  productCreated(
+    'product_created',
+    'สินค้าใหม่ที่พนักงานเพิ่ม', // agent ร่าง — owner approval
+  ),
   unknown('unknown', 'รายการตรวจสอบ');
 
   final String value;
