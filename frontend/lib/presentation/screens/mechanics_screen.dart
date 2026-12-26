@@ -296,11 +296,15 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
               : LayoutBuilder(
                   builder: (context, c) {
                     // The 24px list padding on each side comes off first.
-                    final compact = c.maxWidth - 48 < _MechanicRowTile.wideMin;
+                    final rowWidth = c.maxWidth - 48;
+                    final compact = rowWidth < _MechanicRowTile.wideMin;
+                    final phoneColumn =
+                        rowWidth >= _MechanicRowTile.phoneColumnMin;
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (!compact) const _MechanicListHeader(),
+                        if (!compact)
+                          _MechanicListHeader(phoneColumn: phoneColumn),
                         Expanded(
                           child: ListView.separated(
                             padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
@@ -313,6 +317,7 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
                                 mechanic: m,
                                 selected: selected?.id == m.id,
                                 compact: compact,
+                                phoneColumn: phoneColumn,
                                 onTap: () => _onSelect(m),
                                 onEdit: isDegraded ? null : () => _openEdit(m),
                                 onDelete: isDegraded ? null : () => _remove(m),
@@ -679,7 +684,8 @@ class _TabButton extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        // 44 px tall with the text and the 3 px underline.
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
@@ -712,7 +718,8 @@ class _TabButton extends StatelessWidget {
 /// side by side made it easy to read ยอดซื้อ as the debt. Flexes match
 /// [_MechanicRowTile]'s wide row. Headings are owner-ratified 2026-10-12.
 class _MechanicListHeader extends StatelessWidget {
-  const _MechanicListHeader();
+  final bool phoneColumn;
+  const _MechanicListHeader({required this.phoneColumn});
 
   @override
   Widget build(BuildContext context) {
@@ -740,16 +747,21 @@ class _MechanicListHeader extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(width: 64, child: Text('รหัส', style: style)),
-          cell('ชื่อช่าง', 3),
-          cell('อู่ / ร้าน', 2),
-          const SizedBox(width: 6),
-          SizedBox(
-            width: _MechanicRowTile.phoneWidth,
-            child: Text('เบอร์โทร', maxLines: 1, style: style),
-          ),
-          cell('ยอดซื้อ', 2, end: true),
-          cell('ยอดค้าง', 2, end: true),
-          cell('วงเงิน', 2, end: true),
+          cell('ชื่อช่าง', 6),
+          cell('อู่ / ร้าน', 4),
+          if (phoneColumn) ...[
+            const SizedBox(width: 6),
+            SizedBox(
+              width: _MechanicRowTile.phoneWidth,
+              child: Text('เบอร์โทร', maxLines: 1, style: style),
+            ),
+          ],
+          const SizedBox(width: _MechanicRowTile.moneyGap),
+          cell('ยอดซื้อ', phoneColumn ? 4 : 5, end: true),
+          const SizedBox(width: _MechanicRowTile.moneyGap),
+          cell('ยอดค้าง', phoneColumn ? 4 : 5, end: true),
+          const SizedBox(width: _MechanicRowTile.moneyGap),
+          cell('วงเงิน', phoneColumn ? 4 : 5, end: true),
           // The two action icons.
           const SizedBox(width: 96),
         ],
@@ -764,12 +776,21 @@ class _MechanicRowTile extends StatelessWidget {
 
   /// Two-line phone layout instead of the 7-column table row.
   final bool compact;
+
+  /// Table row only: the phone number in its own column, or under the name so
+  /// the money columns get its width (iPad portrait).
+  final bool phoneColumn;
   final VoidCallback onTap;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
 
   /// Below this row width the table columns are crushed (~15px each at 390).
   static const double wideMin = 640;
+
+  /// Below this row width a phone column leaves under 100 px for a money
+  /// column, and six-figure amounts with satang shrank to about 9 px.
+  static const double phoneColumnMin = 840;
+  static const double moneyGap = 8;
 
   /// A phone number on one line; a share of the row broke it on the iPad.
   static const double phoneWidth = 100;
@@ -778,6 +799,7 @@ class _MechanicRowTile extends StatelessWidget {
     required this.mechanic,
     required this.selected,
     this.compact = false,
+    this.phoneColumn = true,
     required this.onTap,
     this.onEdit,
     this.onDelete,
@@ -925,6 +947,34 @@ class _MechanicRowTile extends StatelessWidget {
       );
     }
 
+    final moneyFlex = phoneColumn ? 4 : 5;
+    final name = RichText(
+      text: TextSpan(
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: theme.colorScheme.onSurface,
+        ),
+        children: [
+          TextSpan(text: m.nameTH ?? ''),
+          if ((m.nickname ?? '').isNotEmpty)
+            TextSpan(
+              text: '  (${m.nickname})',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.hintColor,
+              ),
+            ),
+        ],
+      ),
+    );
+    final phone = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        m.phone ?? '',
+        style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+      ),
+    );
+
     return InkWell(
       onTap: onTap,
       child: Container(
@@ -948,58 +998,42 @@ class _MechanicRowTile extends StatelessWidget {
             ),
             // Name + nickname.
             Expanded(
-              flex: 3,
-              child: RichText(
-                text: TextSpan(
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  children: [
-                    TextSpan(text: m.nameTH ?? ''),
-                    if ((m.nickname ?? '').isNotEmpty)
-                      TextSpan(
-                        text: '  (${m.nickname})',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.hintColor,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              flex: 6,
+              child: phoneColumn
+                  ? name
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [name, phone],
+                    ),
             ),
             // Shop / phone.
             Expanded(
-              flex: 2,
+              flex: 4,
               child: Text(
                 (m.shopName ?? '').isNotEmpty ? m.shopName! : '—',
                 style: theme.textTheme.bodyMedium,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: phoneWidth,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  m.phone ?? '',
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                ),
-              ),
-            ),
+            if (phoneColumn) ...[
+              const SizedBox(width: 6),
+              SizedBox(width: phoneWidth, child: phone),
+            ],
+            // Without the gap two long amounts read as one number.
+            const SizedBox(width: moneyGap),
             // ยอดซื้อ.
             Expanded(
-              flex: 2,
+              flex: moneyFlex,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: MoneyText(m.totalSales, scaleDown: true),
               ),
             ),
+            const SizedBox(width: moneyGap),
             // ยอดค้าง.
             Expanded(
-              flex: 2,
+              flex: moneyFlex,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: bal > 0
@@ -1030,9 +1064,10 @@ class _MechanicRowTile extends StatelessWidget {
                     : Text('—', style: TextStyle(color: theme.hintColor)),
               ),
             ),
+            const SizedBox(width: moneyGap),
             // วงเงิน + bar.
             Expanded(
-              flex: 2,
+              flex: moneyFlex,
               child: lim > 0
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -2316,7 +2351,7 @@ class _QuickChip extends StatelessWidget {
       onPressed: onTap,
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        minimumSize: const Size(0, 40),
+        minimumSize: const Size(0, 44),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         foregroundColor: theme.hintColor,
         side: BorderSide(color: theme.dividerColor),

@@ -1388,12 +1388,12 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
         return InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(6),
-          // ≥40dp tall: these were ~26dp, below the touch minimum.
+          // 44 px tall: the touch minimum.
           // IntrinsicWidth: `alignment` alone makes the Container fill the
           // Wrap's full width.
           child: IntrinsicWidth(
             child: Container(
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: const BoxConstraints(minHeight: 44),
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(

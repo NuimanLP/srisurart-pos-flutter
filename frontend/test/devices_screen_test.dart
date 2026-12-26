@@ -400,6 +400,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('คุณแน่ใจหรือไม่ว่าต้องการปลดระวางเครื่อง "POS จะปลด"?'), findsOneWidget);
+    expect(find.textContaining('F8'), findsNothing);
 
     // Enter physical cash and force note
     final textFields = find.byType(TextField);
