@@ -291,7 +291,11 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 8),
           child: SearchField(
             hint: 'ค้นหาชื่อ / ชื่อเล่น / เบอร์ / รหัส',
-            onChanged: (v) => setState(() => _search = v),
+            onChanged: (v) => setState(() {
+              // A new search starts from everyone, whichever tab was tapped.
+              if (_search.trim().isEmpty) _tab = null;
+              _search = v;
+            }),
           ),
         ),
         // Rows.

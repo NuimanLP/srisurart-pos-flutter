@@ -715,6 +715,7 @@ void main() {
           of: find.byType(MechanicsScreen),
           matching: find.byType(TextField),
         );
+        await tapAndSettle(tester, find.text('มียอดค้าง (2)'));
         await tester.enterText(search, rows[0].code);
         await tester.pumpAndSettle();
         expect(find.text(rows[0].code), findsWidgets);
