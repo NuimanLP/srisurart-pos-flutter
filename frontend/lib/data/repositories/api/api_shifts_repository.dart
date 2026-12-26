@@ -186,9 +186,11 @@ class ApiShiftsRepository implements ShiftsRepository {
   /// server stamps it onto the next shift. The counter re-sends it from the
   /// checkout first (same id + key), then closes. The same count reaches the
   /// close button through `SyncService.outboxRemaining` (`setParkedWrites`).
-  /// ⚠️ Only while the attempt is parked: past the [PendingWrites] TTL
-  /// (10 min) it is no longer known and stops blocking — an accepted limit of
-  /// the TTL (08 §5), not a guarantee that the sale did not commit.
+  /// It is stored on the device and blocks until the sell screen has found out
+  /// what became of that bill, or that its request can no longer arrive: then it
+  /// cannot change this shift any more, because the server files a bill under
+  /// the drawer that is open when it commits (`requireOpenShiftIdFor`). Sent
+  /// again by hand after the close, it lands in the next one.
   @override
   Future<ShiftRow?> closeShift(double physicalCash) {
     return rethrowThai(() async {
@@ -201,7 +203,7 @@ class ApiShiftsRepository implements ShiftsRepository {
         await mechanics?.flushPendingCreditPayments();
       }
       final unsent = (await db.select(db.outboxOps).get()).length +
-          ((sales?.hasParkedAttempt ?? false) ? 1 : 0);
+          (await (sales?.hasUnclearSale() ?? Future.value(false)) ? 1 : 0);
       if (unsent > 0) {
         // Ratified by the owner 2026-09-27 (#452) — 02_API_SCREENS §8.1.1.
         throw PosException(

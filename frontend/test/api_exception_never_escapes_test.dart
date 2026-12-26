@@ -178,6 +178,8 @@ const _keepsServerText = {
   'ApiSettingsRepository.updateSettings',
   'OfflinePinRepository.setPin',
   'ApiSalesRepository.saveSale',
+  'ApiSalesRepository.checkUnclearSale',
+  'ApiSalesRepository.resendUnclearSale',
   'ApiReturnsRepository.createReturn',
   'ApiShiftsRepository.openShift',
   'ApiShiftsRepository.closeShift',
@@ -356,6 +358,8 @@ const _noApiCall = <String, String>{
   'ApiSalesRepository.getSalesByIds': 'Drift read',
   'ApiSalesRepository.getMechanicCreditSales': 'Drift read',
   'ApiSalesRepository.getRefundedQty': 'Drift read',
+  'ApiSalesRepository.unclearSale': 'reads app_meta only',
+  'ApiSalesRepository.hasUnclearSale': 'reads app_meta only',
   'ApiSalesRepository.voidSaleOffline': 'queues an outbox op; push is unawaited',
   'ApiReturnsRepository.getReturns': 'Drift read',
   'ApiReturnsRepository.getReturnsForSales': 'Drift read',
@@ -400,7 +404,31 @@ ApiShiftsRepository _shifts(_World w) => ApiShiftsRepository(
 ApiMechanicsRepository _mechanics(_World w) =>
     ApiMechanicsRepository(w.db, w.api, writesToServer: true);
 
+/// What a path says after the server's sentence.
+const _adds = {
+  'ApiSalesRepository.checkUnclearSale':
+      '\n\nถ้ายังตรวจสอบไม่ได้ รออีก 6 นาทีแล้วตรวจสอบใหม่ จะขายสินค้าอื่นต่อได้',
+};
+
 /// One entry per public method that can reach `ApiClient`.
+/// With a bill on the device whose answer was lost.
+Future<void> _withUnclearSale(
+  _World w,
+  Future<void> Function(ApiSalesRepository repo, String id) run,
+) async {
+  ApiSalesRepository repo(ApiClient api) => ApiSalesRepository(
+        api: api,
+        db: w.db,
+        drift: SalesRepository(w.db),
+      );
+  await _caught(() => repo(ApiClient(
+        baseUrl: 'http://server.test',
+        httpClient: MockClient((_) async => http.Response('', 504)),
+      )).saveSale(_sale()));
+  final till = repo(w.api);
+  await run(till, (await till.unclearSale())!.id);
+}
+
 final Map<String, _Call> _cases = {
   // ── Products ──
   'ApiProductsRepository.syncFromServer': (w) =>
@@ -604,6 +632,10 @@ final Map<String, _Call> _cases = {
         db: w.db,
         drift: SalesRepository(w.db),
       ).saveSale(_sale()),
+  'ApiSalesRepository.checkUnclearSale': (w) =>
+      _withUnclearSale(w, (repo, id) => repo.checkUnclearSale(id)),
+  'ApiSalesRepository.resendUnclearSale': (w) =>
+      _withUnclearSale(w, (repo, id) => repo.resendUnclearSale(id)),
   'ApiReturnsRepository.createReturn': (w) async {
     final sale = await SalesRepository(w.db).saveSale(_sale());
     return ApiReturnsRepository(api: w.api, db: w.db, drift: ReturnsRepository(w.db))
@@ -851,7 +883,8 @@ class Y { Future<void> other() async {} }
           final want = _loginOverrides[method]?[reply.value.status] ??
               (_keepsServerText.contains(method)
                   ? reply.value.serverText
-                  : reply.value.counterText);
+                  : reply.value.counterText) +
+                  (_adds[method] ?? '');
           if (thrown is PosException) {
             expect(thrown.message, want,
                 reason: 'the sentence this path showed before must not change');

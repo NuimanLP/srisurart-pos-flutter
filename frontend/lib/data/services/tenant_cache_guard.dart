@@ -21,6 +21,7 @@
 
 import '../../core/network/api_exception.dart';
 import '../db/database.dart';
+import '../repositories/api/unclear_sale_store.dart';
 
 class TenantCacheGuard {
   TenantCacheGuard(this.db);
@@ -121,8 +122,10 @@ class TenantCacheGuard {
   /// server, and the server keeps the shift itself.
   ///
   /// `PendingWrites` is not here either: it is memory-only, holds no data the
-  /// server does not decide, and its cart lives in `CartCubit`.
+  /// server does not decide. A sale whose result is unknown is: forgotten, its
+  /// goods could be sold a second time when the shop signs in here again.
   Future<bool> hasLocalWork() async =>
       await db.hasUnsentWork() ||
+      await UnclearSaleStore(db).exists() ||
       (await (db.select(db.parkedSales)..limit(1)).get()).isNotEmpty;
 }

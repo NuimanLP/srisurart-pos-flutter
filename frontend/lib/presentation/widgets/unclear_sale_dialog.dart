@@ -1,0 +1,133 @@
+// "Was this bill recorded?" — asked of the server when the answer to a sale was
+// lost. Values in, callbacks out; the sell screen acts on the result.
+
+import 'package:flutter/material.dart';
+
+import '../../core/network/server_error_resolver.dart';
+import '../../core/utils/money.dart';
+import '../../domain/models/aggregates.dart';
+import 'checkout_cart_line.dart' show thaiNameFirst;
+
+/// Pops an [UnclearSaleResult], or null when the cashier puts it off. It asks
+/// [check] at once, and again when [resend] fails; no error ever ends it.
+class UnclearSaleDialog extends StatefulWidget {
+  const UnclearSaleDialog({
+    super.key,
+    required this.sale,
+    required this.check,
+    required this.resend,
+  });
+
+  final UnclearSale sale;
+  final Future<UnclearSaleResult> Function() check;
+  final Future<UnclearSaleResult> Function() resend;
+
+  @override
+  State<UnclearSaleDialog> createState() => _UnclearSaleDialogState();
+}
+
+class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  void _start() => setState(() {
+    _busy = true;
+    _error = null;
+  });
+
+  /// [why]: what the last attempt to send it was refused for.
+  Future<void> _check({String? why}) async {
+    _start();
+    try {
+      final result = await widget.check();
+      _done((recorded: result.recorded, why: result.why ?? why));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = {
+          ?why,
+          ServerErrorResolver.resolveCounterError(e),
+        }.join('\n\n');
+      });
+    }
+  }
+
+  Future<void> _resend() async {
+    _start();
+    try {
+      _done(await widget.resend());
+    } catch (e) {
+      // Not sent, for whatever reason, says nothing of the first time.
+      if (mounted) {
+        await _check(why: ServerErrorResolver.resolveCounterError(e));
+      }
+    }
+  }
+
+  void _done(UnclearSaleResult result) {
+    if (mounted) Navigator.pop<UnclearSaleResult>(context, result);
+  }
+
+  // agent ร่าง — owner approval (every string below)
+  @override
+  Widget build(BuildContext context) {
+    final input = widget.sale.input;
+    final error = _error;
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        key: const Key('unclear-sale'),
+        title: Text('ยังไม่รู้ว่าบิล ${baht(input.total)} บันทึกแล้วหรือยัง'),
+        constraints: const BoxConstraints(minWidth: 280, maxWidth: 560),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final i in input.items)
+                Text('• ${thaiNameFirst(i.nameTH, i.name)} × ${i.qty}'),
+              const SizedBox(height: 12),
+              if (_busy)
+                const Row(
+                  children: [
+                    SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 12),
+                    Flexible(child: Text('กำลังตรวจสอบกับระบบ…')),
+                  ],
+                ),
+              if (error != null)
+                Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context),
+            child: const Text('ไว้ทีหลัง'),
+          ),
+          OutlinedButton(
+            onPressed: _busy ? null : _check,
+            child: const Text('ตรวจสอบอีกครั้ง'),
+          ),
+          FilledButton(
+            onPressed: _busy ? null : _resend,
+            child: const Text('ส่งบิลเดิมอีกครั้ง'),
+          ),
+        ],
+      ),
+    );
+  }
+}

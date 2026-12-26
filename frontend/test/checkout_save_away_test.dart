@@ -3,6 +3,7 @@
 // and what is scanned or refused in between is not lost silently.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +26,7 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_bill_pane.dart';
+import 'package:srisurart_pos/presentation/widgets/checkout_product_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 import 'package:srisurart_pos/presentation/widgets/receipt_view.dart';
@@ -202,6 +204,23 @@ void main() {
     return gate;
   }
 
+  /// Exactly what a tap on the card runs.
+  void tapCard(WidgetTester tester, ProductRow p) => tester
+      .widget<CheckoutProductPane>(find.byType(CheckoutProductPane))
+      .onAdd(p);
+
+  void recall(WidgetTester tester, ParkedSaleRow row) => tester
+      .widget<CheckoutBillPane>(find.byType(CheckoutBillPane))
+      .onResume(row);
+
+  Future<ParkedSaleRow> parkOne(WidgetTester tester, ProductRow p) async {
+    cart.add(p);
+    await settle(tester);
+    await tester.tap(find.text('พักบิล'));
+    await wait(tester);
+    return (await parked.getParked()).single;
+  }
+
   /// A quote for one [b] whose customer is looked up while it loads.
   Future<void> stageQuote({bool forSale = false}) async {
     final quotes = QuotesRepository(db);
@@ -364,6 +383,26 @@ void main() {
     });
   }
 
+  testWidgets('the cash question is answered after the screen was left: the '
+      'bill is sold', (tester) async {
+    await run(tester, () async {
+      cart.add(a);
+      await settle(tester);
+      await openPayment(tester, PaymentMethod.cash);
+      await typeKeys(tester, '9999999');
+      await settle(tester);
+      await tester.tap(paymentConfirm);
+      await wait(tester);
+      await leave(tester);
+      await tester.tap(find.text('ยืนยัน'));
+      await wait(tester);
+      expect(await soldTotals(), [a.price]);
+      expect(cart.state, isEmpty);
+      await comeBack(tester);
+      expect(find.text('ขายสำเร็จ ${baht(a.price)}'), findsOneWidget);
+    });
+  });
+
   testWidgets('a quote opened during a slow save waits for it', (tester) async {
     await run(tester, () async {
       final slow = await startSlowSave(tester);
@@ -471,6 +510,91 @@ void main() {
       expect(bill(), [b.id, c.id]);
       final left = (await parked.getParked()).single;
       expect(left.id, isNot(recalled.id));
+    });
+  });
+
+  testWidgets('a product card tapped while a quote is loading: added to the '
+      'quote', (tester) async {
+    await run(tester, () async {
+      await leave(tester);
+      await stageQuote();
+      final gate = customers.gate = Completer<void>();
+      await comeBack(tester);
+      tapCard(tester, a);
+      await wait(tester);
+      gate.complete();
+      await wait(tester);
+      expect(bill(), [b.id, a.id]);
+    });
+  });
+
+  testWidgets('a product card tapped while a parked bill is recalled: added to '
+      'that bill', (tester) async {
+    await run(tester, () async {
+      final recalled = await parkOne(tester, b);
+      final gate = products.gate = Completer<void>();
+      recall(tester, recalled);
+      await tester.pump();
+      tapCard(tester, c);
+      await wait(tester);
+      gate.complete();
+      await wait(tester);
+      expect(bill(), [b.id, c.id]);
+      expect(await parked.getParked(), isEmpty);
+    });
+  });
+
+  // ── Leaving while a parked bill is recalled: every bill is in one place ──
+
+  for (final (name, hold) in [
+    ('the products are read', () => products.gate = Completer<void>()),
+    ('the current bill is parked', () => parked.gate = Completer<void>()),
+    ('the customer is read', () => customers.gate = Completer<void>()),
+  ]) {
+    testWidgets('left while $name for a recall: no bill is in the cart and '
+        'parked, and none is lost', (tester) async {
+      await run(tester, () async {
+        cart.add(b);
+        await settle(tester);
+        await pickFirstCustomer(tester);
+        await tester.tap(find.text('พักบิล'));
+        await wait(tester);
+        final recalled = (await parked.getParked()).single;
+        cart.add(a);
+        await settle(tester);
+
+        final gate = hold();
+        recall(tester, recalled);
+        await wait(tester);
+        await leave(tester);
+        gate.complete();
+        await wait(tester);
+
+        final inList = [
+          for (final p in await parked.getParked())
+            ((jsonDecode(p.payload) as Map)['items'] as List)
+                .map((i) => i['productId'])
+                .single,
+        ];
+        expect([...bill(), ...inList], unorderedEquals([a.id, b.id]));
+      });
+    });
+  }
+
+  testWidgets('left while the bill is being parked: it is only in the list', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      cart.add(a);
+      await settle(tester);
+      final gate = parked.gate = Completer<void>();
+      await tester.tap(find.text('พักบิล'));
+      await tester.pump();
+      await leave(tester);
+      gate.complete();
+      await wait(tester);
+      expect(await parked.getParked(), hasLength(1));
+      expect(cart.state, isEmpty);
     });
   });
 
@@ -634,6 +758,21 @@ void main() {
         findsOneWidget,
       );
       expect(cart.state, isEmpty);
+    });
+  });
+
+  testWidgets('a parked bill that another tab has recalled is not recalled '
+      'again', (tester) async {
+    await run(tester, () async {
+      final row = await parkOne(tester, a);
+      await parked.deleteParked(row.id); // the other tab has it
+      cart.add(b);
+      await settle(tester);
+      recall(tester, row);
+      await wait(tester);
+      expect(bill(), [b.id]);
+      expect(await parked.getParked(), isEmpty);
+      expect(find.textContaining('เรียกคืนไปแล้ว'), findsOneWidget);
     });
   });
 }

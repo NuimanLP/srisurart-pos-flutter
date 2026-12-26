@@ -38,6 +38,36 @@ class SalesRepository {
   /// locally in one transaction and never parks one.
   bool get hasParkedAttempt => false;
 
+  /// Whether this page sent the bill [id] and did not learn what became of it,
+  /// also when somebody else has since.
+  bool wasLeftUnclear(String id) => false;
+
+  /// [hasParkedAttempt] as the device has it stored, whichever tab or page put
+  /// it there; a read that fails counts as yes. Not one that can no longer
+  /// arrive: that changes nothing any more.
+  Future<bool> hasUnclearSale() async => false;
+
+  /// The bill of unknown result that [saveSale] would refuse these products
+  /// ([selling]) for, or null. Without [selling]: one that can still arrive. The
+  /// Drift build never has any: it writes locally, in one transaction.
+  Future<UnclearSale?> unclearSale({Set<String>? selling}) async => null;
+
+  /// All of them, for a notice on screen; also the one that is on its way.
+  Stream<List<UnclearSale>> watchUnclearSales() => Stream.value(const []);
+
+  /// Asks the server about [unclearSale] [id]. A recorded bill is then also in
+  /// the cache. Throws while its fate is unknown, also when another tab ended it
+  /// in a way that this one cannot see.
+  Future<UnclearSaleResult> checkUnclearSale(String id) async =>
+      (recorded: null, why: null);
+
+  /// Sends [unclearSale] [id] once more, the same request under the same id and key,
+  /// so the server records it once whether or not it already has it; offline it
+  /// becomes an offline bill, likewise under its own id. Throws like [saveSale],
+  /// and then the bill is as unclear as before: ask [checkUnclearSale].
+  Future<UnclearSaleResult> resendUnclearSale(String id) async =>
+      (recorded: null, why: null);
+
   /// True while [saveSale] would refuse every bill because no shift is open.
   /// The Drift build sells without a shift, so never here.
   Stream<bool> watchBlockedByNoShift() => Stream.value(false);

@@ -69,6 +69,9 @@ const _skipped = {
 /// awaited write is safe (or deferred).
 /// The test also fails on an entry that no longer matches anything.
 const _allowlist = <String, String>{
+  // `_giveBack` returns the failure as the text that its callers show or keep.
+  'lib/presentation/screens/checkout_screen.dart|parkedRepo.parkPayload':
+      'the error is in the returned text, which goes to _alert or saveNote',
   'lib/presentation/screens/products_screen.dart|repo.deleteMany':
       'deleteMany never throws: every failure is a per-id Thai reason in '
           'BulkDeleteResult.failed, which both callers show.',
