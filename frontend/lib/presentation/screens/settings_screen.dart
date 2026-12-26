@@ -711,9 +711,8 @@ class _AccountTab extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         deviceToken != null
-                            // agent ร่าง — owner approval (both lines)
-                            ? 'รหัสประจำเครื่อง: ${deviceToken.substring(0, deviceToken.length > 16 ? 16 : deviceToken.length)}...'
-                            : 'เบราว์เซอร์นี้ยังไม่มีรหัสประจำเครื่อง',
+                            ? 'Device Token: ${deviceToken.substring(0, deviceToken.length > 16 ? 16 : deviceToken.length)}...'
+                            : 'ยังไม่มี Device Token ในเบราว์เซอร์นี้',
                         style: TextStyle(
                           fontSize: 13,
                           color: AppTones.of(context).muted,

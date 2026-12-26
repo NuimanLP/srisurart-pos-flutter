@@ -12,6 +12,7 @@ import '../../core/errors/pos_exception.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../data/repositories/devices_repository.dart';
 import '../../domain/models/device_model.dart';
 import '../blocs/auth_cubit.dart';
@@ -154,15 +155,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     // Title on top, actions wrap under it: in one Row the
                     // three buttons overflowed any phone and a 2x zoom.
                     Text(
-                      'จัดการเครื่อง (Device Management)',
+                      'จัดการเครื่อง',
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: AppColors.navy,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'จัดการเครื่องขายหน้าร้าน (POS) และเครื่องจัดการทั่วไป (Backoffice) ตามกติกา ADR-0004',
+                      'จัดการเครื่องขายหน้าร้าน (POS) และเครื่องจัดการทั่วไป (Backoffice)',
                       style: TextStyle(
                         color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                         fontSize: 14,
@@ -200,34 +200,35 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppColors.navy.withValues(alpha: 0.05),
+                        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.05),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.navy.withValues(alpha: 0.2)),
+                        border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)),
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.info_outline, color: AppColors.navy, size: 22),
+                          Icon(Icons.info_outline, color: Theme.of(context).colorScheme.primary, size: 22),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
+                                Text(
                                   'กติกาการใช้งานเครื่อง:',
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 13,
-                                    color: AppColors.navy,
+                                    color: Theme.of(context).colorScheme.primary,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
                                   '• เครื่องขาย POS อนุญาตให้มีได้ 1 เครื่องต่อร้านค้า (มีสิทธิ์ออกใบเสร็จรับเงิน/ใบลดหนี้ และบันทึกเงินสดหน้าร้าน)\n'
-                                  '• หากต้องการเปลี่ยนเครื่องขาย ให้ปลดระวาง (Retire) เครื่องเดิมก่อน จึงจะสามารถออกรหัสผูกเครื่อง POS ใหม่ได้\n'
-                                  '• กรณีเครื่องล้างเบราว์เซอร์หรือ IndexedDB หาย จะต้องออกรหัสผูกเครื่องใหม่ และจะได้รับเลขเครื่อง (#No) ใหม่เสมอ (กฎ F8)',
+                                  '• หากต้องการเปลี่ยนเครื่องขาย ให้ปลดระวางเครื่องเดิมก่อน จึงจะสามารถออกรหัสผูกเครื่อง POS ใหม่ได้\n'
+                                  // agent ร่าง — owner approval
+                                  '• หากล้างข้อมูลเบราว์เซอร์ของเครื่อง ต้องออกรหัสผูกเครื่องใหม่ และจะได้เลขเครื่องใหม่เสมอ',
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 13,
                                     color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
                                     height: 1.45,
                                   ),
@@ -247,14 +248,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         color: currentDeviceRole == 'pos'
                             ? AppColors.success.withValues(alpha: 0.1)
                             : (currentDeviceToken != null
-                                ? AppColors.navy.withValues(alpha: 0.08)
+                                ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.08)
                                 : Colors.amber.withValues(alpha: 0.1)),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: currentDeviceRole == 'pos'
                               ? AppColors.success.withValues(alpha: 0.3)
                               : (currentDeviceToken != null
-                                  ? AppColors.navy.withValues(alpha: 0.3)
+                                  ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)
                                   : Colors.amber.withValues(alpha: 0.4)),
                         ),
                       ),
@@ -265,17 +266,17 @@ class _DevicesScreenState extends State<DevicesScreen> {
                                 ? Icons.check_circle
                                 : (currentDeviceToken != null ? Icons.computer : Icons.warning_amber),
                             color: currentDeviceRole == 'pos'
-                                ? AppColors.success
-                                : (currentDeviceToken != null ? AppColors.navy : Colors.orange[800]),
+                                ? AppTones.of(context).success
+                                : (currentDeviceToken != null ? Theme.of(context).colorScheme.primary : AppTones.of(context).warning),
                             size: 20,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               currentDeviceRole == 'pos'
-                                  ? 'เครื่องปัจจุบันนี้: POS Terminal (เครื่องขายหน้าร้าน)'
+                                  ? 'เครื่องปัจจุบันนี้: เครื่องขายหน้าร้าน (POS)'
                                   : (currentDeviceToken != null
-                                      ? 'เครื่องปัจจุบันนี้: Backoffice Terminal'
+                                      ? 'เครื่องปัจจุบันนี้: เครื่องจัดการทั่วไป (Backoffice)'
                                       : 'เครื่องปัจจุบันนี้: ยังไม่ได้ผูกกับระบบ (โหมดทั่วไป)'),
                               style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                             ),
@@ -315,11 +316,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.error_outline, color: AppColors.error, size: 48),
+                      Icon(Icons.error_outline, color: AppTones.of(context).danger, size: 48),
                       const SizedBox(height: 12),
                       Text(
                         _error!,
-                        style: const TextStyle(color: AppColors.error, fontSize: 15),
+                        style: TextStyle(color: AppTones.of(context).danger, fontSize: 15),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 16),
@@ -362,7 +363,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     // 1. Active POS Terminal
-                    _buildSectionHeader('เครื่องขายหน้าร้าน (POS Terminal)', posDevices.length, 1),
+                    _buildSectionHeader('เครื่องขายหน้าร้าน (POS)', posDevices.length, 1),
                     if (posDevices.isEmpty)
                       _buildEmptyCard('ยังไม่มีเครื่องขายหน้าร้านที่ใช้งานอยู่ กด "ออกรหัสผูกเครื่องใหม่" เพื่อเพิ่ม POS')
                     else
@@ -379,7 +380,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
                     if (retiredDevices.isNotEmpty) ...[
                       const SizedBox(height: 24),
-                      _buildSectionHeader('เครื่องที่ปลดระวางแล้ว (Retired)', retiredDevices.length, null),
+                      _buildSectionHeader('เครื่องที่ปลดระวางแล้ว', retiredDevices.length, null),
                       for (final dev in retiredDevices) _buildDeviceCard(dev),
                     ],
 
@@ -408,12 +409,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: AppColors.navy.withValues(alpha: 0.08),
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
               max != null ? '$count/$max เครื่อง' : '$count เครื่อง',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.navy),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary),
             ),
           ),
         ],
@@ -433,7 +434,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       child: Center(
         child: Text(
           message,
-          style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
         ),
       ),
     );
@@ -462,12 +463,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   decoration: BoxDecoration(
                     color: isRetired
                         ? Colors.grey.withValues(alpha: 0.2)
-                        : (isPos ? AppColors.orange.withValues(alpha: 0.15) : AppColors.navy.withValues(alpha: 0.15)),
+                        : Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
                       color: isRetired
                           ? Colors.grey.withValues(alpha: 0.3)
-                          : (isPos ? AppColors.orange.withValues(alpha: 0.4) : AppColors.navy.withValues(alpha: 0.4)),
+                          : Theme.of(context).colorScheme.primary.withValues(alpha: 0.4),
                     ),
                   ),
                   child: Column(
@@ -479,15 +480,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 16,
-                          color: isRetired ? Colors.grey[600] : (isPos ? AppColors.orange : AppColors.navy),
+                          color: isRetired ? AppTones.of(context).muted : Theme.of(context).colorScheme.primary,
                         ),
                       ),
                       Text(
                         isPos ? 'POS' : 'BO',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: isRetired ? Colors.grey[600] : (isPos ? AppColors.orange : AppColors.navy),
+                          color: isRetired ? AppTones.of(context).muted : Theme.of(context).colorScheme.primary,
                         ),
                       ),
                     ],
@@ -513,7 +514,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                               fontWeight: FontWeight.bold,
                               fontSize: 16,
                               decoration: isRetired ? TextDecoration.lineThrough : null,
-                              color: isRetired ? Colors.grey[600] : null,
+                              color: isRetired ? AppTones.of(context).muted : null,
                             ),
                           ),
                           _buildRoleChip(device),
@@ -526,7 +527,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       Text(
                         'Device ID: ${device.id}',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 13,
                           fontFamily: 'monospace',
                           color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                         ),
@@ -536,14 +537,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
                         Text(
                           'ใช้งานล่าสุด: ${_dateFormat.format(device.lastSeenAt!.toLocal())}',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                           ),
                         ),
                       if (device.retiredAt != null)
                         Text(
                           'ปลดระวางเมื่อ: ${_dateFormat.format(device.retiredAt!.toLocal())}',
-                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
                         ),
                       if (!device.enrolled && device.enrolExpiresAt != null)
                         Text(
@@ -551,8 +552,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                               ? 'รหัสผูกเครื่องหมดอายุ: ${_dateFormat.format(device.enrolExpiresAt!.toLocal())}'
                               : 'รหัสผูกเครื่องหมดอายุแล้ว',
                           style: TextStyle(
-                            fontSize: 12,
-                            color: device.isEnrolCodeActive ? Colors.orange[800] : AppColors.error,
+                            fontSize: 13,
+                            color: device.isEnrolCodeActive ? AppTones.of(context).warning : AppTones.of(context).danger,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -574,15 +575,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 18),
+                    Icon(Icons.warning_amber_rounded, color: AppTones.of(context).danger, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'มีรายการขายค้างส่ง ${device.unsyncedOps} รายการ'
                         '${device.unsyncedReportedAt != null ? ' (รายงานล่าสุด: ${_dateFormat.format(device.unsyncedReportedAt!.toLocal())})' : ''}',
-                        style: const TextStyle(
-                          color: AppColors.error,
-                          fontSize: 12,
+                        style: TextStyle(
+                          color: AppTones.of(context).danger,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -617,15 +618,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: isPos ? AppColors.orange.withValues(alpha: 0.12) : AppColors.navy.withValues(alpha: 0.12),
+        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         isPos ? 'เครื่องขาย (POS)' : 'Backoffice',
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 13,
           fontWeight: FontWeight.bold,
-          color: isPos ? AppColors.orange : AppColors.navy,
+          color: Theme.of(context).colorScheme.primary,
         ),
       ),
     );
@@ -639,9 +640,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
           color: Colors.grey.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(4),
         ),
-        child: const Text(
+        child: Text(
           'ปลดระวางแล้ว',
-          style: TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w600),
+          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted, fontWeight: FontWeight.w600),
         ),
       );
     }
@@ -657,8 +658,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
         child: Text(
           active ? 'รอผูกเครื่อง' : 'รหัสหมดอายุ',
           style: TextStyle(
-            fontSize: 11,
-            color: active ? Colors.orange[900] : AppColors.error,
+            fontSize: 13,
+            color: active ? AppTones.of(context).warning : AppTones.of(context).danger,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -671,9 +672,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
         color: AppColors.success.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: const Text(
+      child: Text(
         'เชื่อมต่อแล้ว',
-        style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.w600),
+        style: TextStyle(fontSize: 13, color: AppTones.of(context).success, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -744,7 +745,7 @@ class _NotEnrolledPanel extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.phonelink_lock, size: 48, color: AppColors.navy),
+              Icon(Icons.phonelink_lock, size: 48, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 12),
               ...children,
             ],
@@ -809,9 +810,9 @@ class _CreateDeviceDialogState extends State<_CreateDeviceDialog> {
     // iPad keyboard: scroll the field into view above it.
     return InstantKeyboardInset(child: AlertDialog(
       scrollable: true,
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.add_to_queue, color: AppColors.navy),
+          Icon(Icons.add_to_queue, color: Theme.of(context).colorScheme.primary),
           SizedBox(width: 10),
           Flexible(
             child: Text('ออกรหัสผูกเครื่องใหม่', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -851,11 +852,11 @@ class _CreateDeviceDialogState extends State<_CreateDeviceDialog> {
               _role == 'pos'
                 ? 'สำหรับคิดเงิน เปิดลิ้นชัก พิมพ์ใบเสร็จ และขายสินค้าออฟไลน์ (มีได้ 1 เครื่องต่อร้าน)'
                 : 'สำหรับจัดการสต็อก อะไหล่ สั่งซื้อ ดูรายงาน หรือทำเอกสารหลังร้าน',
-              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7)),
+              style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7)),
             ),
             const SizedBox(height: 16),
             AppTextField(
-              label: 'ชื่อเรียกเครื่อง (Device Label)',
+              label: 'ชื่อเรียกเครื่อง',
               hint: 'เช่น เคาน์เตอร์หน้าร้าน 1, โน้ตบุ๊กหลังร้าน',
               controller: _labelController,
               enabled: !_busy,
@@ -870,12 +871,12 @@ class _CreateDeviceDialogState extends State<_CreateDeviceDialog> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                    Icon(Icons.error_outline, color: AppTones.of(context).danger, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _errorMessage!,
-                        style: const TextStyle(color: AppColors.error, fontSize: 13),
+                        style: TextStyle(color: AppTones.of(context).danger, fontSize: 13),
                       ),
                     ),
                   ],
@@ -915,9 +916,9 @@ class _EnrolCodeDisplayDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.vpn_key, color: AppColors.success),
+          Icon(Icons.vpn_key, color: AppTones.of(context).success),
           SizedBox(width: 10),
           Flexible(
             child: Text('รหัสผูกเครื่องของคุณ', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -940,16 +941,16 @@ class _EnrolCodeDisplayDialog extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.grey.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.navy.withValues(alpha: 0.3)),
+                border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)),
               ),
               child: SelectableText(
                 enrolCode,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 34,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 6,
                   fontFamily: 'monospace',
-                  color: AppColors.navy,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
               ),
             ),
@@ -977,16 +978,16 @@ class _EnrolCodeDisplayDialog extends StatelessWidget {
                 color: Colors.amber.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.timer_outlined, color: Colors.orange, size: 20),
+                  Icon(Icons.timer_outlined, color: AppTones.of(context).warning, size: 20),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       // #462 เจ้าของโปรเจกต์รับรอง 2026-10-07 — เดิม "6 หลัก" ไม่ตรงกับโค้ด 8 ตัวอักษร hex ที่ server ออกจริง
                       // (devices.service.ts createIn)
                       'นำรหัส 8 ตัวอักษรนี้ไปกรอกที่หน้าผูกเครื่องของเบราว์เซอร์เป้าหมาย รหัสนี้มีอายุ 15 นาที',
-                      style: TextStyle(fontSize: 12, height: 1.4),
+                      style: TextStyle(fontSize: 13, height: 1.4),
                     ),
                   ),
                 ],
@@ -1094,7 +1095,7 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
     return InstantKeyboardInset(child: AlertDialog(
       title: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: AppColors.error),
+          Icon(Icons.warning_amber_rounded, color: AppTones.of(context).danger),
           const SizedBox(width: 10),
           Flexible(
             child: Text('ปลดระวางเครื่อง #${device.deviceNo.toString().padLeft(2, '0')}',
@@ -1114,10 +1115,10 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'เมื่อปลดระวางแล้ว เครื่องนี้จะไม่สามารถเข้าสู่ระบบหรือทำรายการขายได้อีก '
                 'หากต้องการเชื่อมต่อใหม่ในอนาคต จะต้องออกรหัสผูกเครื่องใหม่และได้เลขเครื่องใหม่ (กฎ F8)',
-                style: TextStyle(fontSize: 13, color: Colors.grey, height: 1.4),
+                style: TextStyle(fontSize: 13, color: AppTones.of(context).muted, height: 1.4),
               ),
               const SizedBox(height: 16),
 
@@ -1146,15 +1147,15 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                          Icon(Icons.error_outline, color: AppTones.of(context).danger, size: 18),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               device.unsyncedOps > 0
                                   ? 'เครื่องนี้ยังมีรายการขายค้างส่ง ${device.unsyncedOps} รายการ'
-                                  : 'บังคับปลดระวางเครื่อง (Force Retire)',
-                              style: const TextStyle(
-                                color: AppColors.error,
+                                  : 'บังคับปลดระวางเครื่อง',
+                              style: TextStyle(
+                                color: AppTones.of(context).danger,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,
                               ),
@@ -1165,8 +1166,8 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                       const SizedBox(height: 6),
                       const Text(
                         'หากไม่สามารถต่อเน็ตเพื่อส่งรายการค้างได้ สามารถเลือก "บังคับปลดเครื่อง" '
-                        'ระบบจะปิดเครื่องและส่งเรื่องไปยังหน้า "รอเจ้าของตรวจสอบ" (Review Items)',
-                        style: TextStyle(fontSize: 12, height: 1.4),
+                        'ระบบจะปิดเครื่องและส่งเรื่องไปยังหน้า "รอเจ้าของ"',
+                        style: TextStyle(fontSize: 13, height: 1.4),
                       ),
                       InkWell(
                         onTap: _busy ? null : () => setState(() => _force = !_force),
@@ -1177,7 +1178,7 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                               Checkbox(
                                 value: _force,
                                 onChanged: _busy ? null : (v) => setState(() => _force = v ?? false),
-                                activeColor: AppColors.error,
+                                activeColor: AppTones.of(context).danger,
                               ),
                               const SizedBox(width: 4),
                               const Expanded(
@@ -1212,12 +1213,12 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline, color: AppColors.error, size: 18),
+                      Icon(Icons.error_outline, color: AppTones.of(context).danger, size: 18),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           _errorMessage!,
-                          style: const TextStyle(color: AppColors.error, fontSize: 13),
+                          style: TextStyle(color: AppTones.of(context).danger, fontSize: 13),
                         ),
                       ),
                     ],

@@ -146,8 +146,8 @@ void main() {
       expect(find.text('พยายามส่งแล้ว: 5 ครั้ง'), findsOneWidget);
 
       // Expand payload
-      expect(find.text('ดูข้อมูล payload'), findsNWidgets(2));
-      await tester.tap(find.text('ดูข้อมูล payload').first);
+      expect(find.text('ดูข้อมูลที่ส่ง'), findsNWidgets(2));
+      await tester.tap(find.text('ดูข้อมูลที่ส่ง').first);
       await tester.pumpAndSettle();
       expect(find.textContaining('"total": "500.00"'), findsOneWidget);
     });
