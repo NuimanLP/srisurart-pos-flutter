@@ -49,6 +49,7 @@ import '../../sync/sync_service.dart';
 import '../sales_repository.dart';
 import '../shifts_repository.dart';
 import 'api_wire.dart';
+import 'unclear_sale_store.dart';
 
 class ApiSalesRepository implements SalesRepository {
   ApiSalesRepository({
@@ -59,7 +60,9 @@ class ApiSalesRepository implements SalesRepository {
     this.syncFacade,
     this.docNumberService,
     this.isOffline = false,
-  });
+  }) {
+    unawaited(_publishUnclear()); // one left by the page before a refresh
+  }
 
   final ApiClient api;
 
@@ -76,13 +79,18 @@ class ApiSalesRepository implements SalesRepository {
   final DocNumberService? docNumberService;
   bool isOffline;
 
-  /// The bill id + `Idempotency-Key` of an attempt that never got a verdict,
-  /// keyed by the cart it was for — this is what stops a cashier's second press
-  /// after a timeout from becoming a second bill.
-  final PendingWrites _pending = PendingWrites();
+  /// The sale that was sent and got no answer, if there is one. This is what
+  /// stops the second press after a lost reply from becoming a second bill.
+  late final UnclearSaleStore _store = UnclearSaleStore(db);
+
+  /// The entry this very page sent: only then is an identical cart known to be
+  /// the same bill pressed again, and not the next customer's.
+  String? _sentHere;
+
+  bool _hasUnclear = false;
 
   @override
-  bool get hasParkedAttempt => _pending.anyParked;
+  bool get hasParkedAttempt => _hasUnclear;
 
   @override
   Stream<bool> watchBlockedByNoShift() =>
@@ -123,31 +131,23 @@ class ApiSalesRepository implements SalesRepository {
       }
       final shiftId = activeShift.id;
 
-      final attempt = _pending.of(_cartKey(input));
+      final offline = _isDegraded;
+      final (attempt, before) = await _claim(input, offline: offline);
 
-      if (_isDegraded) {
-        final sale = await _saveOffline(
+      if (offline) {
+        return _saveOffline(
           saleId: attempt.id,
-          idempotencyKey: attempt.headers['Idempotency-Key']!,
+          idempotencyKey: attempt.key,
           input: input,
           shiftId: shiftId,
         );
-        _pending.close(attempt);
-        return sale;
       }
-
-      final body = _saleBody(attempt.id, input);
 
       final Map<String, dynamic> res;
       try {
-        res = await _post(body, attempt.headers);
+        res = await _post(attempt.body, {'Idempotency-Key': attempt.key});
       } on ApiException catch (e) {
-        // Closed ONLY if this is a verdict: a 409 for insufficient stock or a
-        // credit limit is an answer, and the next press is a NEW bill that must
-        // not replay this one's id. A 5xx (nginx's own 504 included) or a 429 is
-        // NOT an answer — the bill may be committed — so the attempt stays
-        // parked for the retry. See [isVerdict].
-        _pending.closeIfVerdict(attempt, e);
+        await _afterRefusal(attempt, before, e);
         // The cache said open, the server says closed: same words as the pre-check.
         if (e.code == 'NO_OPEN_SHIFT') {
           throw PosException(e.code, noOpenShiftForSale, e.details);
@@ -165,107 +165,284 @@ class ApiSalesRepository implements SalesRepository {
         // committed" (#413's UNREADABLE_RESPONSE case). Rethrow as-is so the
         // till shows its own Thai sentence ("เปิดที่เก็บข้อมูล…"), never queue
         // offline (there is nothing to replay under an offline receipt number),
-        // and leave the attempt parked (no `_pending.close`) so a retry once the
-        // store is reachable again reuses the same id + Idempotency-Key.
-        if (e is TokenStoreUnavailableException) rethrow;
+        // and keep the id + Idempotency-Key for the retry.
+        if (e is TokenStoreUnavailableException) {
+          await _notHeard(attempt, before);
+          rethrow;
+        }
         // 🔴 #409: only a TRANSPORT failure (timeout, dropped socket) may become
         // an offline bill. Anything else here — a 2xx whose body is not a bill,
         // so `_post`'s cast throws — means the server answered and has probably
         // committed; queuing it would push the same id+key later under an offline
-        // receipt number the customer already holds. The attempt stays parked, so
-        // the next press replays the committed bill. (A 5xx is an ApiException,
-        // handled above.)
+        // receipt number the customer already holds. The entry stays unclear.
+        // (A 5xx is an ApiException, handled above.)
         if (!isTransportFailure(e)) {
           throw PosException('UNREADABLE_RESPONSE', ServerErrorResolver.resolve(null));
         }
         // Transition to Degraded and queue offline into outbox with same attempt id & key.
-        final sync = syncService ??
-            (syncFacade is SyncService ? syncFacade as SyncService : null);
+        final sync = _sync;
         if (sync != null) {
           sync.recordNonVerdictWrite();
-          final sale = await _saveOffline(
+          return await _saveOffline(
             saleId: attempt.id,
-            idempotencyKey: attempt.headers['Idempotency-Key']!,
+            idempotencyKey: attempt.key,
             input: input,
             shiftId: shiftId,
           );
-          _pending.close(attempt);
-          return sale;
         }
         rethrow;
       }
 
-      final sale = await _patchFromResponse(attempt.id, input, res);
-      // 🔴 Closed only now, AFTER the cache agrees with the server. If the patch
+      // 🔴 The entry goes in the transaction that writes the bill. If the patch
       // throws, the bill is committed but the counter still sees a failure, so
-      // the attempt is exactly as unresolved as a lost socket: leaving it parked
-      // makes the retry replay this same bill instead of opening a second one.
-      _pending.close(attempt);
-      return sale;
-    }).whenComplete(_publishParked);
+      // it is exactly as unresolved as after a lost socket.
+      return _patchFromResponse(attempt.id, input, res);
+    }).whenComplete(_publishUnclear);
   }
 
-  /// Fires when the last parked attempt's TTL runs out, to clear the count.
-  Timer? _parkedExpiry;
+  SyncService? get _sync =>
+      syncService ??
+      (syncFacade is SyncService ? syncFacade as SyncService : null);
 
-  /// Tells the sync engine whether a sale attempt is still parked, so the
-  /// cash-drawer close button and the status pill count it as unsent — the
-  /// same rule `ApiShiftsRepository.closeShift` refuses on (08 §11). Re-runs
-  /// itself when the TTL ends: past it the attempt is no longer known (an
-  /// accepted limit of [PendingWrites], 08 §5).
-  void _publishParked() {
-    final sync = syncService ??
-        (syncFacade is SyncService ? syncFacade as SyncService : null);
-    if (sync == null) return;
-    _parkedExpiry?.cancel();
-    final until = _pending.parkedUntil;
-    sync.setParkedWrites(until == null ? 0 : 1);
-    if (until != null) {
-      _parkedExpiry = Timer(
-        until.difference(DateTime.now()) + const Duration(milliseconds: 10),
-        _publishParked,
+  /// The id, key and body [input] goes out under, with the entry it was found
+  /// beside (null: none). Online it is on the device before anything is sent.
+  ///
+  /// 🔴 An id and key are never replaced while the fate of their bill is open.
+  /// The shop's link is not reliable: `POST /sales` hangs or the socket drops,
+  /// the server may well have committed the bill, and the reply is what was
+  /// lost. A fresh pair defeats BOTH of the server's defences at once
+  /// (`existingSale` keys on the bill id, `idempotency_keys` on the header), and
+  /// the customer is charged twice for goods that left the shop once. So:
+  ///  - unclear, the same cart pressed again on this page → the same request;
+  ///  - unclear, anything else → refused with `SALE_UNCLEAR`; the screen settles
+  ///    it first ([checkUnclearSale], [queueUnclearSale]);
+  ///  - released (the server had no such bill) → this bill under that pair, so a
+  ///    late first request and this one cannot both be recorded: the loser gets
+  ///    `409 IDEMPOTENCY_KEY_REUSED`.
+  Future<(UnclearSaleEntry, UnclearSaleEntry?)> _claim(
+    SaleInput input, {
+    required bool offline,
+  }) async {
+    try {
+      await _store.readOrDrop(); // not in the transaction: the drop must stay
+      return await db.transaction(() async {
+        final before = await _store.read();
+        if (before != null && before.unclear) {
+          final same =
+              jsonEncode(_saleBody(before.id, input)) == jsonEncode(before.body);
+          if (same && before.id == _sentHere) return (before, before);
+          if (_mustSettleFirst(before, {
+            for (final i in input.items) i.productId,
+          }, offline: offline)) {
+            throw const PosException(
+              'SALE_UNCLEAR',
+              // agent ร่าง — owner approval
+              'ยังไม่รู้ว่าบิลก่อนหน้านี้บันทึกแล้วหรือยัง '
+                  'กรุณาตรวจสอบบิลนั้นก่อนขายต่อ',
+            );
+          }
+        }
+        final free = before != null && !before.unclear ? before : null;
+        final id = free?.id ?? newUuid();
+        final next = UnclearSaleEntry(
+          id: id,
+          key: free?.key ?? newIdempotencyKey('idem'),
+          body: _saleBody(id, input),
+          cart: input.cart,
+        );
+        // Offline nothing is sent: the bill and its outbox row are one write.
+        if (!offline) await _store.write(next);
+        _sentHere = id;
+        return (next, before);
+      });
+    } on PosException {
+      rethrow;
+    } catch (_) {
+      // Without the entry a lost reply could be sold twice after a refresh, and
+      // a device that cannot write it could not store the bill either.
+      throw const PosException(
+        'LOCAL_STORE_FAILED',
+        // agent ร่าง — owner approval
+        'บันทึกข้อมูลในเครื่องนี้ไม่ได้ จึงยังไม่ได้ส่งบิล '
+            'กรุณารีเฟรชหน้าจอแล้วลองใหม่',
       );
     }
   }
 
-  /// The bill id and `Idempotency-Key` this cart should be sent under.
-  ///
-  /// 🔴 Both are minted ONCE PER CART, not once per call, and that is the whole
-  /// point. The shop's link is not reliable and `ApiClient` times out, so the
-  /// ordinary failure is: `POST /sales` hangs or the socket drops, the
-  /// counter sees `ขายไม่สำเร็จ…` and presses ยืนยัน again. The server may well
-  /// have committed the first bill — the reply is what was lost, not the write.
-  /// Minting a fresh id and a fresh key on the second press defeats BOTH of the
-  /// server's defences at once (`existingSale` keys on the client's bill id,
-  /// `idempotency_keys` on the header), so the customer is charged twice and the
-  /// stock leaves twice for goods that left the shop once. Re-sending the same
-  /// pair makes the second press replay the first bill, which is #56 AC2 and the
-  /// reason `POST /sales` takes a client-generated id at all.
-  ///
-  /// The cart is fingerprinted rather than held by identity because
-  /// `checkout_screen.dart` rebuilds a fresh `SaleInput` on every press.
-  ///
-  /// Identifies "the same cart, sent again": the money, who it is for, and every
-  /// line. Two genuinely different bills that happen to match on all of this are
-  /// indistinguishable from a retry — and the counter ringing the identical cart
-  /// up twice in a row, for the same customer and mechanic, is far likelier to
-  /// be a retry than a real second sale. `PendingWrites` drops the entry the
-  /// moment the server answers, and expires it after ten minutes so a genuinely
-  /// later identical cart cannot replay it.
-  String _cartKey(SaleInput input) => [
-    wireMoney(input.subtotal),
-    wireMoney(input.discount),
-    wireMoney(input.total),
-    input.paymentMethod,
-    input.customerId ?? '',
-    input.mechanicId ?? '',
-    input.mechanicDelta == null ? '' : wireMoney(input.mechanicDelta!),
-    input.overrideCreditLimit,
-    input.quoteId ?? '',
-    // Like the payment method: another account is another action.
-    input.effectivePaymentAccountId ?? '',
-    for (final i in input.items) '${i.productId}x${i.qty}@${wireMoney(i.price)}',
-  ].join('|');
+  /// Offline the shop goes on selling, but not the goods of the unclear bill:
+  /// those would be the second bill for them.
+  static bool _mustSettleFirst(
+    UnclearSaleEntry open,
+    Set<String> selling, {
+    required bool offline,
+  }) =>
+      !offline ||
+      (open.body['items'] as List).any((i) => selling.contains(i['productId']));
+
+  /// What an error answer says about the entry. Only a verdict says that this
+  /// request recorded nothing: a 5xx (nginx's own 504 included) or a 429 leaves
+  /// it unclear — see [isVerdict].
+  Future<void> _afterRefusal(
+    UnclearSaleEntry attempt,
+    UnclearSaleEntry? before,
+    ApiException e,
+  ) async {
+    // The pair is taken: an earlier request under it did arrive.
+    if (e.code == 'IDEMPOTENCY_KEY_REUSED' || e.code == 'SALE_ID_REUSED') {
+      return _store.write(attempt);
+    }
+    if (!isVerdict(e)) return;
+    // Turned away at the door (session, device), before the bill was looked at.
+    if (e.statusCode == 401 || e.statusCode == 403) {
+      return _notHeard(attempt, before);
+    }
+    // The refused bill was never written. With an earlier request under the
+    // same pair the pair is kept, for the reason in [UnclearSaleEntry.unclear].
+    await _store.settle(attempt.id, before == null ? null : attempt.released());
+  }
+
+  /// The server never looked at this request: what was unclear before it still
+  /// is, and nothing else is.
+  Future<void> _notHeard(UnclearSaleEntry attempt, UnclearSaleEntry? before) =>
+      _store.settle(
+        attempt.id,
+        before != null && before.unclear ? before : attempt.released(),
+      );
+
+  @override
+  Future<UnclearSale?> unclearSale({Set<String>? selling}) async {
+    final open = await _store.readOrDrop();
+    if (open == null || !open.unclear) return null;
+    if (selling != null &&
+        !_mustSettleFirst(open, selling, offline: _isDegraded)) {
+      return null;
+    }
+    return _unclearOf(open);
+  }
+
+  @override
+  Stream<UnclearSale?> watchUnclearSale() => _store.watch().map((open) {
+    unawaited(_publishUnclear());
+    return open == null || !open.unclear ? null : _unclearOf(open);
+  });
+
+  static UnclearSale _unclearOf(UnclearSaleEntry e) =>
+      UnclearSale(e.id, _inputFromWire(e.body, cart: e.cart));
+
+  @override
+  Future<SaleWithItems?> checkUnclearSale() =>
+      rethrowThai(_check).whenComplete(_publishUnclear);
+
+  Future<SaleWithItems?> _check() async {
+    final open = await _store.read();
+    if (open == null || !open.unclear) return null;
+    final known = await _takeCached(open.id);
+    if (known != null) return known;
+
+    final Map<String, dynamic> bill;
+    final SaleInput input;
+    try {
+      final res = await api.get('/api/v1/sales/${open.id}');
+      bill = (res as Map).cast<String, dynamic>();
+      // What the server recorded, not what this device sent last.
+      input = _inputFromWire(bill);
+    } on ApiException catch (e) {
+      if (e.code != 'SALE_NOT_FOUND') rethrow;
+      await _store.settle(open.id, open.released());
+      return null;
+    } catch (e) {
+      if (e is TokenStoreUnavailableException) rethrow;
+      if (!isTransportFailure(e)) throw unreadableResponse();
+      _sync?.recordNonVerdictWrite();
+      throw const PosException(
+        saleCheckOffline,
+        'ติดต่อระบบไม่ได้ จึงยังไม่รู้ว่าบิลนี้บันทึกแล้วหรือยัง', // agent ร่าง — owner approval
+      );
+    }
+    // Recorded and cancelled since: its goods are not sold (`SALE_VOIDED`).
+    if (bill['voided'] == true) {
+      await _store.settle(open.id, null);
+      return null;
+    }
+    // Stock, points and ledgers are not in this reply; the pull brings them.
+    try {
+      await _patchFromResponse(open.id, input, bill);
+    } on TypeError {
+      throw unreadableResponse();
+    } on FormatException {
+      throw unreadableResponse();
+    }
+    return _takeCached(open.id);
+  }
+
+  @override
+  Future<SaleWithItems?> queueUnclearSale() => rethrowThai(() async {
+    if (!_isDegraded) return _check();
+    final open = await _store.read();
+    if (open == null || !open.unclear) return null;
+    final known = await _takeCached(open.id);
+    if (known != null) return known;
+    if (!await hasOpenShift(db)) {
+      throw const PosException('NO_OPEN_SHIFT', noOpenShiftForSale);
+    }
+    await _saveOffline(
+      saleId: open.id,
+      idempotencyKey: open.key,
+      input: _inputFromWire(open.body),
+    );
+    return _takeCached(open.id);
+  }).whenComplete(_publishUnclear);
+
+  /// The bill [id] from the cache, which settles its entry: it is there only
+  /// when it was recorded or queued, by this tab or another one.
+  Future<SaleWithItems?> _takeCached(String id) async {
+    final bill = (await drift.getSalesByIds([id])).firstOrNull;
+    if (bill != null) await _store.settle(id, null);
+    return bill;
+  }
+
+  /// Tells the sync engine whether a sale is unclear, so the cash-drawer close
+  /// button and the status pill count it as unsent — the same rule
+  /// `ApiShiftsRepository.closeShift` refuses on (08 §11).
+  Future<void> _publishUnclear() async {
+    try {
+      _hasUnclear = await _store.isUnclear();
+    } catch (_) {
+      return; // told of by the sell screen or the next sale
+    }
+    _sync?.setParkedWrites(_hasUnclear ? 1 : 0);
+  }
+
+  /// The inverse of [_saleBody], which `GET /sales/:id` answers in too.
+  static SaleInput _inputFromWire(
+    Map<String, dynamic> w, {
+    Map<String, dynamic>? cart,
+  }) => SaleInput(
+    subtotal: money(w['subtotal']),
+    discount: money(w['discount']),
+    total: money(w['total']),
+    paymentMethod: w['paymentMethod'] as String,
+    customerId: w['customerId'] as String?,
+    customerName: w['customerName'] as String?,
+    mechanicId: w['mechanicId'] as String?,
+    mechanicName: w['mechanicName'] as String?,
+    mechanicDelta: moneyOrNull(w['mechanicDelta']),
+    overrideCreditLimit: w['overrideCreditLimit'] == true,
+    quoteId: w['quoteId'] as String?,
+    paymentAccountId: w['paymentAccountId'] as String?,
+    cart: cart,
+    items: [
+      for (final i in w['items'] as List)
+        SaleLineInput(
+          productId: i['productId'] as String,
+          name: i['name'] as String,
+          qty: i['qty'] as int,
+          price: money(i['price']),
+          partNo: i['partNo'] as String?,
+          nameTH: i['nameTH'] as String?,
+        ),
+    ],
+  );
 
   Future<Map<String, dynamic>> _post(
     Map<String, dynamic> body,
@@ -390,6 +567,7 @@ class ApiSalesRepository implements SalesRepository {
     }
 
     await db.transaction(() async {
+      await _store.settle(saleId, null);
       await db.into(db.sales).insert(sale);
 
       // Lines after the header: `SaleItems.saleId` is a real FK.
@@ -600,6 +778,7 @@ class ApiSalesRepository implements SalesRepository {
         date: date,
       );
 
+      await _store.settle(saleId, null);
       await db.into(db.sales).insert(sale);
 
       await db.batch((b) {

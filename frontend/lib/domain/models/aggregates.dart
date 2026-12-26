@@ -146,6 +146,12 @@ class SaleInput {
   String? get effectivePaymentAccountId =>
       paymentMethod == 'โอน/QR' ? paymentAccountId : null;
 
+  /// The cart as a parked bill's payload (`ParkedRepository.payloadOf`), or
+  /// null. Never sent: the API build keeps it with a bill whose result is
+  /// unknown ([UnclearSale]), so that one that was not recorded can be sold
+  /// after all.
+  final Map<String, dynamic>? cart;
+
   const SaleInput({
     required this.subtotal,
     required this.discount,
@@ -159,8 +165,17 @@ class SaleInput {
     this.overrideCreditLimit = false,
     this.quoteId,
     this.paymentAccountId,
+    this.cart,
     required this.items,
   });
+}
+
+/// A bill that was sent, and nobody knows whether it was recorded: the answer
+/// was lost, or was not one (API build). [id] is the bill's own id.
+class UnclearSale {
+  final String id;
+  final SaleInput input;
+  const UnclearSale(this.id, this.input);
 }
 
 /// One refund line passed to [ReturnsRepository.createReturn].
