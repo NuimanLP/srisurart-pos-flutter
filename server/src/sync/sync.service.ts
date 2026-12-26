@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -14,7 +13,10 @@ import { DOC_NUMBER_REGEX, tenantPeriodSql } from '../documents/doc-number.servi
 import { fromSatang, satangOf } from '../common/money.js';
 import { currentRequestContext } from '../common/request-context.js';
 import { CustomersService } from '../customers/customers.service.js';
-import { IdempotencyService } from '../idempotency/idempotency.service.js';
+import {
+  IdempotencyService,
+  idempotencyKeyReused,
+} from '../idempotency/idempotency.service.js';
 import { CreditPaymentsService } from '../mechanics/credit-payments.service.js';
 import { expectedCashSatangOf } from '../reports/drawer-cash.sql.js';
 import { ReviewItemsService } from '../review-items/review-items.service.js';
@@ -172,7 +174,12 @@ export class SyncService {
       };
     }
 
-    if (claim.outcome === 'reused') {
+    // The settle's tombstone first: a second push of this op waits here for the first one,
+    // and then finds its bill below.
+    if (
+      claim.outcome === 'reused' &&
+      !(await this.takeSettledKey(manager, tenantId, raw, ep.endpoint, requestHash))
+    ) {
       // #409: the key is already recorded against a different fingerprint. The usual
       // cause is not a misused key: the bill was committed ONLINE, its reply was lost,
       // and the client queued it with the same id and key — adding `receiptNo`/`date`,
@@ -186,10 +193,7 @@ export class SyncService {
       }
       // A body the parser refuses keeps that refusal, as before the replay moved ahead.
       parseOpPayload(raw);
-      throw new ConflictException({
-        code: 'IDEMPOTENCY_KEY_REUSED',
-        message: 'Idempotency-Key already used for a different request',
-      });
+      throw idempotencyKeyReused();
     }
 
     // Step 2: Client ID replay check (08 §8.3 step 2, §6.1) — also before the parser:
@@ -272,6 +276,37 @@ export class SyncService {
       return null;
     }
     return this.checkClientIdReplay(manager, tenantId, op);
+  }
+
+  /**
+   * Hands the key of a `sale.create` over to it when `POST /sales/:id/settle` holds it for
+   * this very bill. That call's answer, "not recorded", can be lost too; the till then still
+   * does not know, and offline it keeps the bill as sold, with the receipt handed out. A till
+   * that did get the answer has no such op: it dropped the bill (`UnclearSaleStore`). What the
+   * tombstone is there to refuse is the lost request itself, and that never comes this way.
+   */
+  private async takeSettledKey(
+    manager: EntityManager,
+    tenantId: string,
+    op: SyncOpDto,
+    endpoint: string,
+    requestHash: string,
+  ): Promise<boolean> {
+    if (op.type !== 'sale.create') return false;
+    const [, taken] = (await manager.query(
+      `UPDATE idempotency_keys
+          SET status = 'in_progress', endpoint = $4, request_hash = $5,
+              response_code = NULL, response_body = NULL, created_at = now()
+        WHERE tenant_id = $1::uuid AND key = $2 AND endpoint = $3`,
+      [
+        tenantId,
+        op.idempotencyKey,
+        `${endpoint}/${routeId(op.payload.id)}/settle`,
+        endpoint,
+        requestHash,
+      ],
+    )) as [unknown[], number];
+    return taken === 1;
   }
 
   private async checkClientIdReplay(

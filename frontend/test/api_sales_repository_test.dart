@@ -1245,7 +1245,7 @@ void main() {
         () => repo.saveSale(input()),
         throwsA(isA<PosException>().having((e) => e.code, 'code', 'SALE_UNCLEAR')),
       );
-      expect(sent, hasLength(1));
+      expect(sent.where((r) => r.url.path == '/api/v1/sales'), hasLength(1));
     });
   });
 
@@ -1748,6 +1748,9 @@ void main() {
     test('a replayed response advances the counter; an older number never lowers it', () async {
       var calls = 0;
       final repo = repoWith((req) async {
+        if (req.url.path.endsWith('/settle')) {
+          return http.Response(_err('INTERNAL', 'x'), 502);
+        }
         calls++;
         // First press: the reply is lost (5xx, not a verdict) — then replayed.
         if (calls == 1) return http.Response(_err('INTERNAL', 'x'), 502);

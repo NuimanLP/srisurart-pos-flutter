@@ -5,7 +5,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
-import 'package:http_parser/http_parser.dart' show parseHttpDate;
 
 import '../../data/storage/token_storage.dart';
 import '../../domain/models/auth_models.dart';
@@ -115,16 +114,11 @@ class ApiClient {
     return headers;
   }
 
-  /// [onServerTime] is told when the server answered, by its own clock (the
-  /// `Date` header, UTC), before this returns or throws — whatever the status.
-  /// Not called when there was no answer, or its header cannot be read: a web
-  /// client sees it only on its own origin (it is not in `exposedHeaders`).
   Future<dynamic> get(
     String path, {
     Map<String, String>? headers,
     Map<String, dynamic>? queryParameters,
     bool skipAuth = false,
-    void Function(DateTime at)? onServerTime,
   }) {
     return _send(
       'GET',
@@ -133,7 +127,6 @@ class ApiClient {
       queryParameters: queryParameters,
       skipAuth: skipAuth,
       timeout: readTimeout,
-      onServerTime: onServerTime,
     );
   }
 
@@ -328,7 +321,6 @@ class ApiClient {
     Map<String, dynamic>? queryParameters,
     bool skipAuth = false,
     required Duration timeout,
-    void Function(DateTime at)? onServerTime,
   }) {
     return _sendWithRetry(
       (abortTrigger, session) async {
@@ -350,7 +342,6 @@ class ApiClient {
       path: path,
       skipAuth: skipAuth,
       timeout: timeout,
-      onServerTime: onServerTime,
     );
   }
 
@@ -414,7 +405,6 @@ class ApiClient {
     required String path,
     required bool skipAuth,
     required Duration timeout,
-    void Function(DateTime at)? onServerTime,
   }) async {
     final response = await _executeWithRetry(
       execute,
@@ -422,8 +412,6 @@ class ApiClient {
       skipAuth: skipAuth,
       timeout: timeout,
     );
-    final at = _dateOf(response);
-    if (at != null) onServerTime?.call(at);
     return _handleResponse(response);
   }
 
@@ -600,16 +588,6 @@ class ApiClient {
     if (session != _session) return;
     _session++;
     onSessionExpired?.call();
-  }
-
-  static DateTime? _dateOf(http.Response response) {
-    final date = response.headers['date'];
-    if (date == null) return null;
-    try {
-      return parseHttpDate(date);
-    } on FormatException {
-      return null;
-    }
   }
 
   dynamic _handleResponse(http.Response response) {

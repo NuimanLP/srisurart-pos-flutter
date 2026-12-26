@@ -327,7 +327,7 @@ describe('idempotent routes claim first, with the status they send (tx.3 #152)',
         `${r.route} ${r.successCode}${r.successCode === r.declared ? '' : ` (declares ${r.declared})`}${r.passthrough ? '' : ' (no @Res passthrough)'}${r.precheck ? ' (PIN pre-check)' : ''}${r.imagePrecheck ? ' (image pre-check)' : ''}`,
       ]),
     );
-    // Every live idempotent write route (45). The dead `PurchasingController` (registered
+    // Every live idempotent write route (46). The dead `PurchasingController` (registered
     // in no module) was deleted 2026-09-25 — `PurchaseOrdersController` serves its routes.
     expect(summary).toEqual({
       'CustomersController.create': 'POST /customers 201',
@@ -373,6 +373,7 @@ describe('idempotent routes claim first, with the status they send (tx.3 #152)',
       'SalePhotosController.putPhoto':
         'PUT /sales/:saleId/photos/:photoId 200 (image pre-check)',
       'SalesController.create': 'POST /sales 201',
+      'SalesController.settle': 'POST /sales/:id/settle 200',
       'SalesController.voidSale': 'POST /sales/:id/void 200',
       'SettingsController.updateSettings': 'PATCH /settings 200',
       'ShiftsController.open': 'POST /shifts/open 200',

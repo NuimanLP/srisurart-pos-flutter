@@ -2,6 +2,7 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { currentRequestContext } from '../common/request-context.js';
 import { TenantService } from '../common/database/tenant.service.js';
+import { idempotencyKeyReused } from '../idempotency/idempotency.service.js';
 
 /** A bill header as the API hands it back. Money is the wire format, `"1234.50"`. */
 export interface SaleHeader {
@@ -41,6 +42,11 @@ export interface SaleLineOut {
 export interface SaleWithItems extends SaleHeader {
   items: SaleLineOut[];
 }
+
+/** What `POST /sales/:id/settle` answers; both are final. */
+export type SaleOutcome =
+  | { recorded: true; sale: SaleWithItems }
+  | { recorded: false };
 
 export interface SaleListQuery {
   search?: string;
@@ -159,13 +165,35 @@ export class SaleReadsService {
   }
 
   private async byIdIn(id: string): Promise<SaleWithItems> {
+    const sale = await this.findIn(id);
+    if (sale === null) throw saleNotFound();
+    return sale;
+  }
+
+  private async findIn(id: string): Promise<SaleWithItems | null> {
     const { tenantId, manager } = currentRequestContext();
     const rows = (await manager.query(
       `SELECT ${SALE_COLUMNS} FROM sales WHERE tenant_id = $1::uuid AND id = $2`,
       [tenantId, id],
     )) as SaleRow[];
-    if (rows.length === 0) throw saleNotFound();
+    if (rows.length === 0) return null;
     return (await this.attachItems(manager, tenantId, rows))[0];
+  }
+
+  /**
+   * Whether bill `id` was recorded, for the caller that asks under its key. `keyIsOurs`: that
+   * key belongs to this question. When it was used for something else and there is no such
+   * bill, the caller named the wrong bill or key: refused, never `recorded: false`.
+   */
+  outcome(id: string, keyIsOurs: boolean): Promise<SaleOutcome> {
+    return this.tenants.runTx(() => this.outcomeIn(id, keyIsOurs));
+  }
+
+  private async outcomeIn(id: string, keyIsOurs: boolean): Promise<SaleOutcome> {
+    const sale = await this.findIn(id);
+    if (sale !== null) return { recorded: true, sale };
+    if (!keyIsOurs) throw idempotencyKeyReused();
+    return { recorded: false };
   }
 
   /**

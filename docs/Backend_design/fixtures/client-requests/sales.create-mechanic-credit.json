@@ -32,6 +32,14 @@
           }
         ]
       }
+    },
+    {
+      "route": "POST /api/v1/sales/:id/settle",
+      "method": "POST",
+      "path": "/api/v1/sales/01a10bdb-3c17-73cb-a25b-7d6fb64de237/settle",
+      "idempotencyKey": true,
+      "authorization": "bearer",
+      "body": null
     }
   ]
 }
