@@ -1,7 +1,9 @@
-// flutter_bloc RepositoryProvider tree — 26 providers: 22 repositories plus
-// ApiClient, BootstrapService, DocCounterSeeder and SyncFacade. Ported off
-// Riverpod's providers.dart + shift_providers.dart (see
+// flutter_bloc RepositoryProvider tree — 27 providers: 22 repositories plus
+// ApiClient, BootstrapService, DocCounterSeeder, BillHistorySync and SyncFacade.
+// Ported off Riverpod's providers.dart + shift_providers.dart (see
 // docs/plans/riverpod-to-bloc.md).
+
+import 'dart:async' show unawaited;
 
 import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -49,6 +51,7 @@ import '../../data/services/bootstrap_service.dart';
 import '../../data/services/doc_counter_seeder.dart';
 import '../../data/services/doc_number_service.dart';
 import '../../data/services/tenant_cache_guard.dart';
+import '../../data/sync/bill_history_sync.dart';
 import '../../data/sync/sync_facade.dart';
 import '../../data/sync/sync_service.dart';
 
@@ -57,6 +60,16 @@ import '../../data/sync/sync_service.dart';
 SalePhotosRepository? salePhotosRepositoryOf(BuildContext context) {
   try {
     return context.read<SalePhotosRepository?>();
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
+
+/// The bill-history pull, or null on the Drift build (and in a test that does not
+/// provide one), whose bills are all made on this device.
+BillHistorySync? billHistoryOf(BuildContext context) {
+  try {
+    return context.read<BillHistorySync?>();
   } on ProviderNotFoundException {
     return null;
   }
@@ -99,6 +112,9 @@ List<RepositoryProvider> repositoryProviders(
         onTenantCacheReset: () => triggerEntityPull(),
       );
 
+  // Bills other devices sold, or this one before its cache was emptied.
+  final billHistory = useApi ? BillHistorySync(db, client) : null;
+
   late final ProductsRepository productsRepo;
   late final CustomersRepository customersRepo;
   late final MechanicsRepository mechanicsRepo;
@@ -113,6 +129,8 @@ List<RepositoryProvider> repositoryProviders(
     final s = settingsRepo;
     final sup = suppliersRepo;
     final pa = paymentAccountsRepo;
+    // Not awaited: the first one reads the shop's whole history.
+    if (billHistory != null) unawaited(billHistory.run());
     final futures = <Future<void>>[
       if (s is ApiSettingsRepository) s.pullFromServer().then((_) {}),
       // Suppliers follow the same switch as settings (useApi).
@@ -254,6 +272,7 @@ List<RepositoryProvider> repositoryProviders(
     RepositoryProvider<BillsRepository>.value(
       value: useApi ? ApiBillsRepository(db, client) : BillsRepository(db),
     ),
+    RepositoryProvider<BillHistorySync?>.value(value: billHistory),
     RepositoryProvider<ReturnsRepository>.value(value: returnsRepository),
     RepositoryProvider<PurchaseOrdersRepository>.value(value: poRepo),
     RepositoryProvider<QuotesRepository>.value(value: quotesRepo),
@@ -296,6 +315,7 @@ List<RepositoryProvider> repositoryProviders(
         db,
         pull: triggerEntityPull,
         seedDocCounters: docCounterSeeder.seed,
+        history: billHistory,
       ),
     ),
     // Phase 2: SyncFacade contract seam (Slice 0d / Ticket #269).

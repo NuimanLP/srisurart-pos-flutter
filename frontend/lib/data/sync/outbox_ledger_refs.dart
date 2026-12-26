@@ -91,6 +91,22 @@ Future<LedgerRefs> ledgerIdsIn(AppDatabase db, List<OutboxOpRow> ops) async {
   return (customers: customers, mechanics: mechanics);
 }
 
+/// The ids that unsent ops name as `<kind>:<id>` in their `aggregates`. A `sale` is
+/// named by the bill itself, its void and a credit note on it.
+Future<Set<String>> idsInOutbox(AppDatabase db, String kind) async {
+  final ids = <String>{};
+  for (final op in await db.select(db.outboxOps).get()) {
+    try {
+      for (final a in jsonDecode(op.aggregates) as List) {
+        if (a is String && a.startsWith('$kind:')) {
+          ids.add(a.substring(kind.length + 1));
+        }
+      }
+    } catch (_) {}
+  }
+  return ids;
+}
+
 void _collect(Object? node, Set<String> customers, Set<String> mechanics) {
   if (node is Map) {
     node.forEach((k, v) {

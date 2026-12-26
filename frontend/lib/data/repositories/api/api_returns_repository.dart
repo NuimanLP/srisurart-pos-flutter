@@ -109,7 +109,21 @@ class ApiReturnsRepository implements ReturnsRepository {
       // retry, by the counter's own second press AND by the offline queue. A
       // credit note is money leaving the drawer; a second one is a second
       // refund for goods that came back once.
-      final attempt = _pending.of(_refundKey(input));
+      var attempt = _pending.of(_refundKey(input));
+      // An earlier press got no verdict, and [BillHistorySync] has shown since
+      // that its note was made. This press may be the same refund again, or more
+      // goods from a customer whose note the cashier saw; a replay would let cash
+      // out for those with no note. So the cashier says which, and the attempt
+      // stays parked: pressing again asks again.
+      final known = await _noteHere(attempt.id);
+      if (known != null) {
+        if (input.onTopOf != known.id) {
+          await docNumberService?.commitServerIssued(known.cnNo);
+          throw ReturnAlreadyRecorded(known);
+        }
+        _pending.close(attempt);
+        attempt = _pending.of(_refundKey(input));
+      }
       final body = _returnBody(attempt.id, input);
 
       if (_isDegraded) {
@@ -204,6 +218,14 @@ class ApiReturnsRepository implements ReturnsRepository {
   ) async {
     final now = DateTime.now();
     final ret = await db.transaction(() async {
+      // The request whose answer was lost did record it, and [BillHistorySync]
+      // has brought it by now: it is not refunded a second time. Stock and
+      // ledgers come with their own pull.
+      final known = await _noteHere(attempt.id);
+      if (known != null) {
+        await docNumberService?.commitServerIssued(known.cnNo);
+        return known;
+      }
       final openShift =
           await (db.select(db.shifts)
                 ..where((t) => t.isActive.equals(true) & t.closedAt.isNull())
@@ -415,6 +437,10 @@ class ApiReturnsRepository implements ReturnsRepository {
     for (final i in input.items) '${i.productId}x${i.qty}@${wireMoney(i.price)}',
   ].join('|');
 
+  Future<ReturnRow?> _noteHere(String id) => (db.select(
+    db.returns,
+  )..where((t) => t.id.equals(id))).getSingleOrNull();
+
   /// Copies the server's credit note into the cache. One Drift transaction so a
   /// half-patched cache is impossible; the network call is already done.
   Future<ReturnRow> _patchFromResponse(Map<String, dynamic> res) async {
@@ -444,7 +470,10 @@ class ApiReturnsRepository implements ReturnsRepository {
     );
 
     await db.transaction(() async {
-      await db.into(db.returns).insert(ret);
+      // [BillHistorySync] may have read it before its own answer got here: then
+      // the note and its lines are written, and the rest is still to do.
+      final isNew = await _noteHere(ret.id) == null;
+      if (isNew) await db.into(db.returns).insert(ret);
 
       // Lines after the header: `ReturnItems.returnId` is a real FK.
       //
@@ -462,7 +491,7 @@ class ApiReturnsRepository implements ReturnsRepository {
               ),
             );
       await db.batch((b) {
-        for (final i in items) {
+        for (final i in isNew ? items : const <Map<String, dynamic>>[]) {
           b.insert(
             db.returnItems,
             ReturnItemsCompanion.insert(

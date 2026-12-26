@@ -79,6 +79,8 @@ Future<void> main() async {
               if (accounts is ApiPaymentAccountsRepository) {
                 pullPaymentAccountsOnSignIn(cubit, accounts);
               }
+              final history = billHistoryOf(ctx);
+              if (history != null) pullBillHistoryOnSignIn(cubit, history);
               cubit.init();
               // The refresh path clears the tokens and calls this; without the
               // wiring the app kept a signed-in state that every request 401'd

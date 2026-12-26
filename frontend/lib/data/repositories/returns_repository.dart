@@ -26,6 +26,15 @@ import '../db/database.dart';
 import '../db/product_stamp.dart';
 import 'return_plan.dart';
 
+/// [ReturnsRepository.createReturn] was asked for a refund whose first attempt got
+/// no answer (API build), and [note] is that attempt: nothing was done now. Only
+/// [ReturnInput.onTopOf] makes a second note of it.
+class ReturnAlreadyRecorded implements Exception {
+  const ReturnAlreadyRecorded(this.note);
+
+  final ReturnRow note;
+}
+
 class ReturnsRepository {
   final AppDatabase db;
   ReturnsRepository(this.db);
@@ -176,13 +185,18 @@ class ReturnsRepository {
     if (from != null) query.where((t) => t.date.isBiggerOrEqualValue(from));
     if (to != null) query.where((t) => t.date.isSmallerThanValue(to));
     final headers = await query.get();
-    final result = <ReturnWithItems>[];
-    for (final r in headers) {
+    final byReturn = <String, List<ReturnItemRow>>{};
+    for (var i = 0; i < headers.length; i += 5000) {
+      final ids = headers.skip(i).take(5000).map((r) => r.id);
       final items = await (db.select(
         db.returnItems,
-      )..where((i) => i.returnId.equals(r.id))).get();
-      result.add(ReturnWithItems(r, items));
+      )..where((t) => t.returnId.isIn(ids))).get();
+      for (final it in items) {
+        (byReturn[it.returnId] ??= []).add(it);
+      }
     }
-    return result;
+    return [
+      for (final r in headers) ReturnWithItems(r, byReturn[r.id] ?? const []),
+    ];
   }
 }

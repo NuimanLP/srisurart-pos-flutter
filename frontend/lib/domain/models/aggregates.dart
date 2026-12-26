@@ -215,11 +215,16 @@ class ReturnInput {
   final List<ReturnLineInput> items;
   final String refundMethod;
   final String? reason;
+
+  /// The id of the credit note that `ReturnAlreadyRecorded` carried: the customer
+  /// gives back the same goods once more, on top of that note.
+  final String? onTopOf;
   const ReturnInput({
     required this.saleId,
     required this.items,
     required this.refundMethod,
     this.reason,
+    this.onTopOf,
   });
 }
 
