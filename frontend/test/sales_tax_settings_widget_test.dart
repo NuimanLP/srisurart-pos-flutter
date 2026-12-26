@@ -382,9 +382,9 @@ void main() {
         await settle(tester);
         expect(tester.takeException(), isNull, reason: 'tax fields');
 
-        await tester.ensureVisible(find.text('📤 ส่งออก CSV'));
+        await tester.ensureVisible(find.text('ส่งออก CSV'));
         await settle(tester);
-        await tester.tap(find.text('📤 ส่งออก CSV'));
+        await tester.tap(find.text('ส่งออก CSV'));
         await settle(tester);
         await tester.ensureVisible(find.text('⬇ ดาวน์โหลด CSV'));
         await settle(tester);

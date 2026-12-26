@@ -55,11 +55,11 @@ Future<void> _openRestoreTab(
       ),
     );
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    await tester.tap(find.text('💾 สำรอง/กู้คืน'));
+    await tester.tap(find.text('สำรอง/กู้คืน'));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     await Future<void>.delayed(const Duration(milliseconds: 300));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    await tester.tap(find.text('📥 กู้คืนข้อมูล'));
+    await tester.tap(find.text('กู้คืนข้อมูล'));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
     await expectations();
     await db.close();
@@ -83,10 +83,10 @@ void main() {
       expect(find.text('รองรับไฟล์ .zip หรือ .json ที่ส่งออกจากระบบนี้เท่านั้น'),
           findsOneWidget);
       // the export sub-tab is still offered — and downloads the server's .zip
-      expect(find.text('💾 สำรองข้อมูล'), findsOneWidget);
-      await tester.tap(find.text('💾 สำรองข้อมูล'));
+      expect(find.text('สำรองข้อมูล'), findsOneWidget);
+      await tester.tap(find.text('สำรองข้อมูล'));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      expect(find.text('⬇ ดาวน์โหลดไฟล์ backup (.zip)'), findsOneWidget);
+      expect(find.text('ดาวน์โหลดไฟล์ backup (.zip)'), findsOneWidget);
     });
   });
 
@@ -98,9 +98,9 @@ void main() {
           findsNothing);
       // The local snapshot path is unchanged: .json only, no pictures.
       expect(find.text('รองรับไฟล์ .json ที่ส่งออกจากระบบนี้เท่านั้น'), findsOneWidget);
-      await tester.tap(find.text('💾 สำรองข้อมูล'));
+      await tester.tap(find.text('สำรองข้อมูล'));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      expect(find.text('⬇ ดาวน์โหลดไฟล์ backup (.json)'), findsOneWidget);
+      expect(find.text('ดาวน์โหลดไฟล์ backup (.json)'), findsOneWidget);
     });
   });
 

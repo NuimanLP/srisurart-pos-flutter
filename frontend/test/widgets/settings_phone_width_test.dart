@@ -66,12 +66,12 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'general tab');
 
       const tabs = [
-        '⚙ ทั่วไป',
-        '🔐 บัญชี / ผูกเครื่อง',
-        '📱 บัญชีรับเงิน QR',
-        '🎨 ธีม',
-        '💾 สำรอง/กู้คืน',
-        '📤 ส่งออก CSV',
+        'ทั่วไป',
+        'บัญชี / ผูกเครื่อง',
+        'บัญชีรับเงิน QR',
+        'ธีม',
+        'สำรอง/กู้คืน',
+        'ส่งออก CSV',
       ];
       final screenWidth = tester.view.physicalSize.width;
       for (final t in tabs) {
@@ -83,20 +83,20 @@ void main() {
         );
       }
 
-      for (final t in ['🎨 ธีม', '💾 สำรอง/กู้คืน', '📤 ส่งออก CSV']) {
+      for (final t in ['ธีม', 'สำรอง/กู้คืน', 'ส่งออก CSV']) {
         await tester.tap(find.text(t));
         await settle();
         expect(tester.takeException(), isNull, reason: t);
       }
 
       // Restore sub-tab and the export custom-date fields too.
-      await tester.tap(find.text('💾 สำรอง/กู้คืน'));
+      await tester.tap(find.text('สำรอง/กู้คืน'));
       await settle();
-      await tester.tap(find.text('📥 กู้คืนข้อมูล'));
+      await tester.tap(find.text('กู้คืนข้อมูล'));
       await settle();
       expect(tester.takeException(), isNull, reason: 'restore');
 
-      await tester.tap(find.text('📤 ส่งออก CSV'));
+      await tester.tap(find.text('ส่งออก CSV'));
       await settle();
       await tester.tap(find.text('กำหนดเอง'));
       await settle();
