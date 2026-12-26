@@ -42,6 +42,9 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
+
+import 'support/checkout_actions.dart';
 
 class _TestTokenStorage implements TokenStorage {
   @override
@@ -190,34 +193,16 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
       // Pick the mechanic: the picker only lists results once searched.
-      await tester.enterText(
-        find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
-        mech.nameTH ?? mech.name,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(mech.nameTH ?? mech.name).last);
-      await tester.pumpAndSettle();
+      await pickBillMechanic(tester, mech.nameTH ?? mech.name);
 
       // 'เครดิตช่าง' only appears as a payment method once a mechanic is
       // picked, and the button appends ' ⚠' when the bill would pass his limit —
       // so match the prefix, not the whole label.
-      await tester.tap(
-        find
-            .byWidgetPredicate(
-              (w) => w is Text && (w.data ?? '').startsWith('เครดิตช่าง'),
-            )
-            .last,
-      );
-      await tester.pumpAndSettle();
+      await openPayment(tester, PaymentMethod.credit);
 
       // The pay button is labelled 'ชำระเงิน  ฿N' — match on the prefix so a
       // change to the amount formatting does not silently skip the tap.
-      await tester.tap(
-        find.byWidgetPredicate(
-          (w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  '),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await confirmPayment(tester);
 
       if (find.text('ยืนยัน').evaluate().isNotEmpty) {
         await tester.tap(find.text(confirmDialog ? 'ยืนยัน' : 'ยกเลิก'));
@@ -417,29 +402,11 @@ void main() {
         );
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-        await tester.enterText(
-          find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
-          mech.nameTH ?? mech.name,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(mech.nameTH ?? mech.name).last);
-        await tester.pumpAndSettle();
+        await pickBillMechanic(tester, mech.nameTH ?? mech.name);
 
-        await tester.tap(
-          find
-              .byWidgetPredicate(
-                (w) => w is Text && (w.data ?? '').startsWith('เครดิตช่าง'),
-              )
-              .last,
-        );
-        await tester.pumpAndSettle();
+        await openPayment(tester, PaymentMethod.credit);
 
-        await tester.tap(
-          find.byWidgetPredicate(
-            (w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  '),
-          ),
-        );
-        await tester.pumpAndSettle();
+        await confirmPayment(tester);
 
         expect(find.text('ยืนยัน'), findsOneWidget);
         await tester.tap(find.text('ยืนยัน'));
@@ -544,29 +511,11 @@ void main() {
         );
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-        await tester.enterText(
-          find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
-          mech.nameTH ?? mech.name,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(mech.nameTH ?? mech.name).last);
-        await tester.pumpAndSettle();
+        await pickBillMechanic(tester, mech.nameTH ?? mech.name);
 
-        await tester.tap(
-          find
-              .byWidgetPredicate(
-                (w) => w is Text && (w.data ?? '').startsWith('เครดิตช่าง'),
-              )
-              .last,
-        );
-        await tester.pumpAndSettle();
+        await openPayment(tester, PaymentMethod.credit);
 
-        await tester.tap(
-          find.byWidgetPredicate(
-            (w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  '),
-          ),
-        );
-        await tester.pumpAndSettle();
+        await confirmPayment(tester);
 
         expect(find.text('ยกเลิก'), findsOneWidget);
         await tester.tap(find.text('ยกเลิก'));

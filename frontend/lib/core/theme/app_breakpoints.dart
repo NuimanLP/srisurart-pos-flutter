@@ -23,9 +23,9 @@ class AppBreakpoints {
   /// (768–834dp) gets a real tablet frame rather than a stretched phone.
   static const double rail = 760;
 
-  /// Width at/above which the Checkout product+cart two-pane split is roomy
-  /// enough (the cart pane is a fixed 400dp, so this stays high).
-  static const double checkoutTwoPane = 900;
+  /// Width of the Checkout screen itself (without the rail) at/above which
+  /// products and bill sit side by side. An iPad in portrait gives it 746dp.
+  static const double checkoutTwoPane = 700;
 
   /// Width at/above which the Customers top bar fits on one row (two stats +
   /// 260dp search + add button; it overflowed at ~680dp).

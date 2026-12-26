@@ -149,17 +149,18 @@ class _Term {
           ? e.text.contains(word) ||
                 (_compactWord.isNotEmpty && e.compact.contains(_compactWord))
           : e.partNo.contains(word)) ||
-      (vehicle?.hasMatch(e.text) ?? false);
+      (vehicle != null && _namesIn(vehicle!, e.text).isNotEmpty);
 }
 
 final _spaces = RegExp(r'\s+');
 
 /// "D-Max" → "dmax", "PTT 4 ลิตร" → "ptt4ลิตร"; "for D" keeps its space.
-String _compact(String s) =>
-    s.replaceAll(_separators, '').replaceAll(_letterDigitSpace, '');
+String _compact(String s) => s
+    .replaceAll(_separators, '')
+    .replaceAllMapped(_letterDigitSpace, (m) => m[1] ?? m[2]!);
 final _separators = RegExp(r'[\-./]');
 final _letterDigitSpace = RegExp(
-  r'(?<=[a-z\u0E00-\u0E7F]) (?=\d)|(?<=\d) (?=[a-z\u0E00-\u0E7F])',
+  r'([a-z\u0E00-\u0E7F]) (?=\d)|(\d) (?=[a-z\u0E00-\u0E7F])',
 );
 
 /// Puts sara am after the tone mark ("นำ้" → "น้ำ") and joins a split one.
@@ -172,15 +173,33 @@ final _earlySaraAm = RegExp('\u0E33([\u0E48-\u0E4B])');
 
 final _thai = RegExp(r'[\u0E00-\u0E7F]');
 
-/// [spelling] as a pattern. English must be a word of its own; Thai has no
-/// spaces between words, so it may sit anywhere.
+/// [spelling] as a pattern. English must be a word of its own (its start is
+/// checked by [_namesIn]); Thai has no spaces between words, so it may sit
+/// anywhere.
 String _pattern(String spelling) {
   final body = spelling.split('-').map(RegExp.escape).join(r'[ \-./]?');
   final end = spelling.endsWith('0') ? r'(?!\d)' : '(?![a-z])';
   return _thai.hasMatch(spelling)
       ? (spelling.endsWith('0') ? '$body$end' : body)
-      : '(?<![a-z])$body$end';
+      : '$body$end';
 }
+
+/// Where [names] match in [text], but never from the middle of an English
+/// word. Not a lookbehind: Safari has that only from 16.4, and throws on it.
+Iterable<RegExpMatch> _namesIn(RegExp names, String text) sync* {
+  var from = 0;
+  while (true) {
+    final m = names.allMatches(text, from).firstOrNull;
+    if (m == null) return;
+    final inside =
+        m.start > 0 &&
+        _twoLetters.hasMatch(text.substring(m.start - 1, m.start + 1));
+    if (!inside) yield m;
+    from = inside ? m.start + 1 : m.end;
+  }
+}
+
+final _twoLetters = RegExp(r'^[a-z]{2}$');
 
 String _anyOf(Iterable<String> spellings) =>
     '(?:${spellings.map(_pattern).join('|')})';
@@ -200,9 +219,9 @@ final _inQuery = () {
   );
 }();
 
-/// Between a Thai and a Latin letter or digit.
+/// A Thai letter before a Latin letter or digit, or the other way round.
 final _scriptEdge = RegExp(
-  r'(?<=[\u0E00-\u0E7F])(?=[a-z0-9])|(?<=[a-z0-9])(?=[\u0E00-\u0E7F])',
+  r'[\u0E00-\u0E7F](?=[a-z0-9])|[a-z0-9](?=[\u0E00-\u0E7F])',
 );
 final _loneThai = RegExp(r'^[\u0E00-\u0E7F]$');
 
@@ -210,7 +229,7 @@ List<_Term> _parse(String query) {
   final q = _orderThai(query.toLowerCase().replaceAll(_spaces, ' ').trim());
   final terms = <_Term>[];
   var from = 0;
-  for (final m in _inQuery.allMatches(q)) {
+  for (final m in _namesIn(_inQuery, q)) {
     _addWords(terms, q.substring(from, m.start), afterVehicle: from > 0);
     terms.add(_vehicleTerm(m));
     from = m.end;
@@ -223,7 +242,9 @@ List<_Term> _parse(String query) {
 /// is the next spelling half typed ("ดีแม็ก", "ดีแม็กซ", "ดีแม็กซ์"): dropped,
 /// so results do not blink away.
 void _addWords(List<_Term> terms, String part, {required bool afterVehicle}) {
-  final words = part.split(' ').expand((w) => w.split(_scriptEdge));
+  final words = part
+      .replaceAllMapped(_scriptEdge, (m) => '${m[0]} ')
+      .split(' ');
   for (final (i, w) in words.indexed) {
     if (w.isEmpty || (i == 0 && afterVehicle && _loneThai.hasMatch(w))) {
       continue;

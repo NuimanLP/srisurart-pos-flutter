@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
@@ -25,6 +26,7 @@ import 'package:srisurart_pos/presentation/widgets/app_shell.dart';
 import 'package:srisurart_pos/presentation/widgets/barcode_scan_button.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/checkout_actions.dart';
 
 void main() {
   setUpAll(() {
@@ -136,7 +138,10 @@ void main() {
               BlocProvider<PendingQuoteCubit>.value(value: pq),
               BlocProvider<CartCubit>.value(value: cart),
             ],
-            child: const MaterialApp(home: Scaffold(body: CheckoutScreen())),
+            child: MaterialApp(
+              theme: AppTheme.light, // where the 48 px of the buttons comes from
+              home: const Scaffold(body: CheckoutScreen()),
+            ),
           ),
         ),
       );
@@ -165,7 +170,11 @@ void main() {
 
         expectHit48(tester, find.byKey(Key('cart-price-${p.id}')));
         expectHit48(tester, find.byKey(Key('cart-price-reset-${p.id}')));
+        expectHit48(tester, find.byKey(const Key('bill-more')));
+        await openBillMenu(tester);
         expectHit48(tester, find.byKey(const Key('cart-clear-all')));
+        await tester.tapAt(const Offset(4, 4)); // close the menu
+        await tester.pumpAndSettle();
 
         // The +/- of THIS cart line's qty pill.
         final pill = find
@@ -205,13 +214,8 @@ void main() {
       await pumpCheckout(tester, const Size(1800, 2600), (_, _, db) async {
         final mech = (await db.select(db.mechanics).get()).first;
         final label = mech.nameTH ?? mech.name;
-        await tester.enterText(
-          find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
-          label,
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(label).last);
-        await tester.pumpAndSettle();
+        expectHit48(tester, find.byKey(const Key('pick-customer')));
+        await pickBillMechanic(tester, label);
         expectHit48(tester, find.byKey(const Key('mechanic-chip-clear')));
       });
     },
