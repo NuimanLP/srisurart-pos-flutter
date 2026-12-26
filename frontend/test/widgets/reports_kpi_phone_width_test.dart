@@ -155,7 +155,8 @@ void main() {
     final gridView = tester.widget<GridView>(kpiGrid);
     final delegate = gridView.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
     expect(delegate.crossAxisCount, 4);
-    expect(delegate.childAspectRatio, 2.2);
+    // 2.2:1 at this width; fixed since the ratio shrank the labels on an iPad.
+    expect(delegate.mainAxisExtent, 152);
 
     expectVisiblyLaidOut(tester, find.descendant(of: kpiGrid, matching: find.text('฿200')));
   });
