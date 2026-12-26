@@ -17,6 +17,7 @@ import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/network/api_exception.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api/api_returns_repository.dart';
+import 'package:srisurart_pos/data/repositories/bills_repository.dart';
 import 'package:srisurart_pos/data/repositories/returns_repository.dart';
 import 'package:srisurart_pos/data/services/doc_number_service.dart';
 import 'package:srisurart_pos/data/storage/token_storage.dart';
@@ -734,6 +735,57 @@ void main() {
       expect((jsonDecode(online.body) as Map)['id'], cn.id);
       expect((jsonDecode(op.payload) as Map)['id'], cn.id);
       expect(sync.currentStatus, SyncStatus.degraded);
+    });
+
+    group('BillHistorySync brings the note before its own answer is read', () {
+      late String id;
+      Future<int> stock() async => (await (db.select(
+        db.products,
+      )..where((t) => t.id.equals('tp1'))).getSingle()).stock;
+      Future<void> pulled() async {
+        id = (jsonDecode(sent.last.body) as Map)['id'] as String;
+        await db.into(db.returns).insert(noteFromWire(creditNote()..['id'] = id).ret);
+        await db.into(db.returnItems).insert(
+              ReturnItemsCompanion.insert(
+                returnId: id,
+                productId: 'tp1',
+                name: 'Brake Pad',
+                qty: 1,
+                price: 100,
+              ),
+            );
+      }
+
+      test('the answer arrives: one note, and the rest of it is written', () async {
+        final repo = offlineRepo((_) async {
+          await pulled();
+          return http.Response(
+            _ok(creditNote()..['id'] = id),
+            201,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+        await seedDevice();
+
+        expect((await repo.createReturn(oneBack)).cnNo, 'CN-00007');
+        expect(await db.select(db.returns).get(), hasLength(1));
+        expect(await db.select(db.returnItems).get(), hasLength(1));
+        expect(await stock(), 77);
+      });
+
+      test('the answer is lost: it is not refunded again offline', () async {
+        final repo = offlineRepo((_) async {
+          await pulled();
+          throw http.ClientException('socket dropped');
+        });
+        await seedDevice();
+        await openShift();
+
+        expect((await repo.createReturn(oneBack)).cnNo, 'CN-00007');
+        expect(await ops(), isEmpty);
+        expect(await db.select(db.returnItems).get(), hasLength(1));
+        expect(await stock(), 3);
+      });
     });
 
     test('#489: an online credit note then an offline one → server\'s last + 1', () async {

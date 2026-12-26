@@ -2,7 +2,7 @@
 // writes nothing, neither to the server nor to this device's cache.
 //
 // Drift build: this device's bills. API build ([ApiBillsRepository]): the
-// server's, because the cache only holds what this device sold.
+// server's, because `BillHistorySync` may not have filled the cache yet.
 
 import 'dart:math' as math;
 
@@ -142,7 +142,7 @@ class ApiBillsRepository extends BillsRepository {
     }
     return [
       for (final s in sales)
-        BillEntry(_billFromWire(s), returned: returned[s['id']] ?? const {}),
+        BillEntry(billFromWire(s), returned: returned[s['id']] ?? const {}),
     ];
   }
 
@@ -199,8 +199,8 @@ class ApiBillsRepository extends BillsRepository {
 }
 
 /// A `GET /sales` row → the row classes the screens read. Every value is the
-/// one stored with the bill.
-SaleWithItems _billFromWire(Map<String, dynamic> s) {
+/// one stored with the bill. A line's `rowId` is its `lineNo`.
+SaleWithItems billFromWire(Map<String, dynamic> s) {
   final id = s['id'] as String;
   return SaleWithItems(
     SaleRow(
@@ -236,6 +236,40 @@ SaleWithItems _billFromWire(Map<String, dynamic> s) {
           qty: i['qty'] as int,
           price: money(i['price']),
           costAtSale: moneyOrNull(i['costAtSale']),
+        ),
+    ],
+  );
+}
+
+/// A `GET /returns` row → the row classes the screens read, as [billFromWire].
+ReturnWithItems noteFromWire(Map<String, dynamic> r) {
+  final id = r['id'] as String;
+  return ReturnWithItems(
+    ReturnRow(
+      id: id,
+      cnNo: r['cnNo'] as String,
+      saleId: r['saleId'] as String,
+      receiptNo: r['receiptNo'] as String,
+      refundSubtotal: money(r['refundSubtotal']),
+      refundDiscount: money(r['refundDiscount']),
+      refundTotal: money(r['refundTotal']),
+      refundMethod: r['refundMethod'] as String,
+      reason: r['reason'] as String? ?? '',
+      customerId: r['customerId'] as String?,
+      mechanicId: r['mechanicId'] as String?,
+      mechanicName: r['mechanicName'] as String?,
+      date: stamp(r['date']),
+    ),
+    [
+      for (final i in (r['items'] as List).cast<Map<String, dynamic>>())
+        ReturnItemRow(
+          rowId: i['lineNo'] as int,
+          returnId: id,
+          productId: i['productId'] as String,
+          name: i['name'] as String,
+          qty: i['qty'] as int,
+          price: money(i['price']),
+          originalQty: i['originalQty'] as int?,
         ),
     ],
   );

@@ -87,6 +87,11 @@ class UnclearSaleStore {
     }
   }
 
+  /// The bills they are for, readable or not.
+  Future<Set<String>> ids() async => {
+    for (final row in await _rows().get()) row.key.substring(keyPrefix.length),
+  };
+
   /// Whether there is one, readable or not.
   Future<bool> exists() async => (await _rows().get()).isNotEmpty;
 

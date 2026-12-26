@@ -28,6 +28,7 @@ import '../repositories/repository_providers.dart';
 import '../../domain/reports/net_sales.dart'
     show NetSales, ReturnLite, TopItem, toReportLites;
 import '../widgets/app_button.dart';
+import '../widgets/bill_history_notice.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/loading_view.dart';
 import '../widgets/money_text.dart';
@@ -188,6 +189,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
             onChanged: (r) => setState(() {
               _range = r;
               _dataFuture = _loadData(r);
+            }),
+          ),
+          BillHistoryNotice(
+            onUpdated: () => setState(() {
+              _dataFuture = _loadData(_range);
             }),
           ),
           Expanded(

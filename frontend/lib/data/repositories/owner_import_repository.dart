@@ -17,8 +17,8 @@
 // This device then drops every cached row of the old data
 // (`AppDatabase.resetAfterServerImport`), pulls products / customers /
 // mechanics / settings from zero, copies the shop's bills and credit notes down
-// once (`GET /sales`, `GET /returns` — nothing else ever pulls history) and
-// re-reads its document counters. Other devices keep their old cache.
+// again (`BillHistorySync`) and re-reads its document counters. Other devices
+// keep their old cache.
 //
 // Ghost rows: from the moment the file is sent until that refresh succeeded,
 // app_meta [pendingImportKey] holds the job id. If the app is closed, the
@@ -40,7 +40,6 @@
 
 import 'dart:convert';
 
-import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/network/api_client.dart';
@@ -48,6 +47,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/utils/ids.dart';
 import '../db/database.dart';
 import '../services/tenant_cache_guard.dart';
+import '../sync/bill_history_sync.dart';
 import 'api/api_wire.dart';
 
 /// What a successful import left behind on this device.
@@ -66,6 +66,7 @@ class OwnerImportRepository {
     this._db, {
     this.pull,
     this.seedDocCounters,
+    BillHistorySync? history,
     this.pollInterval = const Duration(seconds: 2),
     this.maxPolls = 90,
     this.uploadTimeout = const Duration(minutes: 3),
@@ -73,7 +74,7 @@ class OwnerImportRepository {
     this.exportPollInterval = const Duration(seconds: 1),
     this.maxExportPolls = 180,
     this.downloadTimeout = const Duration(minutes: 10),
-  });
+  }) : _history = history ?? BillHistorySync(_db, _api);
 
   final ApiClient _api;
   final AppDatabase _db;
@@ -83,6 +84,9 @@ class OwnerImportRepository {
 
   /// `DocCounterSeeder.seed` — never throws.
   final Future<void> Function()? seedDocCounters;
+
+  /// The app's one bill-history pull; the reset empties its cursors with the bills.
+  final BillHistorySync _history;
 
   /// Poll cadence and cap: 90 × 2 s = 3 min, past the server's measured worst
   /// case (≈100 s for a 10 MiB file with two retries, tenant-import.service.ts).
@@ -106,9 +110,6 @@ class OwnerImportRepository {
 
   /// app_meta: the import job whose outcome this device has not applied yet.
   static const String pendingImportKey = 'pending_server_import';
-
-  /// `GET /sales` / `GET /returns` page size — the server's `MAX_LIMIT`.
-  static const int historyPageSize = 200;
 
   // 02_API_SCREENS.md §8.1.1 — agent ร่าง, awaiting the owner.
   static const String unsentWorkMessage =
@@ -316,136 +317,13 @@ class OwnerImportRepository {
       }
       await _db.resetAfterServerImport();
       await pull?.call();
-      await _pullHistory();
+      if (!await _history.run()) throw StateError('bill history incomplete');
       await seedDocCounters?.call();
       await _clearPending();
       return true;
     } catch (e) {
       debugPrint('owner import: refresh failed ($e) — retrying at the next sign-in');
       return false;
-    }
-  }
-
-  /// One copy of the shop's bills and credit notes into the emptied cache —
-  /// the screens that read history (sales list, reports, returns lookup) read
-  /// Drift only, and no pull brings history otherwise. Pages are newest
-  /// first, so a bill another device rings up meanwhile only shifts rows that
-  /// are fetched again (insert-or-ignore), never skipped. Stock and ledgers
-  /// are not touched: the catalogue / customer / mechanic pull owns them.
-  Future<void> _pullHistory() async {
-    final gen = _db.cacheGeneration;
-    await _pages('/api/v1/sales', (rows) async {
-      for (final r in rows) {
-        await _db.into(_db.sales).insert(
-              SalesCompanion.insert(
-                id: r['id'] as String,
-                receiptNo: r['receiptNo'] as String,
-                subtotal: money(r['subtotal']),
-                discount: Value(money(r['discount'])),
-                total: money(r['total']),
-                paymentMethod: r['paymentMethod'] as String,
-                customerId: Value(r['customerId'] as String?),
-                customerName: Value(r['customerName'] as String?),
-                mechanicId: Value(r['mechanicId'] as String?),
-                mechanicName: Value(r['mechanicName'] as String?),
-                mechanicDelta: Value(moneyOrNull(r['mechanicDelta'])),
-                pointsGranted: Value(r['pointsGranted'] as int? ?? 0),
-                date: stamp(r['date']),
-                voided: Value(r['voided'] as bool? ?? false),
-                voidedAt: Value(stampOrNull(r['voidedAt'])),
-                voidReason: Value(r['voidReason'] as String?),
-                soldOffline: Value(r['soldOffline'] as bool? ?? false),
-                shiftId: Value(r['shiftId'] as String?),
-                paymentAccountId: Value(r['paymentAccountId'] as String?),
-              ),
-              mode: InsertMode.insertOrIgnore,
-            );
-        if ((await (_db.select(_db.saleItems)
-                  ..where((t) => t.saleId.equals(r['id'] as String))
-                  ..limit(1))
-                .get())
-            .isNotEmpty) {
-          continue;
-        }
-        for (final l in _lines(r)) {
-          await _db.into(_db.saleItems).insert(SaleItemsCompanion.insert(
-                saleId: r['id'] as String,
-                productId: l['productId'] as String,
-                partNo: Value(l['partNo'] as String?),
-                name: l['name'] as String,
-                nameTH: Value(l['nameTH'] as String?),
-                qty: l['qty'] as int,
-                price: money(l['price']),
-                costAtSale: Value(moneyOrNull(l['costAtSale'])),
-              ));
-        }
-      }
-    }, gen);
-    await _pages('/api/v1/returns', (rows) async {
-      for (final r in rows) {
-        await _db.into(_db.returns).insert(
-              ReturnsCompanion.insert(
-                id: r['id'] as String,
-                cnNo: r['cnNo'] as String,
-                saleId: r['saleId'] as String,
-                receiptNo: r['receiptNo'] as String,
-                refundSubtotal: money(r['refundSubtotal']),
-                refundDiscount: money(r['refundDiscount']),
-                refundTotal: money(r['refundTotal']),
-                refundMethod: r['refundMethod'] as String,
-                reason: Value(r['reason'] as String? ?? ''),
-                customerId: Value(r['customerId'] as String?),
-                mechanicId: Value(r['mechanicId'] as String?),
-                mechanicName: Value(r['mechanicName'] as String?),
-                date: stamp(r['date']),
-              ),
-              mode: InsertMode.insertOrIgnore,
-            );
-        if ((await (_db.select(_db.returnItems)
-                  ..where((t) => t.returnId.equals(r['id'] as String))
-                  ..limit(1))
-                .get())
-            .isNotEmpty) {
-          continue;
-        }
-        for (final l in _lines(r)) {
-          await _db.into(_db.returnItems).insert(ReturnItemsCompanion.insert(
-                returnId: r['id'] as String,
-                productId: l['productId'] as String,
-                name: l['name'] as String,
-                qty: l['qty'] as int,
-                price: money(l['price']),
-                originalQty: Value(l['originalQty'] as int?),
-              ));
-        }
-      }
-    }, gen);
-  }
-
-  static List<Map<String, dynamic>> _lines(Map<String, dynamic> r) =>
-      (r['items'] as List? ?? const [])
-          .map((e) => (e as Map).cast<String, dynamic>())
-          .toList()
-        ..sort((a, b) => (a['lineNo'] as int? ?? 0).compareTo(b['lineNo'] as int? ?? 0));
-
-  /// Every page of a `Paginated` list, each written in one cache transaction
-  /// fenced by [gen] (a tenant switch mid-way writes nothing more).
-  Future<void> _pages(
-    String path,
-    Future<void> Function(List<Map<String, dynamic>> rows) write,
-    int gen,
-  ) async {
-    for (var page = 1;; page++) {
-      final res = await _api.getPaginated(path, queryParameters: {
-        'page': '$page',
-        'limit': '$historyPageSize',
-      });
-      final rows = res.data.map((e) => (e as Map).cast<String, dynamic>()).toList();
-      if (!await _db.writeCacheIfCurrent(gen, () => write(rows))) {
-        throw StateError('cache reset during the history pull');
-      }
-      final total = (res.meta['total'] as num?)?.toInt() ?? 0;
-      if (rows.length < historyPageSize || page * historyPageSize >= total) return;
     }
   }
 

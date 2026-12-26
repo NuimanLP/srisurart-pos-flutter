@@ -6,9 +6,8 @@
 // export tab's own `_download` (BOM + csvSafe + quote-escape + saved-file
 // dialog). The figures come from `domain/reports/sales_tax_report.dart`; this
 // file only loads the rows through repositories and lays them out, so it
-// reads the same on the Drift build and the API build (local Drift rows —
-// bills from another device that never reached this cache are not in it; the
-// shop has one till).
+// reads the same on the Drift build and the API build (local Drift rows, which
+// `BillHistorySync` fills there; while some are missing, screen and CSV say so).
 //
 // A helper for filing, not a tax document: it never prints the words of an
 // abbreviated tax invoice (that waits on ภ.พ.06, doc §8 O1). Every Thai string
@@ -27,6 +26,8 @@ import '../../data/repositories/returns_repository.dart';
 import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../domain/reports/sales_tax_report.dart';
+import '../repositories/repository_providers.dart';
+import 'bill_history_notice.dart';
 import 'thai_format.dart';
 
 /// The disclaimer shown on screen and written into the CSV — agent ร่าง.
@@ -71,10 +72,13 @@ String _remark(SalesTaxLine l) {
 /// rate, disclaimer), one row per line (N89 columns — buyer columns stay
 /// empty: day lines need none, a credit note's buyer is not recorded), then
 /// the ภ.พ.30 figures.
+///
+/// [incomplete]: not every bill of the shop was on this device; the file says so.
 List<List<Object?>> salesTaxCsvRows(
   SalesTaxReport report,
-  SettingsRowData settings,
-) {
+  SettingsRowData settings, {
+  bool incomplete = false,
+}) {
   final taxId = (settings.taxId ?? '').trim();
   final branch = branchLabel(settings.branchNo);
   return [
@@ -86,6 +90,7 @@ List<List<Object?>> salesTaxCsvRows(
     ['อัตราภาษี', '${formatRate(report.taxRate)}%'],
     ['อัตราภาษีที่ใช้คำนวณ', salesTaxRateNote(report.taxRate)],
     ['หมายเหตุ', salesTaxDisclaimer],
+    if (incomplete) ['หมายเหตุ', billHistoryIncomplete],
     ['การคำนวณ', _roundingNote(report.taxRate)],
     [],
     [
@@ -226,6 +231,11 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
         const SizedBox(height: 12),
         _Disclaimer(),
         const SizedBox(height: 12),
+        BillHistoryNotice(
+          onUpdated: () => setState(() {
+            _future = _load();
+          }),
+        ),
         Row(
           children: [
             IconButton(
@@ -269,7 +279,11 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
             return _ReportBody(
               loaded: snap.data!,
               onDownload: () => widget.onDownloadCsv(
-                salesTaxCsvRows(snap.data!.report, snap.data!.settings),
+                salesTaxCsvRows(
+                  snap.data!.report,
+                  snap.data!.settings,
+                  incomplete: billHistoryOf(context)?.upToDate.value == false,
+                ),
                 'sales-tax-${monthKey(_month)}.csv',
               ),
             );
