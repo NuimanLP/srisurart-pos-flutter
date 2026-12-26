@@ -121,6 +121,9 @@ class ApiShiftsRepository implements ShiftsRepository {
   Future<ShiftWithEntries?> getCashDrawer() => drift.getCashDrawer();
 
   @override
+  Stream<bool> watchShiftOpen() => drift.watchShiftOpen();
+
+  @override
   Future<List<ShiftWithEntries>> getShiftHistory() => drift.getShiftHistory();
 
   /// A read of the local cache — the same number the screen shows.

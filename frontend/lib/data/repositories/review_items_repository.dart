@@ -26,6 +26,15 @@ class ReviewItemsRepository {
         .toList();
   }
 
+  /// How many items are pending, without fetching them.
+  Future<int> countPending() async {
+    final res = await rethrowCounterError(() => _apiClient.getPaginated(
+      '/api/v1/review-items',
+      queryParameters: {'status': 'pending', 'page': '1', 'limit': '1'},
+    ));
+    return res.total;
+  }
+
   Future<void> markReviewed(String id) async {
     await rethrowCounterError(() => _apiClient.post(
       '/api/v1/review-items/$id/reviewed',

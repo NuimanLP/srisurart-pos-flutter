@@ -565,6 +565,8 @@ final Map<String, _Call> _cases = {
   'DevicesRepository.retireDevice': (w) =>
       DevicesRepository(w.api).retireDevice(deviceId: 'd1'),
   'ReviewItemsRepository.listPending': (w) => ReviewItemsRepository(w.api).listPending(),
+  'ReviewItemsRepository.countPending': (w) =>
+      ReviewItemsRepository(w.api).countPending(),
   'OwnerImportRepository.importBackup': (w) =>
       OwnerImportRepository(w.api, w.db, pollInterval: Duration.zero, maxPolls: 2)
           .importBackup(const {'__meta': {'version': 2}}, confirmShopName: 'ร้าน'),

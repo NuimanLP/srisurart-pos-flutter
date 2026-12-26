@@ -6,7 +6,7 @@
 //     guess didn't match reality once the topbar's real height (safe-area top
 //     padding + its 3px bottom border) was accounted for.
 // (b) `/devices` is reachable via go_router but isn't one of the 12
-//     `_destinations`, so the old `_selectedIndex` fallback (`idx < 0 ? 0 :
+//     `_destinations` (five places since UX stage D), so the old `_selectedIndex` fallback (`idx < 0 ? 0 :
 //     idx`) highlighted "ขายสินค้า" (index 0) on a route that isn't even in
 //     the menu.
 //
