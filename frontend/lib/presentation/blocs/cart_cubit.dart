@@ -47,7 +47,7 @@ class CartLine {
 }
 
 /// The rest of an open bill, which lives in the checkout screen: kept here
-/// while the counter goes to the cash drawer and back.
+/// while the counter goes to the cash drawer and back, or while it is saved.
 class CheckoutDraft {
   final CustomerRow? customer;
   final MechanicRow? mechanic;
@@ -95,17 +95,60 @@ class CartCubit extends Cubit<List<CartLine>> {
 
   void keepDraft(CheckoutDraft draft) => _draft = draft;
 
-  /// The kept draft, once.
+  /// The kept draft, once; while [saving] as often as a screen opens.
   CheckoutDraft? takeDraft() {
     final draft = _draft;
-    _draft = null;
+    if (!saving) _draft = null;
     return draft;
+  }
+
+  // ── Saving ──
+  //
+  // Kept here because a save outlives the screen that started it: a screen
+  // opened meanwhile must not sell, or change, the same bill again.
+
+  /// The lines of the bill being saved: the very list, as its identity.
+  List<CartLine>? _saving;
+
+  /// This bill is on its way: nothing may change it, sell it or replace it.
+  bool get saving => _saving != null;
+
+  /// Scanned codes that wait for a dialog, a save or the product list.
+  final heldScans = <String>[];
+
+  /// What a save has to say that ended after its screen was left.
+  ({String text, bool sold})? saveNote;
+
+  /// Locks the bill; returns its lines, which [endSaving] wants back.
+  List<CartLine> startSaving(CheckoutDraft draft) {
+    _draft = draft;
+    final bill = _saving = List.of(state);
+    emit(bill);
+    return bill;
+  }
+
+  bool isSaving(List<CartLine> bill) => identical(_saving, bill);
+
+  /// Unlocks [bill], and clears it when [sold]. False, with nothing touched,
+  /// when it is no longer the bill in the cart (signed out meanwhile).
+  bool endSaving(List<CartLine> bill, {required bool sold}) {
+    if (!isSaving(bill)) return false;
+    _saving = null;
+    sold ? clear() : emit(List.of(bill));
+    return true;
   }
 
   void clear() {
     _quoteId = null;
     _draft = null;
+    _saving = null;
     emit(const []);
+  }
+
+  /// The till is handed over: nothing of the last person's bill stays.
+  void signedOut() {
+    heldScans.clear();
+    clear();
   }
 
   void setLines(List<CartLine> lines, {String? quoteId}) {

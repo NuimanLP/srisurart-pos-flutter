@@ -63,7 +63,7 @@ class _SrisurartAppState extends State<SrisurartApp> {
       final quote = context.read<PendingQuoteCubit>();
       _signOutSub = auth.stream.listen((s) {
         if (s is Unauthenticated && s.signedOut) {
-          cart.clear();
+          cart.signedOut();
           quote.clear();
         }
       });

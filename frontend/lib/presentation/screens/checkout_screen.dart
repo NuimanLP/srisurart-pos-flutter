@@ -104,8 +104,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // Products and bill side by side; set by the layout, read by the shortcuts.
   bool _twoPane = false;
 
-  // Scanned codes waiting for a dialog or a save to finish ([_onScan]).
-  final _heldScans = <String>[];
+  // The dialog that the held scans wait for ([_releaseScans]).
   Route<Object?>? _awaited;
 
   String _category = allCategories;
@@ -129,7 +128,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   double _discountAmount = 0;
   bool _discountIsPct = false;
   double _discountPct = 0;
-  bool _submitting = false;
   bool _parkedBusy = false;
   String? _priceWarning;
   bool _warningIsInfo = false; // a plain notice, not a problem
@@ -161,8 +159,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _loadCategories();
     _refreshParked();
     final draft = _cart.takeDraft();
-    // A staged quote replaces the bill, so nothing of the old one stays.
-    if (draft != null && context.read<PendingQuoteCubit>().state == null) {
+    // A staged quote replaces the bill, so nothing of the old one stays — but
+    // it waits for one that is being saved, or whose save failed.
+    if (draft != null &&
+        (_submitting ||
+            _cart.saveNote != null ||
+            context.read<PendingQuoteCubit>().state == null)) {
       _restoreDraft(draft);
     }
     _noShiftSub = context
@@ -177,8 +179,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
     // A quote staged by QuotesManager (convert/edit) is consumed once on mount.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _maybeConsumePendingQuote();
+      if (mounted) _onCart(opened: true);
     });
+  }
+
+  /// After every change of the cart: what had to wait for a save goes on.
+  void _onCart({bool opened = false}) {
+    if (_submitting) return;
+    _cart.takeDraft(); // this screen holds the details now
+    final note = _cart.saveNote;
+    _cart.saveNote = null;
+    if (note != null && note.sold) {
+      _clearSaleState();
+      _refreshAfterSale();
+      _warn(note.text, info: true);
+    } else if (note != null) {
+      _alert(note.text);
+    }
+    if (_cart.state.isEmpty || (opened && note == null)) {
+      _maybeConsumePendingQuote();
+    }
+    _releaseScans();
   }
 
   Future<void> _loadCategories() async {
@@ -318,21 +339,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// To the cash drawer with a bill open: this screen is rebuilt on the way
   /// back, so what it holds is kept with the cart.
   void _goToCashDrawer() {
-    _cart.keepDraft(
-      CheckoutDraft(
-        customer: _selectedCustomer,
-        mechanic: _selectedMechanic,
-        discountAmount: _discountAmount,
-        discountIsPct: _discountIsPct,
-        discountPct: _discountPct,
-        discountText: _discountCtrl.text,
-        payMethod: _payMethod,
-        payAccountId: _payAccountId,
-        cashText: _cashText,
-      ),
-    );
+    _cart.keepDraft(_draft());
     context.go(AppRoutes.cashDrawer);
   }
+
+  CheckoutDraft _draft() => CheckoutDraft(
+    customer: _selectedCustomer,
+    mechanic: _selectedMechanic,
+    discountAmount: _discountAmount,
+    discountIsPct: _discountIsPct,
+    discountPct: _discountPct,
+    discountText: _discountCtrl.text,
+    payMethod: _payMethod,
+    payAccountId: _payAccountId,
+    cashText: _cashText,
+  );
 
   void _restoreDraft(CheckoutDraft d) {
     _selectedCustomer = d.customer;
@@ -344,6 +365,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _payMethod = d.payMethod;
     _payAccountId = d.payAccountId;
     _cashText = d.cashText;
+    _paying = _submitting; // back where it was left, locked
     unawaited(_refreshRestoredPeople());
   }
 
@@ -438,6 +460,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   CartCubit get _cart => context.read<CartCubit>();
 
+  /// This bill is being saved, by this screen or by one that was left.
+  bool get _submitting => _cart.saving;
+
   // ── Re-validate a saved item list against CURRENT stock. ──
   ({List<CartLine> safe, List<String> issues}) _validateItems(
     List<CartLine> items,
@@ -473,7 +498,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // provider. The provider is cleared up-front and guarded by a flag so a
   // rebuild or the build-time listener can never double-load.
   Future<void> _maybeConsumePendingQuote() async {
-    if (_consumingPendingQuote) return;
+    if (_consumingPendingQuote || _submitting) return;
     final pendingQuoteCubit = context.read<PendingQuoteCubit>();
     final pending = pendingQuoteCubit.state;
     if (pending == null) return;
@@ -878,8 +903,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final settingsRepo = context.read<SettingsRepository>();
     final customersRepo = context.read<CustomersRepository>();
     final cartCubit = _cart;
-    final cart = cartCubit.state;
-    if (_submitting || cart.isEmpty) return;
+    if (_submitting || cartCubit.state.isEmpty) return;
     final subtotal = _subtotal;
     final total = _total;
     final discount = _discount;
@@ -888,13 +912,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // The pay button is disabled then, and says how much is missing.
     if (_payMethod == 'เงินสด' && change < 0) return;
 
-    // From here until the receipt is closed the bill cannot change: scans are
-    // held ([_onScan]). Before the questions, so that a second press in the
-    // same frame cannot ask again and save the bill twice.
-    setState(() => _submitting = true);
+    final cash = round2(total + change);
+    final customer = _selectedCustomer;
+    final payMethod = _payMethod;
+    final quoteId = cartCubit.quoteId;
+    final mechanicDelta = round2(cartCubit.mechanicDelta);
+
+    // From here until it is saved the bill cannot change: scans are held
+    // ([_onScan]). Before the questions, so that a second press in the same
+    // frame cannot ask again and save the bill twice.
+    final cart = cartCubit.startSaving(_draft());
+    SaleRow? sale;
+    late final SettingsRowData settings;
     try {
       if (!await _maySell()) return;
-      final cash = round2(total + change);
       if (_payMethod == 'เงินสด' &&
           isImplausibleCash(cash, total) &&
           !await _confirmCash(cash, total)) {
@@ -919,7 +950,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         }
       }
 
-      final mechanicDelta = round2(_cart.mechanicDelta);
       SaleInput buildInput(bool override) => SaleInput(
         subtotal: subtotal,
         discount: discount,
@@ -931,7 +961,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         mechanicName: _selectedMechanic?.nameTH,
         mechanicDelta: _selectedMechanic != null ? mechanicDelta : null,
         overrideCreditLimit: override,
-        quoteId: _cart.quoteId,
+        quoteId: quoteId,
         paymentAccountId: _saleAccountId,
         items: [
           for (final it in cart)
@@ -968,81 +998,91 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           final serverNewBal = _detailMoney(d is Map ? d['newBalance'] : null);
           final serverLimit = _detailMoney(d is Map ? d['creditLimit'] : null);
           if (serverNewBal == null || serverLimit == null) rethrow;
+          if (!mounted) rethrow; // nobody here to ask
           if (!await _confirmOverLimit(serverNewBal, serverLimit)) return null;
           return await salesRepo.saveSale(buildInput(true));
         }
       }
 
-      final sale = await submit();
-      if (sale == null) return;
+      // Before the sale: after it, nothing may stand in the way of the bill
+      // being cleared.
+      settings = await settingsRepo.getSettings();
+      sale = await submit();
+    } catch (e) {
+      var text = _msg(e);
+      if (cartCubit.isSaving(cart) && cartCubit.heldScans.isNotEmpty) {
+        // Not added: whether the server has this bill can be unknown, and only
+        // the same bill can be sent again without selling it twice.
+        // agent ร่าง — owner approval
+        text +=
+            '\n\nสแกนระหว่างบันทึก ยังไม่ได้เพิ่ม: '
+            '${cartCubit.heldScans.join(', ')}';
+        cartCubit.heldScans.clear();
+      }
       if (!mounted) {
-        // Left the screen while it was being saved: the bill is sold, so it
-        // must not wait in the cart to be sold again.
-        cartCubit.clear();
+        cartCubit.saveNote = (
+          // agent ร่าง — owner approval (บิล ฿…)
+          text: 'ขายไม่สำเร็จ (บิล ${baht(total)}): $text',
+          sold: false,
+        );
         return;
       }
-
-      // Build receipt context from the just-completed sale (cart + cash/change).
-      final receiptLines = [
-        for (final it in cart)
-          ReceiptLine(
-            name: it.name,
-            nameTH: it.nameTH,
-            partNo: it.partNo,
-            qty: it.qty,
-            price: it.price,
-          ),
-      ];
-      final settings = await settingsRepo.getSettings();
-      // Re-fetch customer for updated point balance after the sale.
-      int? custPoints;
-      String? custName = _selectedCustomer?.nameTH;
-      if (_selectedCustomer != null) {
-        final all = await customersRepo.getCustomers();
-        final c = all.where((x) => x.id == _selectedCustomer!.id).firstOrNull;
-        custPoints = c?.points ?? _selectedCustomer!.points;
-        custName = c?.nameTH ?? custName;
-      }
-      final receiptData = ReceiptData(
-        sale: sale,
-        items: receiptLines,
-        settings: settings,
-        customerName: custName,
-        customerPoints: custPoints,
-        cashReceived: _payMethod == 'เงินสด'
-            ? cash
-            : (_payMethod == 'เครดิตช่าง' ? 0 : total),
-        change: _payMethod == 'เงินสด' ? change : 0,
-      );
-
-      // Reset sale state (mirrors JS post-checkout reset).
-      _clearSaleState();
-      if (!mounted) return;
-      _refreshAfterSale();
-      await showReceiptDialog(context, receiptData);
-      _focusScanField(); // ready for the next customer
-    } catch (e) {
-      if (!mounted) return;
       unawaited(_loadProducts());
       if (isDeviceRoleRefusal(e)) {
         // The server's word for the same thing (#476): not a dead end.
         await showNotPosDeviceDialog(context);
       } else {
-        // Not added: whether the server has this bill can be unknown, and only
-        // the same bill can be sent again without selling it twice.
-        final notAdded = _heldScans.isEmpty
-            ? ''
-            // agent ร่าง — owner approval
-            : '\n\nสแกนระหว่างบันทึก ยังไม่ได้เพิ่ม: ${_heldScans.join(', ')}';
-        _heldScans.clear();
-        _alert('ขายไม่สำเร็จ: ${_msg(e)}$notAdded');
+        _alert('ขายไม่สำเร็จ: $text');
       }
     } finally {
-      if (mounted) {
-        setState(() => _submitting = false);
-        _releaseScans();
+      if (cartCubit.endSaving(cart, sold: sale != null) &&
+          sale != null &&
+          !mounted) {
+        cartCubit.saveNote = (
+          text: 'ขายสำเร็จ ${baht(total)}', // agent ร่าง — owner approval
+          sold: true,
+        );
       }
     }
+    if (sale == null || !mounted) return;
+
+    _clearSaleState();
+    _refreshAfterSale();
+    // Read again for the points after the sale.
+    var after = customer;
+    if (customer != null) {
+      try {
+        final all = await customersRepo.getCustomers();
+        after = all.where((x) => x.id == customer.id).firstOrNull ?? customer;
+      } catch (_) {
+        // The bill is sold: the receipt goes out with the points as loaded.
+      }
+      if (!mounted) return;
+    }
+    await showReceiptDialog(
+      context,
+      ReceiptData(
+        sale: sale,
+        items: [
+          for (final it in cart)
+            ReceiptLine(
+              name: it.name,
+              nameTH: it.nameTH,
+              partNo: it.partNo,
+              qty: it.qty,
+              price: it.price,
+            ),
+        ],
+        settings: settings,
+        customerName: after?.nameTH,
+        customerPoints: after?.points,
+        cashReceived: payMethod == 'เงินสด'
+            ? cash
+            : (payMethod == 'เครดิตช่าง' ? 0 : total),
+        change: payMethod == 'เงินสด' ? change : 0,
+      ),
+    );
+    if (mounted) _focusScanField(); // ready for the next customer
   }
 
   /// 'ยืนยันขายเครดิต?' — the one dialog that authorises a bill over a
@@ -1172,7 +1212,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// loaded. A bill must not change under a question or a save; a question
   /// asked before the save ends with "no", so that the item gets on this bill.
   void _onScan(String code) {
-    _heldScans.add(code);
+    _cart.heldScans.add(code);
     final question = _payQuestion;
     if (question != null && question.mounted) {
       _payQuestion = null; // a second pop would take the screen below
@@ -1206,7 +1246,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   void _releaseScans() {
-    if (!mounted || _heldScans.isEmpty || _submitting || _products == null) {
+    if (!mounted ||
+        _cart.heldScans.isEmpty ||
+        _submitting ||
+        _products == null) {
       return;
     }
     final overlay = _overlay();
@@ -1220,7 +1263,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
       return;
     }
-    _addByCode(_heldScans.removeAt(0));
+    _addByCode(_cart.heldScans.removeAt(0));
     _releaseScans(); // the next one waits if this one opened a dialog
   }
 
@@ -1296,37 +1339,40 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       listener: (context, state) {
         if (state != null) _maybeConsumePendingQuote();
       },
-      child: ScanCatcher(
-        onScan: _onScan,
-        // Android's back button leaves the payment step, not the app.
-        child: PopScope(
-          canPop: !paying,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && !_submitting) _closePayment();
-          },
-          // Desktop keys: F2 = back to the scan field, F9 = the pay button
-          // (the same handler and guards as a tap; in the payment step it is
-          // the confirm button). Two-pane only, where the bill and its total
-          // are on screen when the key is pressed.
-          child: CallbackShortcuts(
-            bindings: {
-              const SingleActivator(LogicalKeyboardKey.f2): () {
-                if (_twoPane && !_paying) _searchFocus.requestFocus();
-              },
-              // A held key must not run through both steps. Not while a line
-              // price is being edited: a click on the pay button commits that
-              // edit first (onTapOutside), a key press would not — the bill
-              // would go out at the old price.
-              const SingleActivator(
-                LogicalKeyboardKey.f9,
-                includeRepeats: false,
-              ): () {
-                if (_twoPane && !_paying && _editingPriceId == null) {
-                  _openPayment();
-                }
-              },
+      child: BlocListener<CartCubit, List<CartLine>>(
+        listener: (_, _) => _onCart(),
+        child: ScanCatcher(
+          onScan: _onScan,
+          // Android's back button leaves the payment step, not the app.
+          child: PopScope(
+            canPop: !paying,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop && !_submitting) _closePayment();
             },
-            child: _scaffold(cart, paying),
+            // Desktop keys: F2 = back to the scan field, F9 = the pay button
+            // (the same handler and guards as a tap; in the payment step it is
+            // the confirm button). Two-pane only, where the bill and its total
+            // are on screen when the key is pressed.
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.f2): () {
+                  if (_twoPane && !_paying) _searchFocus.requestFocus();
+                },
+                // A held key must not run through both steps. Not while a line
+                // price is being edited: a click on the pay button commits that
+                // edit first (onTapOutside), a key press would not — the bill
+                // would go out at the old price.
+                const SingleActivator(
+                  LogicalKeyboardKey.f9,
+                  includeRepeats: false,
+                ): () {
+                  if (_twoPane && !_paying && _editingPriceId == null) {
+                    _openPayment();
+                  }
+                },
+              },
+              child: _scaffold(cart, paying),
+            ),
           ),
         ),
       ),
