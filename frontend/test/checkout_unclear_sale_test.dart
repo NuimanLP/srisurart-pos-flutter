@@ -152,6 +152,10 @@ void main() {
 
   Future<http.Response> lost(http.Request _) async => http.Response('', 504);
 
+  /// The server cannot say what became of a bill either.
+  Future<http.Response> down(http.Request _) async =>
+      FakeSalesServer.error(500, 'INTERNAL');
+
   List<String> bill() => [for (final l in cart.state) l.productId];
 
   testWidgets('recorded: found out at once, the bill is cleared and its '
@@ -183,13 +187,59 @@ void main() {
     });
   });
 
-  testWidgets('not there yet: sent again as it was, one bill', (tester) async {
+  testWidgets('not recorded: found out at once, nobody is asked, and it is sold '
+      'again', (tester) async {
     await run(tester, () async {
       server.nextPost = lost;
       await sell(tester, a);
+      expect(dialog, findsNothing);
+      expect(find.textContaining('ขายไม่สำเร็จ'), findsOneWidget);
+      await press(tester, 'ตกลง');
+      expect(bill(), [a.id]);
+      expect(banner, findsNothing);
+      await confirmPayment(tester);
+      await wait(tester);
+      expect(find.byType(ReceiptView), findsOneWidget);
+      expect(server.sentPairs, hasLength(2));
+      expect(server.totals, [a.price.toStringAsFixed(2)]);
+    });
+  });
+
+  // No clock has a say in it: this one jumps by hours between two answers.
+  testWidgets("the server's clock jumps while the lost request still runs: it "
+      'cannot become a second bill', (tester) async {
+    await run(tester, () async {
+      late http.Request held;
+      server.nextPost = (req) async {
+        held = req;
+        return http.Response('', 504, headers: {
+          'date': 'Sat, 26 Dec 2026 02:00:00 GMT',
+        });
+      };
+      server.onSettle = (_) async => http.Response('', 504, headers: {
+        'date': 'Sat, 26 Dec 2026 09:00:00 GMT',
+      });
+      await sell(tester, a);
+      await press(tester, 'ตรวจสอบอีกครั้ง');
+      expect(dialog, findsOneWidget); // hours later by that clock: still unclear
+
+      server.onSettle = null;
+      await press(tester, 'ตรวจสอบอีกครั้ง');
+      await press(tester, 'ตกลง');
+      await confirmPayment(tester);
+      await wait(tester);
+      expect(server.post(held).statusCode, 409);
+      expect(server.totals, [a.price.toStringAsFixed(2)]);
+    });
+  });
+
+  testWidgets('nobody can say: sent again as it was, one bill', (tester) async {
+    await run(tester, () async {
+      server
+        ..nextPost = lost
+        ..onSettle = down;
+      await sell(tester, a);
       expect(dialog, findsOneWidget);
-      expect(find.textContaining('ระบบยังไม่พบบิลนี้'), findsOneWidget);
-      expect(find.textContaining('6 นาที'), findsOneWidget);
       await press(tester, 'ส่งบิลเดิมอีกครั้ง');
       expect(find.byType(ReceiptView), findsOneWidget);
       expect(cart.state, isEmpty);
@@ -198,10 +248,12 @@ void main() {
     });
   });
 
-  testWidgets('1b: put off, it is out of the cart, and nothing is sold before '
-      'it is settled', (tester) async {
+  testWidgets('1b: put off, it is out of the cart; settled later, the next bill '
+      'is not touched', (tester) async {
     await run(tester, () async {
-      server.nextPost = lost;
+      server
+        ..nextPost = lost
+        ..onSettle = down;
       await sell(tester, a);
       await press(tester, 'ไว้ทีหลัง');
       expect(cart.state, isEmpty);
@@ -209,10 +261,8 @@ void main() {
 
       cart.add(b);
       await wait(tester);
-      await openPayment(tester);
-      await wait(tester);
+      await press(tester, 'ตรวจสอบบิล');
       expect(dialog, findsOneWidget);
-      expect(find.byType(PaymentStep), findsNothing);
       await press(tester, 'ส่งบิลเดิมอีกครั้ง');
       await press(tester, 'ปิด');
       expect(bill(), [b.id]); // the other bill was not touched
@@ -225,10 +275,63 @@ void main() {
     });
   });
 
+  for (final same in [true, false]) {
+    testWidgets('put off, then not recorded, with ${same ? 'the same' : 'other'} '
+        'goods in the cart: parked, ${same ? 'and warned' : 'no warning'}', (
+      tester,
+    ) async {
+      await run(tester, () async {
+        server
+          ..nextPost = lost
+          ..onSettle = down;
+        await sell(tester, a);
+        await press(tester, 'ไว้ทีหลัง');
+        cart.add(same ? a : b);
+        await wait(tester);
+        server.onSettle = null;
+        await press(tester, 'ตรวจสอบบิล');
+        expect(find.textContaining('ไว้ใน "บิลที่พัก" แล้ว'), findsOneWidget);
+        expect(
+          find.textContaining('อย่าขายซ้ำ'),
+          same ? findsOneWidget : findsNothing,
+        );
+        expect(await ParkedRepository(db).getParked(), hasLength(1));
+        expect(bill(), [same ? a.id : b.id]);
+      });
+    });
+  }
+
+  testWidgets('what is stored of it is damaged: it can be asked about, not sent '
+      'again, and other sales go on', (tester) async {
+    await run(tester, () async {
+      server.onSettle = down;
+      await db.into(db.appMeta).insert(
+        AppMetaCompanion.insert(
+          key: 'unclear_sale:x',
+          value: '{"key":"k1","body":null}',
+        ),
+      );
+      await load(tester);
+      expect(dialog, findsOneWidget);
+      expect(find.text('ส่งบิลเดิมอีกครั้ง'), findsNothing);
+      await press(tester, 'ไว้ทีหลัง');
+      expect(banner, findsOneWidget);
+      await sell(tester, a);
+      await press(tester, 'ปิด');
+      server.onSettle = null;
+      await press(tester, 'ตรวจสอบบิล');
+      expect(find.textContaining('ระบบไม่ได้บันทึกบิลนี้'), findsOneWidget);
+      await press(tester, 'ตกลง');
+      expect(banner, findsNothing);
+    });
+  });
+
   testWidgets('put off, and the next customer buys the same goods: the first '
       'bill does not take the second one with it', (tester) async {
     await run(tester, () async {
-      server.nextPost = lost;
+      server
+        ..nextPost = lost
+        ..onSettle = down;
       await sell(tester, a);
       await press(tester, 'ไว้ทีหลัง');
       cart.add(a);
@@ -272,6 +375,7 @@ void main() {
       ) async {
         await run(tester, () async {
           late http.Request first;
+          server.onSettle = down;
           server.nextPost = (req) {
             first = req;
             return lost(req);
@@ -293,7 +397,7 @@ void main() {
 
           till.isOffline = false;
           settings.broken = false;
-          server.later(ApiSalesRepository.notRunningAfter);
+          server.onSettle = null;
           if (recorded) server.post(first);
           await press(tester, 'ตรวจสอบบิล');
           if (recorded) {
@@ -340,9 +444,11 @@ void main() {
   testWidgets('surely not recorded, still in the cart: it stays there and is '
       'sold as a new bill', (tester) async {
     await run(tester, () async {
-      server.nextPost = lost;
+      server
+        ..nextPost = lost
+        ..onSettle = down;
       await sell(tester, a);
-      server.later(ApiSalesRepository.notRunningAfter);
+      server.onSettle = null;
       await press(tester, 'ตรวจสอบอีกครั้ง');
       expect(dialog, findsNothing);
       expect(
@@ -363,9 +469,11 @@ void main() {
   testWidgets('surely not recorded, after a refresh: given back as a parked '
       'bill', (tester) async {
     await run(tester, () async {
-      server.nextPost = lost;
+      server
+        ..nextPost = lost
+        ..onSettle = down;
       await sell(tester, a);
-      server.later(ApiSalesRepository.notRunningAfter);
+      server.onSettle = null;
       await load(tester);
       expect(find.textContaining('ไว้ใน "บิลที่พัก" แล้ว'), findsOneWidget);
       final row = (await ParkedRepository(db).getParked()).single;
@@ -404,7 +512,7 @@ void main() {
       final answer = Completer<void>();
       server
         ..nextPost = lost
-        ..onGet = (_) async {
+        ..onSettle = (_) async {
           await answer.future;
           return FakeSalesServer.error(401, 'UNAUTHORIZED');
         };
@@ -429,6 +537,7 @@ void main() {
         await run(tester, () async {
           late http.Request sent;
           final answer = Completer<http.Response>();
+          server.onSettle = down;
           server.nextPost = (req) {
             sent = req;
             return answer.future;
@@ -454,15 +563,12 @@ void main() {
           if (how != 'not recorded') server.post(sent);
           if (how == 'voided') server.bills.values.single['voided'] = true;
 
+          server.onSettle = null;
           final here = onSellScreen;
           onSellScreen = ValueNotifier(true);
           final other = tab(CartCubit());
           await tester.pumpWidget(other);
           await wait(tester);
-          if (how == 'not recorded') {
-            server.later(ApiSalesRepository.notRunningAfter);
-            await press(tester, 'ตรวจสอบอีกครั้ง');
-          }
           await press(tester, how == 'recorded' ? 'ปิด' : 'ตกลง');
           final parked = how == 'recorded' ? 0 : 1;
           expect(await ParkedRepository(db).getParked(), hasLength(parked));
@@ -486,23 +592,14 @@ void main() {
     }
   }
 
-  testWidgets('the server never says: after the wait other goods are sold, the '
-      'same are not, and the notice stays', (tester) async {
+  testWidgets('the server never says: other goods are sold, the same are not, '
+      'and the notice stays', (tester) async {
     await run(tester, () async {
       server
         ..nextPost = server.commitThen504
-        ..onGet = (_) async => FakeSalesServer.error(500, 'INTERNAL');
+        ..onSettle = down;
       await sell(tester, a);
-      expect(find.textContaining('รออีก 6 นาที'), findsOneWidget);
       await press(tester, 'ไว้ทีหลัง');
-      server.later(ApiSalesRepository.notRunningAfter);
-      await press(tester, 'ตรวจสอบบิล');
-      expect(find.textContaining('ขายสินค้าอื่นต่อได้'), findsOneWidget);
-      await press(tester, 'ไว้ทีหลัง');
-
-      await load(tester); // no question on opening: nothing waits for it
-      expect(dialog, findsNothing);
-      expect(banner, findsOneWidget);
       await sell(tester, b);
       expect(find.byType(ReceiptView), findsOneWidget);
       await press(tester, 'ปิด');
@@ -526,17 +623,15 @@ void main() {
     await run(tester, () async {
       server
         ..nextPost = server.commitThen504
-        ..onGet = (_) async => FakeSalesServer.error(500, 'INTERNAL');
+        ..onSettle = down;
       await sell(tester, a);
-      server.later(ApiSalesRepository.notRunningAfter);
-      await press(tester, 'ตรวจสอบอีกครั้ง');
       await press(tester, 'ไว้ทีหลัง');
       server.nextPost = server.commitThen504;
       await sell(tester, b);
       await press(tester, 'ไว้ทีหลัง');
       expect(find.textContaining('(และอีก 1 บิล)'), findsOneWidget);
 
-      server.onGet = null;
+      server.onSettle = null;
       await press(tester, 'ตรวจสอบบิล');
       expect(find.textContaining('RC-1'), findsWidgets);
       await press(tester, 'ปิด');
@@ -552,6 +647,7 @@ void main() {
   ) async {
     await run(tester, () async {
       final answer = Completer<http.Response>();
+      server.onSettle = down;
       server.nextPost = (req) {
         server.post(req);
         return answer.future;
@@ -561,6 +657,7 @@ void main() {
       await wait(tester);
       answer.complete(http.Response('', 504));
       await wait(tester);
+      server.onSettle = null;
       onSellScreen.value = true;
       await wait(tester);
       expect(find.byType(ReceiptView), findsOneWidget);
@@ -572,14 +669,15 @@ void main() {
   testWidgets('the screen goes away while a put-off bill is asked about, and it '
       'was not recorded: it is given back, and said', (tester) async {
     await run(tester, () async {
-      server.nextPost = lost;
+      server
+        ..nextPost = lost
+        ..onSettle = down;
       await sell(tester, a);
       await press(tester, 'ไว้ทีหลัง');
-      server.later(ApiSalesRepository.notRunningAfter);
       final answer = Completer<void>();
-      server.onGet = (_) async {
+      server.onSettle = (req) async {
         await answer.future;
-        return FakeSalesServer.error(404, 'SALE_NOT_FOUND');
+        return server.settle(req);
       };
       await press(tester, 'ตรวจสอบบิล');
       onSellScreen.value = false;
@@ -599,10 +697,12 @@ void main() {
       final answer = Completer<void>();
       server
         ..nextPost = server.commitThen504
-        ..onGet = (req) async {
-          await answer.future;
-          server.onGet = null;
-          return server.handle(req);
+        ..onSettle = (req) async {
+          server.onSettle = (req) async {
+            await answer.future;
+            return server.settle(req);
+          };
+          return down(req);
         };
       await sell(tester, a);
       expect(dialog, findsOneWidget);

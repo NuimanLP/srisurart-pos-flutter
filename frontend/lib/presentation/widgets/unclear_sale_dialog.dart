@@ -8,6 +8,12 @@ import '../../core/utils/money.dart';
 import '../../domain/models/aggregates.dart';
 import 'checkout_cart_line.dart' show thaiNameFirst;
 
+/// What to call [sale] after the word บิล.
+String unclearBillName(UnclearSale sale) => switch (sale.input) {
+  null => 'ก่อนหน้านี้', // agent ร่าง — owner approval
+  final input => ' ${baht(input.total)}',
+};
+
 /// Pops an [UnclearSaleResult], or null when the cashier puts it off. It asks
 /// [check] at once, and again when [resend] fails; no error ever ends it.
 class UnclearSaleDialog extends StatefulWidget {
@@ -84,14 +90,16 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
       canPop: !_busy,
       child: AlertDialog(
         key: const Key('unclear-sale'),
-        title: Text('ยังไม่รู้ว่าบิล ${baht(input.total)} บันทึกแล้วหรือยัง'),
+        title: Text(
+          'ยังไม่รู้ว่าบิล${unclearBillName(widget.sale)} บันทึกแล้วหรือยัง',
+        ),
         constraints: const BoxConstraints(minWidth: 280, maxWidth: 560),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final i in input.items)
+              for (final i in input?.items ?? const <SaleLineInput>[])
                 Text('• ${thaiNameFirst(i.nameTH, i.name)} × ${i.qty}'),
               const SizedBox(height: 12),
               if (_busy)
@@ -122,10 +130,11 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
             onPressed: _busy ? null : _check,
             child: const Text('ตรวจสอบอีกครั้ง'),
           ),
-          FilledButton(
-            onPressed: _busy ? null : _resend,
-            child: const Text('ส่งบิลเดิมอีกครั้ง'),
-          ),
+          if (input != null)
+            FilledButton(
+              onPressed: _busy ? null : _resend,
+              child: const Text('ส่งบิลเดิมอีกครั้ง'),
+            ),
         ],
       ),
     );

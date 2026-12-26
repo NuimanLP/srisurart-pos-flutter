@@ -404,12 +404,6 @@ ApiShiftsRepository _shifts(_World w) => ApiShiftsRepository(
 ApiMechanicsRepository _mechanics(_World w) =>
     ApiMechanicsRepository(w.db, w.api, writesToServer: true);
 
-/// What a path says after the server's sentence.
-const _adds = {
-  'ApiSalesRepository.checkUnclearSale':
-      '\n\nถ้ายังตรวจสอบไม่ได้ รออีก 6 นาทีแล้วตรวจสอบใหม่ จะขายสินค้าอื่นต่อได้',
-};
-
 /// One entry per public method that can reach `ApiClient`.
 /// With a bill on the device whose answer was lost.
 Future<void> _withUnclearSale(
@@ -883,8 +877,7 @@ class Y { Future<void> other() async {} }
           final want = _loginOverrides[method]?[reply.value.status] ??
               (_keepsServerText.contains(method)
                   ? reply.value.serverText
-                  : reply.value.counterText) +
-                  (_adds[method] ?? '');
+                  : reply.value.counterText);
           if (thrown is PosException) {
             expect(thrown.message, want,
                 reason: 'the sentence this path showed before must not change');

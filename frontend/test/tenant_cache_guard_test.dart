@@ -136,12 +136,7 @@ final _unsentWork = <String, Future<void> Function(AppDatabase)>{
         ),
       ),
   'sale without an answer': (db) => UnclearSaleStore(db).write(
-        UnclearSaleEntry(
-          id: 's1',
-          key: 'k1',
-          body: const {},
-          send: 'send-1',
-        ),
+        const UnclearSaleEntry(id: 's1', key: 'k1', body: {}),
       ),
   'parked bill': (db) => db.into(db.parkedSales).insert(
         ParkedSalesCompanion.insert(

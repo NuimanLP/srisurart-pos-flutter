@@ -249,7 +249,11 @@ describe('POST /sales/:id/settle (e2e)', () => {
         expect((await lost).body.error.code).toBe('NO_OPEN_SHIFT');
         notRecorded(await asked);
       });
-      await seedOpenShift(admin, TENANT, fixture.posDeviceId, { userId: fixture.userId });
+      // The drawer is open again, so only the key can refuse it.
+      await admin.query(
+        `UPDATE shifts SET closed_at = NULL, physical_cash = NULL WHERE tenant_id = $1::uuid`,
+        [TENANT],
+      );
       refusedKey(await sell(b));
       expect(await books()).toBe(0);
     });
