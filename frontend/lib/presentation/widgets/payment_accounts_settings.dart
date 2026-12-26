@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/backup_pick_options.dart';
 import '../../core/utils/qr_image.dart';
 import '../../data/db/database.dart';
@@ -225,8 +226,8 @@ class BankLabel extends StatelessWidget {
         Container(
           width: 8,
           height: 8,
-          decoration: const BoxDecoration(
-            color: AppColors.gray400,
+          decoration: BoxDecoration(
+            color: AppTones.of(context).muted,
             shape: BoxShape.circle,
           ),
         ),

@@ -354,7 +354,9 @@ class _ViewerState extends State<_Viewer> {
               }
               final data = snap.data;
               if (data == null) {
-                return const Center(child: CircularProgressIndicator());
+                return const Center(
+                  child: CircularProgressIndicator(color: Colors.white),
+                );
               }
               return Stack(
                 fit: StackFit.expand,

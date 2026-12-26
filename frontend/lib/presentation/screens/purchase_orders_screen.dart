@@ -18,6 +18,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/errors/pos_exception.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/supplier_name.dart';
 import '../../data/db/database.dart';
@@ -458,7 +459,7 @@ class _Stat extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, color: AppColors.steelBlue),
+          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
         ),
       ],
     );
@@ -545,7 +546,7 @@ class _PoCard extends StatelessWidget {
                         Text(
                           '${data.items.length} รายการ · ${thaiDate(po.createdAt)}',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppColors.steelBlue,
+                            color: AppTones.of(context).muted,
                           ),
                         ),
                       ],
@@ -593,8 +594,8 @@ class _PoCard extends StatelessWidget {
                   if (po.status == 'cancelled')
                     Text(
                       'ยกเลิก ${po.cancelledAt != null ? thaiDate(po.cancelledAt!) : ''}',
-                      style: const TextStyle(
-                        color: AppColors.steelBlue,
+                      style: TextStyle(
+                        color: AppTones.of(context).muted,
                         fontSize: 12,
                       ),
                     ),
@@ -652,7 +653,7 @@ class _PoItemsList extends StatelessWidget {
           'ดูรายการสินค้า',
           style: theme.textTheme.bodyMedium?.copyWith(
             fontWeight: FontWeight.w700,
-            color: AppColors.steelBlue,
+            color: AppTones.of(context).muted,
           ),
         ),
         children: [
@@ -994,7 +995,7 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                         : 'คงเหลือ ${p.stock}',
                     style: TextStyle(
                       fontSize: 12,
-                      color: low ? AppColors.warning : AppColors.steelBlue,
+                      color: low ? AppColors.warning : AppTones.of(context).muted,
                       fontWeight: low ? FontWeight.w700 : null,
                     ),
                   ),
@@ -1021,7 +1022,7 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                 ],
               ),
             ),
-            const Icon(Icons.add, size: 18, color: AppColors.steelBlue),
+            Icon(Icons.add, size: 18, color: AppTones.of(context).muted),
           ],
         ),
       ),
@@ -1060,10 +1061,10 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.factory_outlined,
                                 size: 18,
-                                color: AppColors.steelBlue,
+                                color: AppTones.of(context).muted,
                               ),
                               const SizedBox(width: 10),
                               Expanded(child: Text(n)),
@@ -1074,12 +1075,12 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                   ])
                 : _supplier.trim().isEmpty
                 ? const SizedBox.shrink()
-                : const Padding(
+                : Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text(
                       // agent ร่าง
                       'ไม่พบซัพพลายเออร์นี้ — จะบันทึกเป็นซัพพลายเออร์ใหม่',
-                      style: TextStyle(color: AppColors.steelBlue),
+                      style: TextStyle(color: AppTones.of(context).muted),
                     ),
                   ),
           ),
@@ -1148,12 +1149,12 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                       if (parts.isNotEmpty)
                         _box([for (final p in parts) _partTile(p)])
                       else if (_partSearch.trim().isNotEmpty)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(top: 12),
                           child: Text(
                             'ไม่พบสินค้า',
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: AppColors.steelBlue),
+                            style: TextStyle(color: AppTones.of(context).muted),
                           ),
                         ),
                       if (lowStock.isNotEmpty)
@@ -1214,7 +1215,7 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                     textAlign: TextAlign.end,
                     style: TextStyle(
                       color: _linesFilled
-                          ? AppColors.steelBlue
+                          ? AppTones.of(context).muted
                           : AppColors.error,
                       fontSize: 12,
                     ),
@@ -1320,7 +1321,7 @@ class _DraftItemRow extends StatelessWidget {
       tooltip: 'นำออกจากใบสั่งซื้อ', // owner-ratified 2026-10-12
       onPressed: onRemove,
       icon: const Icon(Icons.close, size: 18),
-      color: AppColors.steelBlue,
+      color: AppTones.of(context).muted,
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
     );
@@ -1403,7 +1404,7 @@ class _MiniNum extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             softWrap: false,
-            style: const TextStyle(color: AppColors.steelBlue, fontSize: 12),
+            style: TextStyle(color: AppTones.of(context).muted, fontSize: 12),
           ),
         ),
         const SizedBox(width: 6),

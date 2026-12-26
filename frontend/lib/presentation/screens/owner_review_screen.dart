@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../data/repositories/review_items_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../../domain/models/review_item.dart';
@@ -424,11 +425,11 @@ class _RejectedAndStuckTab extends StatelessWidget {
                   child: ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: EdgeInsets.zero,
-                    title: const Text(
+                    title: Text(
                       'ดูข้อมูล payload',
                       style: TextStyle(
                         fontSize: 13,
-                        color: AppColors.steelBlue,
+                        color: AppTones.of(context).muted,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -571,7 +572,7 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
       case ReviewItemKind.shiftUncounted:
         return AppColors.warning;
       case ReviewItemKind.dateFlag:
-        return AppColors.steelBlue;
+        return AppTones.of(context).muted;
       case ReviewItemKind.deviceForceRetired:
         return Colors.purple;
       case ReviewItemKind.receiptRenumbered:
@@ -828,7 +829,7 @@ class _ActionHint extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.touch_app_outlined, size: 20, color: AppColors.steelBlue),
+          Icon(Icons.touch_app_outlined, size: 20, color: AppTones.of(context).muted),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

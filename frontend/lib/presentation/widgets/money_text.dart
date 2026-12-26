@@ -1,12 +1,10 @@
 // MoneyText — renders a numeric amount via baht() with the brand price accent.
 //
 // ALWAYS use this (or baht() directly) for currency — never inline a format.
-// [emphasis] makes it large + orange + bold (the .t-price look from the design
-// tokens); the default renders an inline price in the current text style.
+// [emphasis] makes it large + bold in the page's text colour; the default renders an inline price in the current text style.
 
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/utils/money.dart';
 
 class MoneyText extends StatelessWidget {
@@ -34,7 +32,7 @@ class MoneyText extends StatelessWidget {
     final base = emphasis
         ? Theme.of(context).textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.w800,
-            color: color ?? AppColors.orange,
+            color: color ?? Theme.of(context).colorScheme.onSurface,
           )
         : Theme.of(context).textTheme.bodyMedium?.copyWith(color: color);
     final text = Text(

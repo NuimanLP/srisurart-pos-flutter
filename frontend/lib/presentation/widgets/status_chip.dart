@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 
 enum StatusTone { success, info, warning, danger, neutral }
 
@@ -54,28 +55,32 @@ class StatusChip extends StatelessWidget {
     }
   }
 
-  /// Label colour: the tone colour itself is ~3:1 as 12 px text on its own
-  /// tint (and ~2:1 for neutral/danger on the dark theme's navy), so the text
-  /// takes a readable shade of the same tone per brightness.
-  Color _textColor(bool dark) {
+  /// Label colour: the tone colour itself is ~3:1 as small text on its own
+  /// tint, so the text takes the readable shade of the same tone.
+  Color _textColor(BuildContext context) {
+    final tones = AppTones.of(context);
     switch (tone) {
       case StatusTone.success:
-        return dark ? AppColors.successLight : AppColors.forestGreen;
+        return tones.success;
       case StatusTone.info:
-        return dark ? AppColors.gray300 : AppColors.navyLight;
+        return Theme.of(context).brightness == Brightness.dark
+            ? AppColors.gray300
+            : AppColors.navyLight;
       case StatusTone.warning:
-        return dark ? AppColors.warningTextOnDark : AppColors.warningText;
+        return tones.warning;
       case StatusTone.danger:
-        return dark ? AppColors.errorTextOnDark : AppColors.error;
+        // The base red is only 4.3:1 on its own light tint.
+        return Theme.of(context).brightness == Brightness.dark
+            ? tones.danger
+            : AppColors.errorText;
       case StatusTone.neutral:
-        return dark ? AppColors.gray300 : AppColors.gray500;
+        return tones.muted;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final c = _color;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(
@@ -86,9 +91,9 @@ class StatusChip extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          color: _textColor(dark),
+          color: _textColor(context),
           fontWeight: FontWeight.w700,
-          fontSize: 12,
+          fontSize: 13,
         ),
       ),
     );
