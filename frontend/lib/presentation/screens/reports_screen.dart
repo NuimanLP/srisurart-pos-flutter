@@ -30,6 +30,7 @@ import '../../domain/reports/net_sales.dart'
 import '../widgets/app_button.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/loading_view.dart';
+import '../widgets/money_text.dart';
 import '../widgets/sale_photo_strip.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/thai_format.dart';
@@ -1463,19 +1464,20 @@ class _RecentRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          // #477: the total (unbounded width, w800 titleMedium) could still
-          // squeeze the Expanded column below its content's needed width at
-          // 390px on a six-figure sale — Flexible + ellipsis lets it shrink
-          // instead of forcing the Row to overflow.
+          // #477: a bounded share of the row, so a long total cannot squeeze
+          // the bill's column at 390px. It shrinks to fit, never cut: a
+          // million-baht bill read "฿1,234,56…".
           Expanded(
             flex: 2,
-            child: Text(
-              baht(s.total),
-              textAlign: TextAlign.right,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: isDark ? Colors.white : AppColors.navy,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: MoneyText(
+                s.total,
+                scaleDown: true,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : AppColors.navy,
+                ),
               ),
             ),
           ),

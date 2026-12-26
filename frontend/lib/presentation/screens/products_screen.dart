@@ -1069,7 +1069,10 @@ class _StockTabState extends State<_StockTab> {
                                   label: Text('คงเหลือ'),
                                   numeric: true,
                                 ),
-                                DataColumn(label: Text('Min'), numeric: true),
+                                DataColumn(
+                                  label: Text('ขั้นต่ำ'),
+                                  numeric: true,
+                                ),
                                 DataColumn(label: Text('สถานะ')),
                                 DataColumn(label: Text('')),
                               ],
@@ -1106,10 +1109,11 @@ class _StockTabState extends State<_StockTab> {
     );
   }
 
+  // Display only; asked for by the owner 2026-12-26.
   (String, Color) _stockStatus(ProductRow p) => switch (stockLevel(p)) {
-    StockLevel.out => ('Out of Stock', AppTones.of(context).danger),
-    StockLevel.low => ('Low Stock', AppTones.of(context).warning),
-    StockLevel.ok => ('In Stock', AppTones.of(context).success),
+    StockLevel.out => ('หมด', AppTones.of(context).danger),
+    StockLevel.low => ('ใกล้หมด', AppTones.of(context).warning),
+    StockLevel.ok => ('มีของ', AppTones.of(context).success),
   };
 
   DataRow _buildRow(ProductRow p, bool isDegraded, {bool compact = false}) {
@@ -1809,6 +1813,9 @@ class _StockTabState extends State<_StockTab> {
               side: BorderSide(color: color.withValues(alpha: 0.33)),
               deleteIcon: Icon(Icons.close, size: 14, color: color),
               onDeleted: isDegraded || _busy ? null : () => _deleteCat(c),
+              // 48 px touch height on every platform (web defaults to 40).
+              materialTapTargetSize: MaterialTapTargetSize.padded,
+              visualDensity: VisualDensity.standard,
             );
           }),
           SizedBox(
@@ -4371,7 +4378,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'Margin %',
+                        'กำไร %', // agent ร่าง — owner approval
                         style: TextStyle(
                           fontSize: 13,
                           color: theme.colorScheme.secondary,
@@ -4911,15 +4918,15 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
               ),
               const SizedBox(height: 4),
               Text(
-                'กรอกต้นทุน + ค่าส่ง → ใส่ราคาขาย → ระบบคำนวณ margin อัตโนมัติ (หักภาษี VAT $taxN% แล้ว)',
+                'กรอกต้นทุน + ค่าส่ง → ใส่ราคาขาย → ระบบคำนวณกำไร % อัตโนมัติ (หักภาษี VAT $taxN% แล้ว)',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.secondary,
                 ),
               ),
               const SizedBox(height: 24),
               pair(
-                _bigInput('ราคาทุน (Cost) ฿', _cost),
-                _bigInput('ค่าขนส่ง (Freight) ฿', _freight),
+                _bigInput('ราคาทุน ฿', _cost),
+                _bigInput('ค่าขนส่ง ฿', _freight),
               ),
               if (_cost.text.isNotEmpty || _freight.text.isNotEmpty) ...[
                 const SizedBox(height: 20),
@@ -4960,12 +4967,12 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
               const SizedBox(height: 20),
               pair(
                 _bigInput(
-                  'ราคาขาย ลูกค้าทั่วไป (Retail) ฿',
+                  'ราคาขาย ลูกค้าทั่วไป ฿',
                   _retail,
                   accent: retail == null ? null : _marginColor(retail.margin),
                 ),
                 _bigInput(
-                  'ราคาขาย ช่าง/อู่ (Garage) ฿',
+                  'ราคาขาย ช่าง/อู่ ฿',
                   _garage,
                   accent: garage == null ? null : _marginColor(garage.margin),
                 ),
@@ -5161,7 +5168,7 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
           Text(
             'ราคาขาย ÷ ${_vat.toStringAsFixed(2)} = ราคาสุทธิ (ไม่รวม VAT $taxN%)\n'
             'ราคาสุทธิ − (ต้นทุน + ค่าส่ง) = กำไร\n'
-            'กำไร ÷ ราคาสุทธิ × 100 = Margin %',
+            'กำไร ÷ ราคาสุทธิ × 100 = กำไร %',
             style: TextStyle(
               fontSize: 13,
               height: 1.8,
@@ -5177,7 +5184,7 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Text(
-                'ตัวอย่าง: ฿${_retail.text} ÷ ${_vat.toStringAsFixed(2)} = ${baht2(retail!.netSell)} → กำไร ${baht2(retail.profit)} → margin ${margin.toStringAsFixed(1)}%',
+                'ตัวอย่าง: ฿${_retail.text} ÷ ${_vat.toStringAsFixed(2)} = ${baht2(retail!.netSell)} → กำไร ${baht2(retail.profit)} → กำไร ${margin.toStringAsFixed(1)}%',
                 style: TextStyle(
                   fontSize: 13,
                   color: theme.colorScheme.secondary,
@@ -5471,7 +5478,7 @@ class _InvReportTabState extends State<_InvReportTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Margin % เดือนนี้',
+                  'กำไร % เดือนนี้',
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: theme.colorScheme.secondary,
                   ),
@@ -5524,6 +5531,17 @@ class _InvReportTabState extends State<_InvReportTab> {
       ),
     );
   }
+
+  /// Movement types as stored → the words shown; an unknown type stays raw.
+  // agent ร่าง — owner approval
+  static const _movementLabels = {
+    'sale': 'ขาย',
+    'return': 'คืนสินค้า',
+    'void': 'ยกเลิกบิล',
+    'receive': 'รับสินค้า',
+    'adjustment-in': 'ปรับเพิ่ม',
+    'adjustment-out': 'ปรับลด',
+  };
 
   Widget _movement(ThemeData theme) {
     if (_movements.isEmpty) {
@@ -5592,7 +5610,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                   ),
                   DataCell(
                     Text(
-                      m.type,
+                      _movementLabels[m.type] ?? m.type,
                       style: TextStyle(
                         color: typeColor,
                         fontWeight: FontWeight.w700,
@@ -5614,7 +5632,10 @@ class _InvReportTabState extends State<_InvReportTab> {
                   DataCell(Text('${m.stockAfter}')),
                   DataCell(
                     Text(
-                      m.note ?? '—',
+                      // The stored default note of an adjustment.
+                      m.note == 'Manual adjustment'
+                          ? 'ปรับเอง' // agent ร่าง — owner approval
+                          : m.note ?? '—',
                       style: TextStyle(color: theme.colorScheme.secondary),
                     ),
                   ),
