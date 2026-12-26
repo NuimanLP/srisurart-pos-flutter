@@ -240,7 +240,8 @@ export class ReturnsService {
     const demands = aggregate(dto.items);
     this.assertRefundable(demands, sold, refunded);
 
-    const money = refundAmounts(demands, sale);
+    const credited = await this.creditedSoFar(manager, tenantId, dto.saleId);
+    const money = refundAmounts(demands, sale, credited);
 
     // Stamped from the device's own open drawer, never from the body (#28): the
     // closing report is computed by `shift_id`. A cash refund is money leaving the
@@ -673,6 +674,25 @@ export class ReturnsService {
       ]);
     }
     return sold;
+  }
+
+  /** What the prior credit notes against this bill come to, in satang. */
+  private async creditedSoFar(
+    manager: EntityManager,
+    tenantId: string,
+    saleId: string,
+  ): Promise<Credited> {
+    const rows = (await manager.query(
+      `SELECT COALESCE(sum(refund_subtotal), 0) AS subtotal,
+              COALESCE(sum(refund_discount), 0) AS discount
+         FROM returns
+        WHERE tenant_id = $1::uuid AND sale_id = $2`,
+      [tenantId, saleId],
+    )) as { subtotal: string; discount: string }[];
+    return {
+      subtotalSatang: satangOf(rows[0].subtotal),
+      discountSatang: satangOf(rows[0].discount),
+    };
   }
 
   /**
@@ -1170,9 +1190,18 @@ interface RefundAmounts {
   saleTotalSatang: number;
 }
 
+/** The money of the credit notes a bill already has. */
+interface Credited {
+  subtotalSatang: number;
+  discountSatang: number;
+}
+
 /**
- * The refund carries the parent bill's discount at the same rate it was given:
- * `refundDiscount = round2(refundSubtotal × discount / subtotal)`.
+ * The refund carries the parent bill's discount at the same rate it was given, counted
+ * over all the credit notes of the bill together: `round2(refunded so far, this one
+ * included × discount / subtotal)`, less what the earlier notes took off. Rounding each
+ * note on its own (db.js) made a bill given back piece by piece add up to 1-3 satang
+ * more or less than it was sold for.
  *
  * In integer satang throughout, the way `sales.service.ts` handles money — a refund
  * is a sum of lines, and `0.1 + 0.2` is how a credit note ends up a satang off the
@@ -1183,18 +1212,29 @@ interface RefundAmounts {
  * actually charged (`assertRefundable`), which is what makes this the bill's money
  * rather than the client's.
  */
-function refundAmounts(demands: Demand[], sale: LockedSale): RefundAmounts {
+function refundAmounts(
+  demands: Demand[],
+  sale: LockedSale,
+  credited: Credited,
+): RefundAmounts {
   const refundSubtotalSatang = demands.reduce(
     (s, d) => s + d.qty * d.priceSatang,
     0,
   );
   const saleSubtotalSatang = satangOf(sale.subtotal);
-  const refundDiscountSatang =
+  const discountSoFarSatang =
     saleSubtotalSatang > 0
       ? Math.round(
-          (refundSubtotalSatang * satangOf(sale.discount)) / saleSubtotalSatang,
+          ((credited.subtotalSatang + refundSubtotalSatang) *
+            satangOf(sale.discount)) /
+            saleSubtotalSatang,
         )
       : 0;
+  // Bounded for the notes of an imported history, whose figures are not ours.
+  const refundDiscountSatang = Math.max(
+    0,
+    Math.min(refundSubtotalSatang, discountSoFarSatang - credited.discountSatang),
+  );
   return {
     refundSubtotalSatang,
     refundDiscountSatang,

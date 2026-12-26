@@ -79,6 +79,12 @@
   (`return_plan.dart`) are used by both `ReturnsRepository` and `ApiReturnsRepository`;
   the offline `return.create` numbers its CN inside the local transaction, after every
   guard, and refuses `OFFLINE_SEED_REQUIRED` rather than guess a `device_no` (#469).
+  🔴 The discount is counted over all credit notes of the bill together (`refundMoney`),
+  and `refundAmounts` in `returns.service.ts` is the same arithmetic: change both or neither.
+- **A refund with no verdict keeps one note id per BILL**, whatever the cashier changes
+  before pressing again (method, reason, goods); the `Idempotency-Key` goes with the body.
+  The server then answers `409 CLIENT_ID_REUSED` instead of making a second note, and the
+  screen asks (`ReturnAlreadyRecorded`). Only the cashier's "more goods" makes another id.
 - **Settings writes are online-only on the API build** (#460, PR #467):
   `ApiSettingsRepository.updateSettings` is `PATCH /settings` with an `Idempotency-Key`,
   refuses when Degraded, and writes Drift **only** from the server's accepted reply —

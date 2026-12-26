@@ -655,6 +655,33 @@ describe('POST /returns (e2e)', () => {
     expect(res.body.data.refundTotal).toBe('75.00');
   });
 
+  it('a discounted bill given back one by one adds up to the bill', async () => {
+    // 7 × 85 = 595 less 10 = 585. Rounded note by note, 7 × 83.57 = 584.99.
+    await insertSale({
+      id: testId('s_disc_each'),
+      receiptNo: 'R9E',
+      subtotal: 595,
+      discount: 10,
+      total: 585,
+      items: [{ productId: testId('p1'), name: 'Oil Filter', qty: 7, price: 85 }],
+    });
+
+    const totals: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const res = await post(
+        credit(testId('s_disc_each'), [
+          { productId: testId('p1'), name: 'Oil Filter', qty: 1, price: '85.00' },
+        ]),
+      );
+      expect(res.status).toBe(201);
+      totals.push(res.body.data.refundTotal);
+    }
+    expect(totals).toEqual([
+      '83.57', '83.57', '83.57', '83.58', '83.57', '83.57', '83.57',
+    ]);
+    expect(totals.reduce((s, t) => s + Math.round(Number(t) * 100), 0)).toBe(58500);
+  });
+
   it('lists credit notes newest first, and filters by bill', async () => {
     await insertSale({
       id: testId('s_order'),

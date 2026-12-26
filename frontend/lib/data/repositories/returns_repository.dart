@@ -27,12 +27,13 @@ import '../db/product_stamp.dart';
 import 'return_plan.dart';
 
 /// [ReturnsRepository.createReturn] was asked for a refund whose first attempt got
-/// no answer (API build), and [note] is that attempt: nothing was done now. Only
-/// [ReturnInput.onTopOf] makes a second note of it.
+/// no answer (API build), and [cn] is that attempt, as it was recorded: nothing
+/// was done now. Only [ReturnInput.onTopOf] makes a second note.
 class ReturnAlreadyRecorded implements Exception {
-  const ReturnAlreadyRecorded(this.note);
+  const ReturnAlreadyRecorded(this.cn);
 
-  final ReturnRow note;
+  final ReturnWithItems cn;
+  ReturnRow get note => cn.ret;
 }
 
 class ReturnsRepository {
@@ -71,6 +72,7 @@ class ReturnsRepository {
         sale: sale,
         soldItems: soldItems,
         refundedSoFar: await refundedQtyOf(db, saleId),
+        earlier: await earlierNotesOf(db, saleId),
         input: input,
         customer: customer,
         mechanic: mechanic,

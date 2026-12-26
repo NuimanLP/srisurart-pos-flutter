@@ -39,6 +39,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
@@ -52,6 +53,7 @@ import '../../storage/token_storage.dart' show TokenStoreUnavailableException;
 import '../../sync/applied_effects.dart';
 import '../../sync/sync_facade.dart';
 import '../../sync/sync_service.dart';
+import '../bills_repository.dart' show noteFromWire;
 import '../return_plan.dart';
 import '../returns_repository.dart';
 import 'api_wire.dart';
@@ -82,14 +84,19 @@ class ApiReturnsRepository implements ReturnsRepository {
   /// Reads stay on Drift until the read slice (#55) replaces them.
   final ReturnsRepository drift;
 
-  /// The id + `Idempotency-Key` of a credit note that never got a verdict,
-  /// keyed by the refund it was for.
+  /// The id of a credit note that never got a verdict, keyed by its BILL. A
+  /// cashier who reads an error may change the refund method, the reason or the
+  /// goods before pressing again: under one id the server makes one note of it
+  /// (`409 CLIENT_ID_REUSED` when the first was recorded and this one differs).
+  final PendingWrites _noteIds = PendingWrites();
+
+  /// The `Idempotency-Key` of such a note, keyed by its id and the refund asked
+  /// for: a key goes with one body.
   ///
   /// 🔴 The over-refund guard does not catch a resend: it enforces
   /// `requested ≤ sold − refunded`, so returning 3 of 10 twice is two legal
-  /// credit notes and ฿600 refunded for ฿300 of goods. The key, and since #452
-  /// the client `id` the server records the note under, are what make the
-  /// second press a replay of the first.
+  /// credit notes and ฿600 refunded for ฿300 of goods. The key and the client
+  /// `id` (#452) are what make the second press a replay of the first.
   final PendingWrites _pending = PendingWrites();
 
   /// Same rule as `ApiSalesRepository._isDegraded` (08 §5): Degraded or
@@ -109,26 +116,25 @@ class ApiReturnsRepository implements ReturnsRepository {
       // retry, by the counter's own second press AND by the offline queue. A
       // credit note is money leaving the drawer; a second one is a second
       // refund for goods that came back once.
-      var attempt = _pending.of(_refundKey(input));
+      var id = _noteIds.of(input.saleId).id;
       // An earlier press got no verdict, and [BillHistorySync] has shown since
       // that its note was made. This press may be the same refund again, or more
       // goods from a customer whose note the cashier saw; a replay would let cash
       // out for those with no note. So the cashier says which, and the attempt
       // stays parked: pressing again asks again.
-      final known = await _noteHere(attempt.id);
-      if (known != null) {
-        if (input.onTopOf != known.id) {
-          await docNumberService?.commitServerIssued(known.cnNo);
-          throw ReturnAlreadyRecorded(known);
-        }
-        _pending.close(attempt);
-        attempt = _pending.of(_refundKey(input));
+      if (input.onTopOf == id) {
+        _close(input, id);
+        id = _noteIds.of(input.saleId).id;
+      } else {
+        final known = await _noteHere(id);
+        if (known != null) throw await _alreadyRecorded(known);
       }
-      final body = _returnBody(attempt.id, input);
+      final attempt = _pending.of('$id|${_refundKey(input)}');
+      final body = _returnBody(id, input);
 
       if (_isDegraded) {
-        final ret = await _createOffline(attempt, input, body);
-        _pending.close(attempt);
+        final ret = await _createOffline(id, attempt, input, body);
+        _close(input, id);
         return ret;
       }
 
@@ -143,7 +149,12 @@ class ApiReturnsRepository implements ReturnsRepository {
                     as Map)
                 .cast<String, dynamic>();
       } on ApiException catch (e) {
-        _pending.closeIfVerdict(attempt, e);
+        if (e.code == 'CLIENT_ID_REUSED') {
+          // The first press was recorded, and this one asks for something else.
+          final known = await _noteOnServer(input.saleId, id);
+          if (known != null) throw await _alreadyRecorded(known);
+        }
+        if (isVerdict(e)) _close(input, id);
         rethrow;
       } catch (e) {
         // The web token store could not be opened for the 401 → refresh: the
@@ -165,16 +176,27 @@ class ApiReturnsRepository implements ReturnsRepository {
         final sync = syncService;
         if (sync == null) rethrow;
         sync.recordNonVerdictWrite();
-        final ret = await _createOffline(attempt, input, body);
-        _pending.close(attempt);
+        final ret = await _createOffline(id, attempt, input, body);
+        _close(input, id);
         return ret;
       }
 
       final row = await _patchFromResponse(res);
       // Closed only after the cache agrees — same rule as the sale path.
-      _pending.close(attempt);
+      _close(input, id);
       return row;
     });
+  }
+
+  /// The refund has its answer: the next one on this bill is a new one.
+  void _close(ReturnInput input, String id) {
+    _noteIds.closeWhere((saleId) => saleId == input.saleId);
+    _pending.closeWhere((key) => key.startsWith('$id|'));
+  }
+
+  Future<ReturnAlreadyRecorded> _alreadyRecorded(ReturnWithItems note) async {
+    await docNumberService?.commitServerIssued(note.ret.cnNo);
+    return ReturnAlreadyRecorded(note);
   }
 
   /// Exactly the fields `parseCreateReturn` reads. `cnNo` and `date` join it
@@ -212,6 +234,7 @@ class ApiReturnsRepository implements ReturnsRepository {
   /// failure the online request may have committed, so the next press must
   /// still carry the same id + key.
   Future<ReturnRow> _createOffline(
+    String id,
     PendingWrite attempt,
     ReturnInput input,
     Map<String, dynamic> body,
@@ -221,10 +244,11 @@ class ApiReturnsRepository implements ReturnsRepository {
       // The request whose answer was lost did record it, and [BillHistorySync]
       // has brought it by now: it is not refunded a second time. Stock and
       // ledgers come with their own pull.
-      final known = await _noteHere(attempt.id);
+      final known = await _noteHere(id);
       if (known != null) {
-        await docNumberService?.commitServerIssued(known.cnNo);
-        return known;
+        await docNumberService?.commitServerIssued(known.ret.cnNo);
+        if (!_isOf(known, input)) throw ReturnAlreadyRecorded(known);
+        return known.ret;
       }
       final openShift =
           await (db.select(db.shifts)
@@ -284,6 +308,7 @@ class ApiReturnsRepository implements ReturnsRepository {
         sale: sale,
         soldItems: soldItems,
         refundedSoFar: await refundedQtyOf(db, sale.id),
+        earlier: await earlierNotesOf(db, sale.id),
         input: input,
         customer: customer,
         mechanic: mechanic,
@@ -293,7 +318,7 @@ class ApiReturnsRepository implements ReturnsRepository {
       final cnNo = await _issueOfflineCnNo(now);
 
       final row = ReturnRow(
-        id: attempt.id,
+        id: id,
         cnNo: cnNo,
         saleId: sale.id,
         receiptNo: sale.receiptNo,
@@ -437,9 +462,46 @@ class ApiReturnsRepository implements ReturnsRepository {
     for (final i in input.items) '${i.productId}x${i.qty}@${wireMoney(i.price)}',
   ].join('|');
 
-  Future<ReturnRow?> _noteHere(String id) => (db.select(
-    db.returns,
-  )..where((t) => t.id.equals(id))).getSingleOrNull();
+  Future<ReturnWithItems?> _noteHere(String id) async {
+    final row = await (db.select(
+      db.returns,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null) return null;
+    final items = await (db.select(
+      db.returnItems,
+    )..where((t) => t.returnId.equals(id))).get();
+    return ReturnWithItems(row, items);
+  }
+
+  /// The same from the server, before [BillHistorySync] has brought it.
+  Future<ReturnWithItems?> _noteOnServer(String saleId, String id) async {
+    final page = await api.get(
+      '/api/v1/returns',
+      queryParameters: {'saleId': saleId, 'page': '1', 'limit': '100'},
+    );
+    for (final r in (page as List).cast<Map<String, dynamic>>()) {
+      if (r['id'] == id) return noteFromWire(r);
+    }
+    return null;
+  }
+
+  /// Whether [note] is what [input] asks for.
+  bool _isOf(ReturnWithItems note, ReturnInput input) {
+    // By product: the server puts two lines of one product and price together.
+    Map<String, int> goods(Iterable<(String, int)> lines) {
+      final sum = <String, int>{};
+      for (final (id, qty) in lines) {
+        sum[id] = (sum[id] ?? 0) + qty;
+      }
+      return sum;
+    }
+
+    return note.ret.refundMethod == input.refundMethod &&
+        mapEquals(
+          goods(note.items.map((i) => (i.productId, i.qty))),
+          goods(input.items.map((i) => (i.productId, i.qty))),
+        );
+  }
 
   /// Copies the server's credit note into the cache. One Drift transaction so a
   /// half-patched cache is impossible; the network call is already done.

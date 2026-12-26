@@ -119,6 +119,51 @@ void main() {
     );
   });
 
+  // db.js rounded each credit note's discount on its own: a ฿100 bill (three
+  // pieces at ฿33.35, 5 satang off) came back as 3 × ฿33.33.
+  for (final (price, qty, discount) in [
+    (33.35, 3, 0.05),
+    (85.0, 7, 10.0),
+    (99.99, 3, 100.0),
+    (0.5, 9, 0.04),
+    (10.0, 3, 30.0),
+  ]) {
+    test('$qty × ฿$price less ฿$discount, given back one by one, is the bill',
+        () async {
+      final subtotal = (price * 100).round() * qty / 100;
+      final total = ((subtotal - discount) * 100).round() / 100;
+      await insertSale(
+        id: 's_each',
+        receiptNo: 'R-each',
+        subtotal: subtotal,
+        discount: discount,
+        total: total,
+        items: [(productId: 'p1', name: 'Oil Filter', qty: qty, price: price)],
+      );
+      var back = 0;
+      for (var i = 0; i < qty; i++) {
+        final note = await repo.createReturn(
+          ReturnInput(
+            saleId: 's_each',
+            items: [
+              ReturnLineInput(
+                productId: 'p1',
+                name: 'Oil Filter',
+                qty: 1,
+                price: price,
+              ),
+            ],
+            refundMethod: 'เงินสด',
+          ),
+        );
+        final share = (price - discount / qty) * 100;
+        expect(note.refundTotal * 100, closeTo(share, 1.01));
+        back += (note.refundTotal * 100).round();
+      }
+      expect(back, (total * 100).round());
+    });
+  }
+
   test('over-refund throws with Thai message (qty exceeds sold)', () async {
     await insertSale(
       id: 's_over',
