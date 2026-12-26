@@ -296,14 +296,22 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 ## Release log (newest first)
 
-**2026-12-26 (later) — all bills + reprint, one bill recorded once.** `main` is now `e4a7e263` (release #871; both releases merge commits, `bedd328` still an ancestor). No migration, no API change.
+**2026-12-26 (evening) — the server settles a bill whose answer was lost.** `main` is now `2546c563` (release #874, merge commit; `bedd328` still an ancestor): #873 `POST /sales/:id/settle` under the lost sale's own `Idempotency-Key` returns the recorded bill, or takes the key so a late request is refused (rules in `docs/rules/client-write-path.md`). It replaces the 6-minute wait and every use of a clock, so the clock-jump double sale below is closed. Other goods can be sold at once while a bill is unclear; the shift stays open until it is settled. No migration.
+
+**Pi** deployed by hand from WSL, backup local + offsite first: `failed=0`, `.current_sha` = `2546c56311f3470632d703ce6a06af0409aadaad`, `/health/ready` 200, settle answers 401 without a login (an unknown route answers 404), open Dependabot alerts 0.
+
+🔴 Do not roll back only the API while offline bills are waiting: the older server refuses the push of a bill whose key settle had taken.
+
+**Known, open:** remove `id`/`send`/`gone` from `UnclearSaleStore.write` one release after this one (they are only for pages of `e4a7e263` still open). If the customer swaps to a different product after an unclear bill, the till cannot tell it is the same customer. **Not tried:** a real iPad or Safari, two real browser tabs, a lost answer against the real Pi.
+
+**2026-12-26 (later) — all bills + reprint, one bill recorded once.** `main` was then `e4a7e263` (release #871; both releases merge commits, `bedd328` still an ancestor). No migration, no API change.
 
 - #869 → `58e85326`: #866 บิลทั้งหมด (`/bills`) with receipt reprint marked สำเนา, #867 Thai stock words, whole amounts, 44 px targets, manual, #865 library updates (open Dependabot alerts 34 → 0).
 - #871 → `e4a7e263`: #870 a bill whose answer was lost is recorded once (one sale id = one bill body; the entry is stored on the device and ends only when the server returns the bill or answers 404 after the 6-minute window — rules in `docs/rules/client-write-path.md`), a product tapped while a bill loads is kept, a recalled bill is no longer in both the cart and the parked list; #868 a scan in the drawer note saves nothing, the mechanics page opens on มียอดค้าง.
 
 **Pi** deployed by hand from WSL, backup local + offsite before each: `failed=0`, `.current_sha` = `e4a7e2638e26758238d31853e90f24c903e8306d`, `/health/ready` 200, served bundle `main.e4a7e2638e26.dart.js`.
 
-**Known, open:** the 6-minute window trusts the server's clock (`Date` header), so a forward jump of 6 minutes or more while a lost request is still running can still give two bills. The Pi has no RTC battery (`BATT_V` ≈ 0, checked today), so its clock can be wrong after a power cut until NTP corrects it. A stored entry with a broken bill body refuses every sale. Planned next: a server call that closes a sale id for good, which removes the window. A copy of a receipt has no cash received or change (not stored) and carries today's shop name and address.
+**Known then (the window and the broken stored body are gone since #873, see above):** the 6-minute window trusts the server's clock (`Date` header), so a forward jump of 6 minutes or more while a lost request is still running can still give two bills. The Pi has no RTC battery (`BATT_V` ≈ 0, checked today), so its clock can be wrong after a power cut until NTP corrects it. A stored entry with a broken bill body refuses every sale. Planned next: a server call that closes a sale id for good, which removes the window. A copy of a receipt has no cash received or change (not stored) and carries today's shop name and address.
 
 **Not tried:** a real iPad or Safari, a real scanner, paper output, a lost answer against the real server. New Thai strings are `agent ร่าง`, awaiting owner approval.
 

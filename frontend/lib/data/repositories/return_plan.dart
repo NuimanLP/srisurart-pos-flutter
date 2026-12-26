@@ -10,7 +10,9 @@
 // Rules (db.js createReturn, lines 272-385):
 //  • Over-refund guard per line (qty ≤ sold − already refunded), else throw
 //    'คืนเกินจำนวนที่ขาย:\n' + lines.
-//  • refundDiscount = round2(refundSubtotal × sale.discount/sale.subtotal).
+//  • Discount in proportion, counted over all credit notes of the bill together
+//    ([refundMoney]). Departs from db.js, which rounded each note on its own: a
+//    bill given back piece by piece then added up to 1-3 satang more or less.
 //  • Customer spend/points reversed in proportion, both clamped at 0.
 //  • Mechanic stats reversed in proportion; creditBalance reduced ONLY for
 //    'หักจากเครดิต'.
@@ -48,6 +50,34 @@ Future<Map<String, int>> refundedQtyOf(AppDatabase db, String saleId) async {
   return result;
 }
 
+/// The credit notes already made on [saleId] — the `earlier` that [planReturn]
+/// and [refundMoney] take.
+Future<List<ReturnRow>> earlierNotesOf(AppDatabase db, String saleId) =>
+    (db.select(db.returns)..where((t) => t.saleId.equals(saleId))).get();
+
+/// What a refund of [items] comes to: the discount of everything given back so
+/// far, less what the [earlier] notes have taken off already. Whole satang, the
+/// arithmetic of `refundAmounts` in `server/src/returns/returns.service.ts`.
+({double subtotal, double discount, double total}) refundMoney({
+  required SaleRow sale,
+  required Iterable<ReturnLineInput> items,
+  required Iterable<ReturnRow> earlier,
+}) {
+  final subtotal = items.fold<int>(0, (s, i) => s + toSatang(i.price) * i.qty);
+  final before = earlier.fold<int>(0, (s, r) => s + toSatang(r.refundSubtotal));
+  final taken = earlier.fold<int>(0, (s, r) => s + toSatang(r.refundDiscount));
+  final sold = toSatang(sale.subtotal);
+  final soFar = sold > 0
+      ? ((before + subtotal) * toSatang(sale.discount) / sold).round()
+      : 0;
+  final discount = math.max(0, math.min(subtotal, soFar - taken));
+  return (
+    subtotal: subtotal / 100,
+    discount: discount / 100,
+    total: (subtotal - discount) / 100,
+  );
+}
+
 class ReturnPlan {
   const ReturnPlan({
     required this.refundSubtotal,
@@ -76,11 +106,12 @@ class ReturnPlan {
 
 /// Throws `Exception('คืนเกินจำนวนที่ขาย:\n…')` when a line asks for more than is
 /// left to refund. [refundedSoFar] is qty per productId across the bill's
-/// earlier credit notes.
+/// earlier credit notes, which are [earlier].
 ReturnPlan planReturn({
   required SaleRow sale,
   required List<SaleItemRow> soldItems,
   required Map<String, int> refundedSoFar,
+  required List<ReturnRow> earlier,
   required ReturnInput input,
   CustomerRow? customer,
   MechanicRow? mechanic,
@@ -101,13 +132,11 @@ ReturnPlan planReturn({
     throw Exception('คืนเกินจำนวนที่ขาย:\n${overs.join('\n')}');
   }
 
-  final refundSubtotal = input.items.fold<double>(
-    0,
-    (s, i) => s + i.price * i.qty,
-  );
-  final discountRatio = sale.subtotal > 0 ? sale.discount / sale.subtotal : 0.0;
-  final refundDiscount = round2(refundSubtotal * discountRatio);
-  final refundTotal = round2(refundSubtotal - refundDiscount);
+  final (
+    subtotal: refundSubtotal,
+    discount: refundDiscount,
+    total: refundTotal,
+  ) = refundMoney(sale: sale, items: input.items, earlier: earlier);
   final ratio = sale.total > 0 ? refundTotal / sale.total : 0.0;
 
   ({double totalSpend, int points})? customerAfter;

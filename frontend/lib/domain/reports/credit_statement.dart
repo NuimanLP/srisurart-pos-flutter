@@ -14,8 +14,9 @@
 //   • a full return auto-voids the bill without taking credit off twice
 //     (`returns_repository.dart`);
 //   • on the API build `getSales`/`getReturns` read the local Drift copy only,
-//     so a credit bill rung up on ANOTHER device is not in [sales] — its share
-//     of the balance falls into the residual line, which is the right answer.
+//     so a credit bill that `BillHistorySync` has not brought yet is not in
+//     [sales] — its share of the balance falls into the residual line, which is
+//     the right answer.
 //
 // Method: allocate the balance backwards from the newest credit bill
 // (`paymentMethod == 'เครดิตช่าง'`), each bill counted net of its own

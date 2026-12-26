@@ -17,6 +17,7 @@ import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/network/api_exception.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api/api_returns_repository.dart';
+import 'package:srisurart_pos/data/repositories/bills_repository.dart';
 import 'package:srisurart_pos/data/repositories/returns_repository.dart';
 import 'package:srisurart_pos/data/services/doc_number_service.dart';
 import 'package:srisurart_pos/data/storage/token_storage.dart';
@@ -734,6 +735,173 @@ void main() {
       expect((jsonDecode(online.body) as Map)['id'], cn.id);
       expect((jsonDecode(op.payload) as Map)['id'], cn.id);
       expect(sync.currentStatus, SyncStatus.degraded);
+    });
+
+    group('BillHistorySync brings the note before its own answer is read', () {
+      late String id;
+      Future<int> stock() async => (await (db.select(
+        db.products,
+      )..where((t) => t.id.equals('tp1'))).getSingle()).stock;
+      Future<void> pulled() async {
+        id = (jsonDecode(sent.last.body) as Map)['id'] as String;
+        await db.into(db.returns).insert(noteFromWire(creditNote()..['id'] = id).ret);
+        await db.into(db.returnItems).insert(
+              ReturnItemsCompanion.insert(
+                returnId: id,
+                productId: 'tp1',
+                name: 'Brake Pad',
+                qty: 1,
+                price: 100,
+              ),
+            );
+      }
+
+      test('the answer arrives: one note, and the rest of it is written', () async {
+        final repo = offlineRepo((_) async {
+          await pulled();
+          return http.Response(
+            _ok(creditNote()..['id'] = id),
+            201,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+        await seedDevice();
+
+        expect((await repo.createReturn(oneBack)).cnNo, 'CN-00007');
+        expect(await db.select(db.returns).get(), hasLength(1));
+        expect(await db.select(db.returnItems).get(), hasLength(1));
+        expect(await stock(), 77);
+      });
+
+      // The first press reads 502 but was recorded, and the pull shows its note
+      // before the next press.
+      for (final offline in [false, true]) {
+        test('a 5xx, then the note is here: pressing again makes no second note, '
+            'saying "more goods" makes one${offline ? ' (offline)' : ''}', () async {
+          var recorded = false;
+          final repo = offlineRepo((_) async {
+            if (!recorded) return http.Response(_err('BAD_GATEWAY', 'x'), 502);
+            return http.Response(
+              _ok(creditNote()
+                ..['id'] = (jsonDecode(sent.last.body) as Map)['id']
+                ..['cnNo'] = 'CN-00008'
+                ..['movements'] = <Object>[]),
+              201,
+              headers: {'content-type': 'application/json'},
+            );
+          });
+          await seedDevice();
+          await openShift();
+          await expectLater(repo.createReturn(oneBack), throwsA(isA<PosException>()));
+          await pulled();
+          recorded = true;
+          if (offline) sync.recordNonVerdictWrite();
+
+          for (var press = 0; press < 3; press++) {
+            await expectLater(
+              repo.createReturn(oneBack),
+              throwsA(
+                isA<ReturnAlreadyRecorded>().having((e) => e.note.id, 'note', id),
+              ),
+            );
+          }
+          expect(sent, hasLength(1));
+          expect(await ops(), isEmpty);
+          expect(await db.select(db.returns).get(), hasLength(1));
+
+          final second = await repo.createReturn(
+            ReturnInput(
+              saleId: oneBack.saleId,
+              refundMethod: oneBack.refundMethod,
+              reason: oneBack.reason,
+              items: oneBack.items,
+              onTopOf: id,
+            ),
+          );
+          expect(second.id, isNot(id));
+          expect(await db.select(db.returns).get(), hasLength(2));
+          expect(sent, hasLength(offline ? 1 : 2));
+          expect(await ops(), hasLength(offline ? 1 : 0));
+          if (!offline) {
+            expect(
+              sent.first.headers['Idempotency-Key'],
+              isNot(sent.last.headers['Idempotency-Key']),
+            );
+          }
+        });
+      }
+
+      // 1 back in cash read 502; what the server made of it is not known.
+      for (final (what, method, qty, queued) in [
+        ('another method', 'โอน', 1, false),
+        ('other goods', 'เงินสด', 2, false),
+        ('only another reason', 'เงินสด', 1, true),
+      ]) {
+        test('unclear, then $what with no connection: '
+            '${queued ? 'queued' : 'refused, nothing written'}', () async {
+          var online = true;
+          final repo = offlineRepo((_) async {
+            if (!online) throw http.ClientException('socket dropped');
+            return http.Response(_err('BAD_GATEWAY', 'x'), 502);
+          });
+          await seedDevice();
+          await openShift();
+          await expectLater(repo.createReturn(oneBack), throwsA(isA<PosException>()));
+          online = false;
+          final before = await stock();
+          Future<ReturnRow> changed() => repo.createReturn(
+            ReturnInput(
+              saleId: oneBack.saleId,
+              refundMethod: method,
+              reason: 'อื่นๆ',
+              items: [
+                ReturnLineInput(
+                  productId: 'tp1',
+                  name: 'Brake Pad',
+                  qty: qty,
+                  price: 100,
+                  originalQty: 5,
+                ),
+              ],
+            ),
+          );
+          if (queued) {
+            await changed();
+            expect(await ops(), hasLength(1));
+            return;
+          }
+          // Once by the dropped connection, once more with the till offline.
+          for (var press = 0; press < 2; press++) {
+            await expectLater(
+              changed(),
+              throwsA(
+                isA<PosException>().having(
+                  (e) => e.code,
+                  'code',
+                  'EARLIER_REFUND_UNCLEAR',
+                ),
+              ),
+            );
+          }
+          expect(await ops(), isEmpty);
+          expect(await db.select(db.returns).get(), isEmpty);
+          expect(await stock(), before);
+        });
+      }
+
+      test('the answer is lost: it is not refunded again offline', () async {
+        final repo = offlineRepo((_) async {
+          await pulled();
+          throw http.ClientException('socket dropped');
+        });
+        await seedDevice();
+        await openShift();
+
+        expect((await repo.createReturn(oneBack)).cnNo, 'CN-00007');
+        expect(await ops(), isEmpty);
+        expect(await db.select(db.returnItems).get(), hasLength(1));
+        expect(await stock(), 3);
+      });
     });
 
     test('#489: an online credit note then an offline one → server\'s last + 1', () async {

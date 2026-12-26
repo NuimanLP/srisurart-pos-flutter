@@ -283,13 +283,16 @@ class SalesRepository {
   /// Loads SaleItems for each sale, preserving the given sale order.
   Future<List<SaleWithItems>> _attachItems(List<SaleRow> sales) async {
     if (sales.isEmpty) return const [];
-    final ids = sales.map((s) => s.id).toList();
-    final allItems = await (db.select(
-      db.saleItems,
-    )..where((t) => t.saleId.isIn(ids))).get();
     final bySale = <String, List<SaleItemRow>>{};
-    for (final it in allItems) {
-      (bySale[it.saleId] ??= []).add(it);
+    // SQLite takes 32766 values in one statement: about two years of bills.
+    for (var i = 0; i < sales.length; i += 5000) {
+      final ids = sales.skip(i).take(5000).map((s) => s.id);
+      final items = await (db.select(
+        db.saleItems,
+      )..where((t) => t.saleId.isIn(ids))).get();
+      for (final it in items) {
+        (bySale[it.saleId] ??= []).add(it);
+      }
     }
     return [for (final s in sales) SaleWithItems(s, bySale[s.id] ?? const [])];
   }

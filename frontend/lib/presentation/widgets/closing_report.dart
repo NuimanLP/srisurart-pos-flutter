@@ -30,6 +30,7 @@ import '../../data/repositories/settings_repository.dart';
 import '../../data/repositories/shifts_repository.dart';
 import '../../domain/reports/net_sales.dart';
 import 'app_button.dart';
+import 'bill_history_notice.dart';
 import 'qr_bill_ticklist.dart';
 
 /// Opens the daily Closing Report as a modal dialog.
@@ -538,6 +539,11 @@ class _ClosingReportState extends State<ClosingReport> {
           title: 'สรุปยอดปิดร้าน',
           subtitle: '${_thaiDateLong(now)} · ปิดเวลา ${_hhmm(now)} น.',
           onClose: () => Navigator.of(context).pop(),
+        ),
+        BillHistoryNotice(
+          onUpdated: () => setState(() {
+            _dataFuture = _loadClosingData(context);
+          }),
         ),
         Expanded(
           child: FutureBuilder<_ClosingData>(

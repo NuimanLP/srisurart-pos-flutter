@@ -15,6 +15,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -28,6 +29,7 @@ import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
+import '../../data/repositories/return_plan.dart' show refundMoney;
 import '../../data/repositories/returns_repository.dart';
 import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/settings_repository.dart';
@@ -35,7 +37,9 @@ import '../../data/sync/sync_facade.dart';
 import '../../domain/models/aggregates.dart';
 import '../repositories/repository_providers.dart';
 import '../widgets/app_button.dart';
+import '../widgets/bill_history_notice.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/device_role_banner.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/loading_view.dart';
@@ -69,6 +73,9 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
   // Created in initState/_refreshAll — never inline in build.
   late Future<_ReturnsData> _dataFuture;
 
+  /// Every credit note, as last loaded.
+  List<ReturnWithItems> _notes = const [];
+
   @override
   void initState() {
     super.initState();
@@ -80,6 +87,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     final returnsRepo = context.read<ReturnsRepository>();
     final sales = await salesRepo.getSales();
     final returns = await returnsRepo.getReturns();
+    _notes = returns;
     return (sales: sales, returns: returns);
   }
 
@@ -92,6 +100,15 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
   void _refreshAll() => setState(() {
     _dataFuture = _loadData();
   });
+
+  /// [_refreshAll] that keeps the screen up: it comes while somebody is typing.
+  Future<void> _showNewBills() async {
+    final data = await _loadData();
+    if (!mounted) return;
+    setState(() {
+      _dataFuture = SynchronousFuture(data);
+    });
+  }
 
   void _selectSale(SaleWithItems s) {
     setState(() {
@@ -131,26 +148,18 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     ];
   }
 
-  double _refundSubtotal(List<ReturnLineInput> items) =>
-      items.fold<double>(0, (s, i) => s + i.price * i.qty);
-
-  double _refundTotal(List<ReturnLineInput> items) {
-    final s = _selected!;
-    final sub = _refundSubtotal(items);
-    final ratio = s.sale.subtotal > 0
-        ? (s.sale.discount) / s.sale.subtotal
-        : 0.0;
-    final disc = round2(sub * ratio);
-    return round2(sub - disc);
-  }
-
-  double _refundDiscount(List<ReturnLineInput> items) {
-    final s = _selected!;
-    final sub = _refundSubtotal(items);
-    final ratio = s.sale.subtotal > 0
-        ? (s.sale.discount) / s.sale.subtotal
-        : 0.0;
-    return round2(sub * ratio);
+  ({double subtotal, double discount, double total}) _refundMoney(
+    List<ReturnLineInput> items,
+  ) {
+    final sale = _selected!.sale;
+    return refundMoney(
+      sale: sale,
+      items: items,
+      earlier: [
+        for (final n in _notes)
+          if (n.ret.saleId == sale.id) n.ret,
+      ],
+    );
   }
 
   Future<void> _submit(Map<String, int> refunded) async {
@@ -170,7 +179,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
       );
       if (!ok) return;
     }
-    final total = _refundTotal(items);
+    final total = _refundMoney(items).total;
     if (!mounted) return;
     final ok = await showConfirm(
       context,
@@ -215,6 +224,12 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
 
   Future<void> _voidSaleOffline(SaleWithItems s) async {
     if (_busy) return;
+    // The bills of the shop are on every device now; the server takes a void
+    // from the till only, and would refuse this one after it was queued.
+    if (isNotPosSession(context)) {
+      _toast(notPosDeviceMessage);
+      return;
+    }
     if (!s.sale.soldOffline) {
       _toast('บิลออนไลน์สามารถยกเลิกได้เมื่อเชื่อมต่ออินเทอร์เน็ตเท่านั้น');
       return;
@@ -309,14 +324,24 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     final repo = context.read<ReturnsRepository>();
     setState(() => _busy = true);
     try {
-      final cn = await repo.createReturn(
+      Future<ReturnRow> create({String? onTopOf}) => repo.createReturn(
         ReturnInput(
           saleId: s.sale.id,
           items: items,
           refundMethod: _refundMethod,
           reason: reasonOverride ?? _reason,
+          onTopOf: onTopOf,
         ),
       );
+      ReturnWithItems cn;
+      try {
+        cn = _cnFromRow(await create(), items);
+      } on ReturnAlreadyRecorded catch (e) {
+        if (!mounted) return;
+        cn = await _moreGivenBack(e.note)
+            ? _cnFromRow(await create(onTopOf: e.note.id), items)
+            : e.cn;
+      }
       if (!mounted) return;
       setState(() {
         _selected = null;
@@ -325,12 +350,47 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
         _reasonCtl.text = '';
       });
       _refreshAll();
-      await _showCreditNote(_cnFromRow(cn, items));
+      await _showCreditNote(cn);
     } catch (e) {
       if (mounted) _toast('เกิดข้อผิดพลาด: ${_msg(e)}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// The refund pressed again is [note], which was made without an answer. True only
+  /// when the cashier says that the customer gives back more; every other way out
+  /// opens the note.
+  Future<bool> _moreGivenBack(ReturnRow note) async {
+    final more = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        // agent ร่าง — owner approval
+        title: const Text('รายการคืนนี้บันทึกแล้ว'),
+        content: Text(
+          // agent ร่าง — owner approval
+          'ใบลดหนี้เลขที่ ${note.cnNo}\n'
+          'ยอดคืน ${baht(note.refundTotal)} (${note.refundMethod})'
+          // Nothing is paid out when it comes off the mechanic's tab.
+          '${note.refundMethod == 'หักจากเครดิต' ? '' : '\n\nถ้ายังไม่ได้คืนเงินให้ลูกค้า ให้คืนตามใบลดหนี้นี้'}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            // agent ร่าง — owner approval
+            child: const Text('ลูกค้าคืนเพิ่มอีก'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            // agent ร่าง — owner approval
+            child: const Text('เปิดใบลดหนี้'),
+          ),
+        ],
+      ),
+    );
+    return more ?? false;
   }
 
   String _msg(Object e) => ServerErrorResolver.resolveCounterError(e);
@@ -367,6 +427,13 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     );
   }
 
+  Widget _underNotice(Widget body) => Column(
+    children: [
+      BillHistoryNotice(onUpdated: _showNewBills),
+      Expanded(child: body),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.of(context).size.width >= 900;
@@ -383,7 +450,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
       builder: (context, statusSnap) {
         final isDegraded = statusSnap.data == SyncStatus.degraded;
         return Scaffold(
-          body: FutureBuilder<_ReturnsData>(
+          body: _underNotice(FutureBuilder<_ReturnsData>(
             future: _dataFuture,
             builder: (context, snap) {
               if (snap.connectionState != ConnectionState.done) {
@@ -438,9 +505,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
                       onMethod: (m) => setState(() => _refundMethod = m),
                       onReason: (r) => _reason = r,
                       refundItems: _refundItems,
-                      refundSubtotal: _refundSubtotal,
-                      refundDiscount: _refundDiscount,
-                      refundTotal: _refundTotal,
+                      refundMoney: _refundMoney,
                       onSubmit: _submit,
                       onVoid: _voidWholeBill,
                       onVoidOffline: () => _voidSaleOffline(_selected!),
@@ -462,7 +527,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
                     )
                   : (_selected == null ? left : right);
             },
-          ),
+          )),
         );
       },
     );
@@ -977,9 +1042,10 @@ class _RefundDetail extends StatefulWidget {
   final ValueChanged<String> onMethod;
   final ValueChanged<String> onReason;
   final List<ReturnLineInput> Function() refundItems;
-  final double Function(List<ReturnLineInput>) refundSubtotal;
-  final double Function(List<ReturnLineInput>) refundDiscount;
-  final double Function(List<ReturnLineInput>) refundTotal;
+  final ({double subtotal, double discount, double total}) Function(
+    List<ReturnLineInput>,
+  )
+  refundMoney;
   final Future<void> Function(Map<String, int>) onSubmit;
   final Future<void> Function(Map<String, int>) onVoid;
   final VoidCallback onVoidOffline;
@@ -997,9 +1063,7 @@ class _RefundDetail extends StatefulWidget {
     required this.onMethod,
     required this.onReason,
     required this.refundItems,
-    required this.refundSubtotal,
-    required this.refundDiscount,
-    required this.refundTotal,
+    required this.refundMoney,
     required this.onSubmit,
     required this.onVoid,
     required this.onVoidOffline,
@@ -1034,9 +1098,9 @@ class _RefundDetailState extends State<_RefundDetail> {
         final refundedLoaded = snap.connectionState == ConnectionState.done;
 
         final items = widget.refundItems();
-        final sub = widget.refundSubtotal(items);
-        final disc = widget.refundDiscount(items);
-        final total = widget.refundTotal(items);
+        final (subtotal: sub, discount: disc, :total) = widget.refundMoney(
+          items,
+        );
 
         final methods = <String>[
           'เงินสด',

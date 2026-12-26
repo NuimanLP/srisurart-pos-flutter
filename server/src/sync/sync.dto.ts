@@ -305,6 +305,7 @@ export type ReplayProbe =
       type: 'return.create';
       id: string;
       saleId: unknown;
+      refundMethod: unknown;
       cnNo: unknown;
       items: { productId: unknown; qty: unknown; priceSatang: number | null }[];
     }
@@ -333,6 +334,7 @@ export function replayProbeOf(op: SyncOpDto): ReplayProbe | null {
         type,
         id,
         saleId: p.saleId,
+        refundMethod: p.refundMethod,
         cnNo: p.cnNo,
         items: (Array.isArray(p.items) ? p.items : []).map((raw: unknown) => {
           const l = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
