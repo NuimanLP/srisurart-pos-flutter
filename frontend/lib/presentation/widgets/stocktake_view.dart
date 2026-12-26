@@ -25,6 +25,8 @@
 //    the first one left parked.
 //  • Applying stops at the first failure; what was applied and what is left
 //    are both shown, and the left rows stay for ลองอีกครั้ง.
+//  • A scan (USB scanner or camera) finds the product and puts the cursor in
+//    its count box; it is never read as a count.
 //  • Counts live in memory only (no Drift table): leaving the page asks first.
 //    The page is pushed on the root navigator, so it covers the shell nav.
 
@@ -41,6 +43,7 @@ import '../../data/repositories/products_repository.dart';
 import 'barcode_scan_button.dart';
 import 'confirm_dialog.dart';
 import 'low_stock_alert.dart' show StockLevel, stockLevel;
+import 'scan_keys.dart';
 import 'sync_status_builder.dart';
 import 'thai_format.dart';
 
@@ -148,12 +151,19 @@ class _StocktakePageState extends State<StocktakePage> {
 
   String? _scope; // null = every category
   String _search = '';
+
+  /// The product just scanned, until the search is changed by hand.
+  String? _scannedId;
+
+  /// The last scan, when no product has that code.
+  String? _unknownCode;
   final _searchCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
 
   /// productId → counted. Absent = not counted.
   final Map<String, int> _counts = {};
   final Map<String, TextEditingController> _countCtrls = {};
+  final Map<String, FocusNode> _countFocus = {};
 
   bool _reviewing = false;
   bool _applying = false;
@@ -185,6 +195,9 @@ class _StocktakePageState extends State<StocktakePage> {
     for (final c in _countCtrls.values) {
       c.dispose();
     }
+    for (final f in _countFocus.values) {
+      f.dispose();
+    }
     super.dispose();
   }
 
@@ -212,6 +225,7 @@ class _StocktakePageState extends State<StocktakePage> {
   List<ProductRow> get _visible {
     final q = _search.toLowerCase();
     return _products.where((p) {
+      if (_scannedId != null) return p.id == _scannedId;
       final scopeOk = _scope == null || p.category == _scope;
       final searchOk =
           q.isEmpty ||
@@ -226,6 +240,43 @@ class _StocktakePageState extends State<StocktakePage> {
     id,
     () => TextEditingController(text: _counts[id]?.toString() ?? ''),
   );
+
+  FocusNode _focusFor(String id) =>
+      _countFocus.putIfAbsent(id, () => FocusNode());
+
+  /// Shows the scanned product alone, ready for its count.
+  void _onScan(String code) {
+    // Not while loading or reviewing, or under the question whether to leave.
+    if (_loading || _reviewing || !ModalRoute.of(context)!.isCurrent) return;
+    final p = _products
+        .where((p) => p.partNo.toLowerCase() == code.toLowerCase())
+        .firstOrNull;
+    if (p == null) {
+      // What is typed next is not the count of the product still on screen.
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => _unknownCode = code);
+      return;
+    }
+    _searchCtrl.text = p.partNo;
+    setState(() {
+      _scope = null;
+      _search = p.partNo;
+      _scannedId = p.id;
+      _unknownCode = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final c = _ctrlFor(p.id);
+      _focusFor(p.id).requestFocus();
+      c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+    });
+  }
+
+  void _setSearch(String v) => setState(() {
+    _search = v;
+    _scannedId = null;
+    _unknownCode = null;
+  });
 
   void _setCount(String id, String text) {
     final n = int.tryParse(text.trim());
@@ -351,42 +402,47 @@ class _StocktakePageState extends State<StocktakePage> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _onBack();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(
-            _reviewing ? 'ตรวจทานก่อนปรับสต็อก' : 'ตรวจนับสต็อก', // agent ร่าง
+      child: ScanCatcher(
+        onScan: _onScan,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              _reviewing
+                  ? 'ตรวจทานก่อนปรับสต็อก'
+                  : 'ตรวจนับสต็อก', // agent ร่าง
+            ),
           ),
-        ),
-        body: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _loadError != null
-            ? Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_loadError!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: () {
-                          setState(() {
-                            _loading = true;
-                            _loadError = null;
-                          });
-                          _load();
-                        },
-                        child: const Text('ลองใหม่อีกครั้ง'),
-                      ),
-                    ],
+          body: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _loadError != null
+              ? Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_loadError!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () {
+                            setState(() {
+                              _loading = true;
+                              _loadError = null;
+                            });
+                            _load();
+                          },
+                          child: const Text('ลองใหม่อีกครั้ง'),
+                        ),
+                      ],
+                    ),
                   ),
+                )
+              : SyncStatusBuilder(
+                  builder: (context, _, isDegraded) => _reviewing
+                      ? _review(Theme.of(context), isDegraded)
+                      : _entry(Theme.of(context)),
                 ),
-              )
-            : SyncStatusBuilder(
-                builder: (context, _, isDegraded) => _reviewing
-                    ? _review(Theme.of(context), isDegraded)
-                    : _entry(Theme.of(context)),
-              ),
+        ),
       ),
     );
   }
@@ -406,6 +462,10 @@ class _StocktakePageState extends State<StocktakePage> {
             decoration: InputDecoration(
               isDense: true,
               hintText: 'ค้นหา ชื่อ / รหัส…',
+              // Not a snack bar: that covers the review button.
+              errorText: _unknownCode == null
+                  ? null
+                  : 'ไม่พบรหัส: $_unknownCode',
               prefixIcon: const Icon(Icons.search, size: 20),
               border: const OutlineInputBorder(),
               suffixIcon: Row(
@@ -417,19 +477,14 @@ class _StocktakePageState extends State<StocktakePage> {
                       icon: const Icon(Icons.close, size: 18),
                       onPressed: () {
                         _searchCtrl.clear();
-                        setState(() => _search = '');
+                        _setSearch('');
                       },
                     ),
-                  BarcodeScanButton(
-                    onScanned: (v) {
-                      _searchCtrl.text = v;
-                      setState(() => _search = v);
-                    },
-                  ),
+                  BarcodeScanButton(onScanned: _onScan),
                 ],
               ),
             ),
-            onChanged: (v) => setState(() => _search = v),
+            onChanged: _setSearch,
           ),
         ),
         SizedBox(
@@ -444,7 +499,15 @@ class _StocktakePageState extends State<StocktakePage> {
                   child: ChoiceChip(
                     label: Text(c ?? 'ทั้งหมด'),
                     selected: _scope == c,
-                    onSelected: (_) => setState(() => _scope = c),
+                    onSelected: (_) => setState(() {
+                      _unknownCode = null;
+                      if (_scannedId != null) {
+                        _scannedId = null;
+                        _search = '';
+                        _searchCtrl.clear();
+                      }
+                      _scope = c;
+                    }),
                   ),
                 ),
             ],
@@ -472,7 +535,10 @@ class _StocktakePageState extends State<StocktakePage> {
             key: const Key('stocktake-review'),
             onPressed: changes.isEmpty
                 ? null
-                : () => setState(() => _reviewing = true),
+                : () => setState(() {
+                    _reviewing = true;
+                    _unknownCode = null;
+                  }),
             icon: const Icon(Icons.fact_check, size: 20),
             label: Text('ตรวจทาน (${changes.length})'), // agent ร่าง
           ),
@@ -525,6 +591,7 @@ class _StocktakePageState extends State<StocktakePage> {
             child: TextField(
               key: ValueKey('stocktake-count-${p.id}'),
               controller: _ctrlFor(p.id),
+              focusNode: _focusFor(p.id),
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               textAlign: TextAlign.right,
