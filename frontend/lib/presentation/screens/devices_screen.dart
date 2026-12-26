@@ -302,8 +302,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ),
               )
             else if (_notEnrolled)
-              SliverFillRemaining(
-                hasScrollBody: false,
+              // Not SliverFillRemaining: it measures the text at the full width,
+              // not the panel's 560 px, and overflows where little height is left.
+              SliverToBoxAdapter(
                 child: _NotEnrolledPanel(
                   hasDeviceToken: currentDeviceToken != null && currentDeviceToken.isNotEmpty,
                 ),

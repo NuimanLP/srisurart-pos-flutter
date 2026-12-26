@@ -47,6 +47,7 @@ import '../../sync/applied_effects.dart';
 import '../../sync/sync_facade.dart';
 import '../../sync/sync_service.dart';
 import '../sales_repository.dart';
+import '../shifts_repository.dart';
 import 'api_wire.dart';
 
 class ApiSalesRepository implements SalesRepository {
@@ -83,21 +84,9 @@ class ApiSalesRepository implements SalesRepository {
   @override
   bool get hasParkedAttempt => _pending.anyParked;
 
-  /// Re-reads on every `Shifts` write. Not a Drift `watch()`, whose cancel
-  /// leaves a timer pending in widget tests.
   @override
-  Stream<bool> watchBlockedByNoShift() => Stream.multi((out) {
-    Future<void> emit() async {
-      final open = await hasOpenShift(db);
-      if (!out.isClosed) out.add(!open);
-    }
-
-    final sub = db
-        .tableUpdates(TableUpdateQuery.onTable(db.shifts))
-        .listen((_) => emit());
-    out.onCancel = sub.cancel;
-    emit();
-  });
+  Stream<bool> watchBlockedByNoShift() =>
+      ShiftsRepository(db).watchShiftOpen().map((open) => !open);
 
   bool get _isDegraded {
     if (isOffline) return true;

@@ -14,6 +14,7 @@ import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/domain/models/review_item.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
+import 'package:srisurart_pos/presentation/blocs/review_count_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/owner_review_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/font_scale_controller.dart';
@@ -26,6 +27,9 @@ class FakeReviewItemsRepository implements ReviewItemsRepository {
   List<ReviewItem> items = [];
   final List<String> reviewedCalls = [];
   Object? nextError;
+
+  @override
+  Future<int> countPending() async => items.length;
 
   @override
   Future<List<ReviewItem>> listPending({int page = 1, int limit = 50}) async {
@@ -56,6 +60,7 @@ Widget buildTestWidget({
         BlocProvider(create: (_) => ThemeModeCubit()),
         BlocProvider(create: (_) => FontScaleCubit()),
         BlocProvider(create: (_) => UiZoomCubit()),
+        BlocProvider(create: (_) => ReviewCountCubit(reviewItemsRepo)),
       ],
       child: MaterialApp(
         home: child,
@@ -295,11 +300,17 @@ void main() {
       expect(find.text('อ้างอิง: m_101'), findsOneWidget);
       expect(find.text('ตรวจแล้ว'), findsNWidgets(2));
 
+      final count = tester
+          .element(find.byType(OwnerReviewScreen))
+          .read<ReviewCountCubit>();
+      expect(count.state, 2);
+
       // Tap "ตรวจแล้ว" on first item
       await tester.tap(find.widgetWithText(ElevatedButton, 'ตรวจแล้ว').first);
       await tester.pumpAndSettle();
 
       expect(fakeReviewItemsRepo.reviewedCalls, ['rev_1']);
+      expect(count.state, 1);
       expect(find.text('บันทึกการตรวจสอบเรียบร้อยแล้ว'), findsOneWidget);
       expect(find.text('อ้างอิง: RC670919_01'), findsNothing);
       expect(find.text('อ้างอิง: m_101'), findsOneWidget);
@@ -308,7 +319,9 @@ void main() {
 
   group('AppShell - Navigation destination and badge', () {
     testWidgets(
-        'renders รอเจ้าของ nav destination with badge when needsOwner > 0',
+        // UX stage D: รอเจ้าของ is a screen of ร้านวันนี้ now, so the menu shows
+        // its count on that place.
+        'renders the needsOwner count on ร้านวันนี้ in the menu',
         (tester) async {
       await tester.runAsync(() async {
         tester.view.physicalSize = const Size(1280, 800);
@@ -360,8 +373,18 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
 
-        expect(find.text('รอเจ้าของ'), findsOneWidget);
-        expect(find.byType(Badge), findsWidgets);
+        final rail = find.byType(NavigationRail);
+        expect(
+          find.descendant(of: rail, matching: find.text('ร้านวันนี้')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.descendant(of: rail, matching: find.byType(Badge)),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
 
         // Unmount AppShell to cancel _TopBar's 1-second live clock timer.
         await tester.pumpWidget(const SizedBox());

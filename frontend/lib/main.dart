@@ -15,6 +15,7 @@ import 'data/repositories/api_settings_repository.dart';
 import 'data/repositories/offline_pin_repository.dart';
 import 'data/repositories/owner_import_repository.dart';
 import 'data/repositories/payment_accounts_repository.dart';
+import 'data/repositories/review_items_repository.dart';
 import 'data/repositories/settings_repository.dart';
 import 'data/services/doc_counter_seeder.dart';
 import 'presentation/blocs/auth_cubit.dart';
@@ -22,6 +23,7 @@ import 'presentation/blocs/cart_cubit.dart';
 import 'presentation/blocs/doc_counter_seeding.dart';
 import 'presentation/blocs/owner_import_resume.dart';
 import 'presentation/blocs/pending_quote_cubit.dart';
+import 'presentation/blocs/review_count_cubit.dart';
 import 'presentation/blocs/settings_pull.dart';
 import 'presentation/repositories/repository_providers.dart';
 import 'presentation/widgets/font_scale_controller.dart';
@@ -51,6 +53,10 @@ Future<void> main() async {
           ),
           BlocProvider<PendingQuoteCubit>(create: (_) => PendingQuoteCubit()),
           BlocProvider<CartCubit>(create: (_) => CartCubit()),
+          BlocProvider<ReviewCountCubit>(
+            create: (ctx) =>
+                ReviewCountCubit(ctx.read<ReviewItemsRepository>()),
+          ),
           BlocProvider<AuthCubit>(
             create: (ctx) {
               final cubit = AuthCubit(
