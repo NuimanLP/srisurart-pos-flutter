@@ -178,6 +178,8 @@ const _keepsServerText = {
   'ApiSettingsRepository.updateSettings',
   'OfflinePinRepository.setPin',
   'ApiSalesRepository.saveSale',
+  'ApiSalesRepository.checkUnclearSale',
+  'ApiSalesRepository.resendUnclearSale',
   'ApiReturnsRepository.createReturn',
   'ApiShiftsRepository.openShift',
   'ApiShiftsRepository.closeShift',
@@ -356,6 +358,8 @@ const _noApiCall = <String, String>{
   'ApiSalesRepository.getSalesByIds': 'Drift read',
   'ApiSalesRepository.getMechanicCreditSales': 'Drift read',
   'ApiSalesRepository.getRefundedQty': 'Drift read',
+  'ApiSalesRepository.unclearSale': 'reads app_meta only',
+  'ApiSalesRepository.hasUnclearSale': 'reads app_meta only',
   'ApiSalesRepository.voidSaleOffline': 'queues an outbox op; push is unawaited',
   'ApiReturnsRepository.getReturns': 'Drift read',
   'ApiReturnsRepository.getReturnsForSales': 'Drift read',
@@ -401,6 +405,20 @@ ApiMechanicsRepository _mechanics(_World w) =>
     ApiMechanicsRepository(w.db, w.api, writesToServer: true);
 
 /// One entry per public method that can reach `ApiClient`.
+/// With a bill on the device whose answer was lost.
+Future<ApiSalesRepository> _withUnclearSale(_World w) async {
+  ApiSalesRepository repo(ApiClient api) => ApiSalesRepository(
+        api: api,
+        db: w.db,
+        drift: SalesRepository(w.db),
+      );
+  await _caught(() => repo(ApiClient(
+        baseUrl: 'http://server.test',
+        httpClient: MockClient((_) async => http.Response('', 504)),
+      )).saveSale(_sale()));
+  return repo(w.api);
+}
+
 final Map<String, _Call> _cases = {
   // ── Products ──
   'ApiProductsRepository.syncFromServer': (w) =>
@@ -604,6 +622,10 @@ final Map<String, _Call> _cases = {
         db: w.db,
         drift: SalesRepository(w.db),
       ).saveSale(_sale()),
+  'ApiSalesRepository.checkUnclearSale': (w) async =>
+      (await _withUnclearSale(w)).checkUnclearSale(),
+  'ApiSalesRepository.resendUnclearSale': (w) async =>
+      (await _withUnclearSale(w)).resendUnclearSale(),
   'ApiReturnsRepository.createReturn': (w) async {
     final sale = await SalesRepository(w.db).saveSale(_sale());
     return ApiReturnsRepository(api: w.api, db: w.db, drift: ReturnsRepository(w.db))
