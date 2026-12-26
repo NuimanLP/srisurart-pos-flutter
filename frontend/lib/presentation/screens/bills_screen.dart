@@ -283,7 +283,6 @@ class _BillsScreenState extends State<BillsScreen> {
                       showCheckmark: false,
                       // 48 px to touch; Safari on an iPad says it is a Mac.
                       materialTapTargetSize: MaterialTapTargetSize.padded,
-                      visualDensity: VisualDensity.standard,
                       selected: _period == p,
                       onSelected: (_) => _setPeriod(p),
                     ),

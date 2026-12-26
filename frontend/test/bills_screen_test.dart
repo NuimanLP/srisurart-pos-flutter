@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/core/utils/money.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/bills_repository.dart';
@@ -261,8 +262,10 @@ void main() {
       await pump(
         t,
         size: size,
-        // Safari on an iPad reports a Mac, where chips are small by default.
-        theme: ThemeData(platform: TargetPlatform.macOS),
+        // What a Mac gets by default, and Safari on an iPad says it is one.
+        theme: AppTheme.light.copyWith(
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
         _FakeBills([
           BillEntry(
             SaleWithItems(s, [
