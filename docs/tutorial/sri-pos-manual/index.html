@@ -152,7 +152,7 @@
     <tr><td>หน้าเข้าสู่ระบบ</td><td class="no">ไม่มี</td><td class="ok">มี (<code>/login</code>)</td></tr>
     <tr><td>ข้อมูลจริงอยู่ที่</td><td>ฐานข้อมูลในเครื่อง (SQLite)</td><td>PostgreSQL บนเซิร์ฟเวอร์ (เครื่องเก็บสำเนา)</td></tr>
     <tr><td>ผูกเครื่อง / PIN ออฟไลน์ / สถานะซิงก์ / ต้องเปิดกะก่อนขาย</td><td class="no">ไม่มีผล</td><td class="ok">ใช้งาน</td></tr>
-    <tr><td>เมนู 5 หมวด + ตั้งค่า (13 หน้า) + <code>/devices</code></td><td class="ok">มี</td><td class="ok">มี</td></tr>
+    <tr><td>เมนู 5 หมวด + ตั้งค่า (14 หน้า) + <code>/devices</code></td><td class="ok">มี</td><td class="ok">มี</td></tr>
   </table>
   <p>ภาค 01–02 เขียนตามแบบ <strong>API build</strong> เป็นหลัก และบอกไว้ทุกครั้งที่แบบออฟไลน์ต่างออกไป</p>
   <div class="runfoot"><span>Srisurart POS · หน้าแรก</span><span class="pagenum">4</span></div>
@@ -259,7 +259,7 @@
   <h1 class="sec">ดัชนีหน้าจอ · บทบาท · แดชบอร์ด <span class="en">Coverage map</span></h1>
   <p class="sec-lede">ทุกหน้าจอของแอป ทุกบทบาท และทุกแดชบอร์ด พร้อมลิงก์ไปหัวข้อ SOP ที่อธิบาย — ใช้ตรวจว่าคู่มือครอบคลุมครบ และใช้เป็นดัชนีเวลาหาเรื่องใดเรื่องหนึ่ง</p>
 
-  <h2 class="sub">หน้าจอแอป (15 route) <span class="en">App routes</span></h2>
+  <h2 class="sub">หน้าจอแอป (16 route) <span class="en">App routes</span></h2>
   <div class="tbl-scroll">
   <table class="grid">
     <tr><th>Route</th><th>เมนู / ชื่อหน้า</th><th>ใครใช้</th><th>SOP</th></tr>
@@ -270,6 +270,7 @@
     <tr><td><code>/vehicle-search</code></td><td>ค้นหารุ่น</td><td>หน้าร้าน · เจ้าของร้าน</td><td><a href="01-counter-staff.html#vehicle">01 §3.1</a></td></tr>
     <tr><td><code>/customers</code></td><td>ลูกค้า</td><td>เจ้าของร้าน (หน้าร้านเลือกลูกค้าตอนขาย)</td><td><a href="02-owner-backoffice.html#people">02 §6</a></td></tr>
     <tr><td><code>/mechanics</code></td><td>ช่าง · รับชำระเครดิต</td><td>เจ้าของร้าน · หน้าร้าน (รับชำระ)</td><td><a href="02-owner-backoffice.html#people">02 §6</a></td></tr>
+    <tr><td><code>/bills</code></td><td>บิลทั้งหมด · พิมพ์ใบเสร็จซ้ำ</td><td>หน้าร้าน · เจ้าของร้าน</td><td><a href="01-counter-staff.html#receipt">01 §4</a></td></tr>
     <tr><td><code>/returns</code></td><td>คืนสินค้า · ยกเลิกบิล</td><td>หน้าร้าน</td><td><a href="01-counter-staff.html#returns">01 §6</a> · <a href="02-owner-backoffice.html#photo-view">02 §7.1</a> (ดูรูปหลักฐาน)</td></tr>
     <tr><td><code>/quotes</code></td><td>ใบเสนอราคา · ใบ A4</td><td>หน้าร้าน</td><td><a href="01-counter-staff.html#park">01 §5</a></td></tr>
     <tr><td><code>/reports</code></td><td>รายงาน</td><td>เจ้าของร้าน</td><td><a href="02-owner-backoffice.html#reports">02 §7</a> · <a href="02-owner-backoffice.html#photo-view">§7.1</a></td></tr>
