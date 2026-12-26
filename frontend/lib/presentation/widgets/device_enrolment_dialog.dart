@@ -70,7 +70,7 @@ class _DeviceEnrolmentDialogState extends State<DeviceEnrolmentDialog> {
       Navigator.of(context).pop(true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('ผูกเครื่องสำเร็จ! เครื่องนี้ได้รับการตั้งค่าเป็น POS Terminal แล้ว'),
+          content: Text('ผูกเครื่องสำเร็จ! เครื่องนี้ได้รับการตั้งค่าเป็นเครื่องขายหน้าร้าน (POS) แล้ว'),
           backgroundColor: AppColors.success,
         ),
       );
@@ -91,7 +91,7 @@ class _DeviceEnrolmentDialogState extends State<DeviceEnrolmentDialog> {
         children: [
           Icon(Icons.devices, color: AppColors.orange),
           SizedBox(width: 8),
-          Flexible(child: Text('ผูกเครื่องขาย (POS Terminal)')),
+          Flexible(child: Text('ผูกเครื่องขายหน้าร้าน (POS)')),
         ],
       ),
       content: SizedBox(

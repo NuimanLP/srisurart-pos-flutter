@@ -118,7 +118,8 @@ class LoginScreen extends StatelessWidget {
                                         DeviceEnrolmentDialog.show(context),
                                     icon: const Icon(Icons.devices),
                                     label: const Text(
-                                      'ผูกเครื่องขาย (POS Terminal)',
+                                      // agent ร่าง — owner approval
+                                      'ผูกเครื่องขายหน้าร้าน (POS)',
                                     ),
                                   ),
                                 ],

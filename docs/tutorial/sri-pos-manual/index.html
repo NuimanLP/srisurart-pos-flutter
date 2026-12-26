@@ -86,7 +86,7 @@
     <tr><th>เห็นในคู่มือ</th><th>ความหมาย</th></tr>
     <tr><td><span class="ui">ชำระเงิน</span></td><td>ปุ่มหลักที่ต้องกด (ข้อความตรงกับบนจอ)</td></tr>
     <tr><td><span class="ui ghost">ลิ้นชัก</span></td><td>เมนู แท็บ ช่องกรอก หรือปุ่มรอง</td></tr>
-    <tr><td><span class="msg">รับเงินไม่ครบ</span></td><td>ข้อความที่ระบบแสดงบนจอ (แจ้งเตือน / กล่องยืนยัน)</td></tr>
+    <tr><td><span class="msg">เลือกช่างก่อน</span></td><td>ข้อความที่ระบบแสดงบนจอ (แจ้งเตือน / กล่องยืนยัน)</td></tr>
     <tr><td><code>{N}</code> <code>{baht}</code></td><td>ส่วนที่ระบบเติมตัวเลขจริงให้ เช่น จำนวนรายการ หรือยอดเงิน</td></tr>
     <tr><td><span style="color:var(--green);font-weight:700">เห็น →</span></td><td>ผลลัพธ์ที่ควรเห็นหลังทำขั้นนั้น — ถ้าไม่เห็น ให้ดูหัวข้อ "ปัญหาที่พบบ่อย" ของภาคนั้น</td></tr>
     <tr><td><code>USE_API_WRITES=true</code></td><td>คำศัพท์เทคนิค / ชื่อไฟล์ / คำสั่ง</td></tr>
@@ -99,21 +99,21 @@
   <div class="note warn"><span class="nt">ระวัง</span>สิ่งที่ทำแล้วย้อนกลับไม่ได้ หรือทำให้ยอดเงิน/สต็อกคลาดเคลื่อน</div>
 
   <h2 class="sub">ภาพหน้าจอ <span class="en">Screenshots</span></h2>
-  <p>ภาพหน้าจออยู่ในโฟลเดอร์ <code>img/</code> ข้างไฟล์นี้ ถ่ายจากสแตก dev ของ <strong>ร้านตัวอย่าง</strong> (ชื่อร้าน ลูกค้า ช่าง เป็นข้อมูลสมมุติ) บน API build — ข้อมูล seed ของ Drift ปนกับข้อมูลเซิร์ฟเวอร์ จึงอาจเห็นรหัสซ้ำ ซึ่งไม่ใช่บั๊ก · รหัสผ่านและ token ในภาพถูกปิดไว้ทุกภาพ</p>
+  <p>ภาพหน้าจออยู่ในโฟลเดอร์ <code>img/</code> ข้างไฟล์นี้ ถ่ายจากสแตก dev ของ <strong>ร้านตัวอย่าง</strong> (ชื่อร้าน ลูกค้า ช่าง เป็นข้อมูลสมมุติ) บน API build — ข้อมูล seed ของ Drift ปนกับข้อมูลเซิร์ฟเวอร์ จึงอาจเห็นรหัสซ้ำ ซึ่งไม่ใช่บั๊ก · รหัสผ่านและ token ในภาพถูกปิดไว้ทุกภาพ · <strong>2026-12-26:</strong> หน้าจอหลักที่เปลี่ยนไป (ขาย บิล สินค้า ลูกค้า·ช่าง ลิ้นชัก รายงาน ตั้งค่า) ถ่ายใหม่จากแอปรุ่นปัจจุบันด้วยข้อมูลตัวอย่าง · ภาพกล่องย่อยบางภาพ (ใบเสร็จ ปิดกะ ปรับสต็อก พิมพ์ป้าย ผูกเครื่อง ออฟไลน์ แท็บ ทั่วไป ฯลฯ) ยังเป็นหน้าตาเดิม — ถ้าภาพกับข้อความไม่ตรงกัน ให้ยึดข้อความ</p>
   <h3 class="mini">ตัวอย่าง: อ่านภาพคู่กับขั้นตอน</h3>
-  <p>ภาพในคู่มือใช้คู่กับขั้นตอนเรียงเลข — ตัวอย่างนี้คือหน้า <span class="ui ghost">ขายสินค้า</span> ที่มีของในตะกร้า 3 รายการ เลขในวงกลมชี้ส่วนที่ขั้นตอนในภาค 01 หัวข้อ 3 พูดถึง</p>
+  <p>ภาพในคู่มือใช้คู่กับขั้นตอนเรียงเลข — ตัวอย่างนี้คือหน้า <span class="ui ghost">ขายสินค้า</span> ที่มีของในบิล 3 รายการ เลขในวงกลมชี้ส่วนที่ขั้นตอนในภาค 01 หัวข้อ 3 พูดถึง</p>
   <figure>
-    <span class="annot"><img src="img/checkout-payment.png" alt="หน้าขายสินค้า พร้อมหมุดเลข 1–7 ชี้เมนู ช่องสแกน ป้ายสถานะ ตะกร้า วิธีชำระ ช่องรับเงิน และปุ่มชำระเงิน" loading="lazy"><span class="pin" style="left:3%;top:19%">1</span><span class="pin" style="left:8.5%;top:12.5%">2</span><span class="pin" style="left:79%;top:9%">3</span><span class="pin" style="left:95%;top:22%">4</span><span class="pin" style="left:73%;top:68%">5</span><span class="pin" style="left:95%;top:76.5%">6</span><span class="pin" style="left:95%;top:95%">7</span></span>
+    <span class="annot"><img src="img/checkout.png" alt="หน้าขายสินค้า พร้อมหมุดเลข 1–7 ชี้เมนู แถบสลับหน้า ช่องสแกน ป้ายสถานะ บิล ส่วนลด และปุ่มชำระเงิน" loading="lazy"><span class="pin" style="left:5.5%;top:18%">1</span><span class="pin" style="left:20%;top:14%">2</span><span class="pin" style="left:45%;top:20.5%">3</span><span class="pin" style="left:72.5%;top:3%">4</span><span class="pin" style="left:83%;top:27%">5</span><span class="pin" style="left:79%;top:82.5%">6</span><span class="pin" style="left:97%;top:95%">7</span></span>
     <figcaption>ตัวอย่างภาพพร้อมหมุด — หน้า ขายสินค้า (ภาค 01 หัวข้อ 3)</figcaption>
   </figure>
   <ol class="annot-legend">
-    <li><strong>เมนูหลัก</strong> — แถบซ้ายบนจอกว้าง (บนมือถือเป็นปุ่ม ☰) แถบที่เลือกอยู่เป็นสีส้ม</li>
-    <li><strong>ช่อง <span class="ui ghost">สแกนบาร์โค้ด / รหัสอะไหล่</span></strong> — ขั้นที่ 1 "เพิ่มสินค้า"</li>
+    <li><strong>เมนูหลัก</strong> — 5 หมวด + ตั้งค่า ที่แถบซ้ายบนจอกว้าง (บนมือถือเป็นปุ่ม ☰) หมวดที่เปิดอยู่เป็นสีส้ม</li>
+    <li><strong>แถบสลับหน้า</strong> <span class="ui ghost">ขายสินค้า</span> / <span class="ui ghost">ค้นหารุ่น</span> — หน้าต่าง ๆ ในหมวดเดียวกัน</li>
+    <li><strong>ช่อง <span class="ui ghost">สแกน หรือค้นหา ชื่อ / รหัส / รุ่นรถ</span></strong> — ขั้น "เพิ่มสินค้า"</li>
     <li><strong>ป้ายสถานะ</strong> <span class="msg">ออนไลน์</span> — ดูความหมายทุกสีในภาค 01 หัวข้อ 8</li>
-    <li><strong>ตะกร้า</strong> — ปุ่ม − / + คือขั้นที่ 2 "ปรับจำนวน"</li>
-    <li><strong>วิธีชำระ</strong> <span class="ui ghost">เงินสด</span> / <span class="ui ghost">โอน/QR</span> — ขั้นที่ 6</li>
-    <li><strong>ช่อง <span class="ui ghost">รับเงิน ฿…</span></strong> และปุ่มลัดจำนวนเงิน — ขั้นที่ 7</li>
-    <li><strong>ปุ่มหลัก</strong> <span class="ui">ชำระเงิน {baht}</span> — ขั้นที่ 8 (ปุ่มสีส้มในคู่มือ = ปุ่มหลักบนจอ)</li>
+    <li><strong>บิล</strong> — ปุ่ม − / + คือขั้น "ปรับจำนวน" · ปุ่ม <span class="ui ghost">ลูกค้า</span> / <span class="ui ghost">ช่าง</span> อยู่บนหัวบิล</li>
+    <li><strong>ช่อง <span class="ui ghost">ส่วนลด</span></strong> — เลือก ฿ หรือ %</li>
+    <li><strong>ปุ่มหลัก</strong> <span class="ui">ชำระเงิน {baht}</span> — เปิดขั้นรับเงิน (ปุ่มสีส้มในคู่มือ = ปุ่มหลักบนจอ)</li>
   </ol>
 
   <div class="note key"><span class="nt">พิมพ์เป็นเล่ม</span>เปิดไฟล์ในเบราว์เซอร์ → สั่งพิมพ์ (Ctrl+P) → ขนาด A4 ขอบกระดาษ "ไม่มี" — แต่ละกรอบสีขาวคือหนึ่งหน้า ถ้าเนื้อหาหน้าไหนยาวเกิน A4 จะล้นไปหน้าถัดไปเอง</div>
@@ -152,7 +152,7 @@
     <tr><td>หน้าเข้าสู่ระบบ</td><td class="no">ไม่มี</td><td class="ok">มี (<code>/login</code>)</td></tr>
     <tr><td>ข้อมูลจริงอยู่ที่</td><td>ฐานข้อมูลในเครื่อง (SQLite)</td><td>PostgreSQL บนเซิร์ฟเวอร์ (เครื่องเก็บสำเนา)</td></tr>
     <tr><td>ผูกเครื่อง / PIN ออฟไลน์ / สถานะซิงก์ / ต้องเปิดกะก่อนขาย</td><td class="no">ไม่มีผล</td><td class="ok">ใช้งาน</td></tr>
-    <tr><td>เมนูทั้ง 12 หน้า + <code>/devices</code></td><td class="ok">มี</td><td class="ok">มี</td></tr>
+    <tr><td>เมนู 5 หมวด + ตั้งค่า (14 หน้า) + <code>/devices</code></td><td class="ok">มี</td><td class="ok">มี</td></tr>
   </table>
   <p>ภาค 01–02 เขียนตามแบบ <strong>API build</strong> เป็นหลัก และบอกไว้ทุกครั้งที่แบบออฟไลน์ต่างออกไป</p>
   <div class="runfoot"><span>Srisurart POS · หน้าแรก</span><span class="pagenum">4</span></div>
@@ -259,7 +259,7 @@
   <h1 class="sec">ดัชนีหน้าจอ · บทบาท · แดชบอร์ด <span class="en">Coverage map</span></h1>
   <p class="sec-lede">ทุกหน้าจอของแอป ทุกบทบาท และทุกแดชบอร์ด พร้อมลิงก์ไปหัวข้อ SOP ที่อธิบาย — ใช้ตรวจว่าคู่มือครอบคลุมครบ และใช้เป็นดัชนีเวลาหาเรื่องใดเรื่องหนึ่ง</p>
 
-  <h2 class="sub">หน้าจอแอป (14 route) <span class="en">App routes</span></h2>
+  <h2 class="sub">หน้าจอแอป (16 route) <span class="en">App routes</span></h2>
   <div class="tbl-scroll">
   <table class="grid">
     <tr><th>Route</th><th>เมนู / ชื่อหน้า</th><th>ใครใช้</th><th>SOP</th></tr>
@@ -270,10 +270,12 @@
     <tr><td><code>/vehicle-search</code></td><td>ค้นหารุ่น</td><td>หน้าร้าน · เจ้าของร้าน</td><td><a href="01-counter-staff.html#vehicle">01 §3.1</a></td></tr>
     <tr><td><code>/customers</code></td><td>ลูกค้า</td><td>เจ้าของร้าน (หน้าร้านเลือกลูกค้าตอนขาย)</td><td><a href="02-owner-backoffice.html#people">02 §6</a></td></tr>
     <tr><td><code>/mechanics</code></td><td>ช่าง · รับชำระเครดิต</td><td>เจ้าของร้าน · หน้าร้าน (รับชำระ)</td><td><a href="02-owner-backoffice.html#people">02 §6</a></td></tr>
+    <tr><td><code>/bills</code></td><td>บิลทั้งหมด · พิมพ์ใบเสร็จซ้ำ</td><td>หน้าร้าน · เจ้าของร้าน</td><td><a href="01-counter-staff.html#receipt">01 §4</a></td></tr>
     <tr><td><code>/returns</code></td><td>คืนสินค้า · ยกเลิกบิล</td><td>หน้าร้าน</td><td><a href="01-counter-staff.html#returns">01 §6</a> · <a href="02-owner-backoffice.html#photo-view">02 §7.1</a> (ดูรูปหลักฐาน)</td></tr>
     <tr><td><code>/quotes</code></td><td>ใบเสนอราคา · ใบ A4</td><td>หน้าร้าน</td><td><a href="01-counter-staff.html#park">01 §5</a></td></tr>
     <tr><td><code>/reports</code></td><td>รายงาน</td><td>เจ้าของร้าน</td><td><a href="02-owner-backoffice.html#reports">02 §7</a> · <a href="02-owner-backoffice.html#photo-view">§7.1</a></td></tr>
-    <tr><td><code>/settings</code></td><td>ตั้งค่า (5 แท็บ)</td><td>เจ้าของร้าน</td><td><a href="02-owner-backoffice.html#settings">02 §8</a> · <a href="02-owner-backoffice.html#pin">§3</a></td></tr>
+    <tr><td><code>/sales-tax</code></td><td>ภาษีขาย</td><td>เจ้าของร้าน</td><td>—</td></tr>
+    <tr><td><code>/settings</code></td><td>ตั้งค่า (6 แท็บ)</td><td>เจ้าของร้าน</td><td><a href="02-owner-backoffice.html#settings">02 §8</a> · <a href="02-owner-backoffice.html#pin">§3</a></td></tr>
     <tr><td><code>/cash-drawer</code></td><td>ลิ้นชัก · สรุปยอดปิดร้าน</td><td>หน้าร้าน</td><td><a href="01-counter-staff.html#open">01 §2</a> · <a href="01-counter-staff.html#close">§7</a></td></tr>
     <tr><td><code>/owner-review</code></td><td>รอเจ้าของ (API build)</td><td>เจ้าของร้าน</td><td><a href="02-owner-backoffice.html#review">02 §9</a></td></tr>
     <tr><td><code>/devices</code></td><td>จัดการเครื่อง (ไม่มีในเมนู — เข้าจาก ตั้งค่า)</td><td>เจ้าของร้าน</td><td><a href="02-owner-backoffice.html#devices">02 §2</a></td></tr>

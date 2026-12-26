@@ -480,7 +480,7 @@ void main() {
             AppRoutes.settings,
           );
           // The machine is still enrolled (ADR-0004): no enrolment offer.
-          expect(find.text('ผูกเครื่องขาย (POS Terminal)'), findsNothing);
+          expect(find.text('ผูกเครื่องขายหน้าร้าน (POS)'), findsNothing);
 
           await tester.enterText(find.byType(TextField).at(0), 'pos');
           await tester.enterText(find.byType(TextField).at(1), 'secret');
@@ -505,7 +505,7 @@ void main() {
           await settle(tester);
 
           // ADR-0004: enrolment is reachable before anyone signs in.
-          expect(find.text('ผูกเครื่องขาย (POS Terminal)'), findsOneWidget);
+          expect(find.text('ผูกเครื่องขายหน้าร้าน (POS)'), findsOneWidget);
 
           repo.loginError = ApiException(
             statusCode: 403,

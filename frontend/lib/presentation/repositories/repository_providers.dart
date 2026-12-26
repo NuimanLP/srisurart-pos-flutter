@@ -1,4 +1,4 @@
-// flutter_bloc RepositoryProvider tree — 25 providers: 21 repositories plus
+// flutter_bloc RepositoryProvider tree — 26 providers: 22 repositories plus
 // ApiClient, BootstrapService, DocCounterSeeder and SyncFacade. Ported off
 // Riverpod's providers.dart + shift_providers.dart (see
 // docs/plans/riverpod-to-bloc.md).
@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../data/db/database.dart';
+import '../../data/repositories/bills_repository.dart';
 import '../../data/repositories/customers_repository.dart';
 import '../../data/repositories/devices_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
@@ -249,6 +250,10 @@ List<RepositoryProvider> repositoryProviders(
     RepositoryProvider<CustomersRepository>.value(value: customersRepo),
     RepositoryProvider<MechanicsRepository>.value(value: mechanicsRepo),
     RepositoryProvider<SalesRepository>.value(value: salesRepository),
+    // The บิลทั้งหมด list: the server's bills on the API build (read-only).
+    RepositoryProvider<BillsRepository>.value(
+      value: useApi ? ApiBillsRepository(db, client) : BillsRepository(db),
+    ),
     RepositoryProvider<ReturnsRepository>.value(value: returnsRepository),
     RepositoryProvider<PurchaseOrdersRepository>.value(value: poRepo),
     RepositoryProvider<QuotesRepository>.value(value: quotesRepo),
