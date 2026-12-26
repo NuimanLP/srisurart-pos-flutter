@@ -1167,6 +1167,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// The pay button (and F9): the second step. Nothing is saved yet.
   Future<void> _openPayment() async {
     if (_submitting || _parkedBusy || _cart.state.isEmpty) return;
+    if (_consumingPendingQuote) return; // about to replace this bill
     if (!await _maySell() || !mounted) return;
     if (_warningIsInfo) _clearWarn();
     setState(() => _paying = true);

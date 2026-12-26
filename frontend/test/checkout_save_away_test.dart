@@ -347,6 +347,42 @@ void main() {
     });
   });
 
+  testWidgets('the old bill cannot be paid while a quote is loading over it', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      cart.add(a);
+      await leave(tester);
+      final quotes = QuotesRepository(db);
+      await quotes.saveQuote(
+        QuoteInput(
+          customerPhone: '0812345678',
+          subtotal: b.price,
+          total: b.price,
+          items: [
+            QuoteLineInput(
+              productId: b.id,
+              name: b.name,
+              qty: 1,
+              price: b.price,
+            ),
+          ],
+        ),
+      );
+      quote.set((await quotes.getQuotes()).first);
+      final gate = customers.gate = Completer<void>();
+      await comeBack(tester);
+      await tester.tap(checkoutPay);
+      await settle(tester);
+      expect(find.byType(PaymentStep), findsNothing);
+      gate.complete();
+      await wait(tester);
+      expect(bill(), [b.id]);
+      await openPayment(tester);
+      expect(find.byType(PaymentStep), findsOneWidget);
+    });
+  });
+
   // ── Sign-out during a slow save (app.dart clears the cart) ──
 
   testWidgets('sign-out during a slow save: the next person has a free, empty '
