@@ -1120,7 +1120,7 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
               const SizedBox(height: 8),
               Text(
                 'เมื่อปลดระวางแล้ว เครื่องนี้จะไม่สามารถเข้าสู่ระบบหรือทำรายการขายได้อีก '
-                'หากต้องการเชื่อมต่อใหม่ในอนาคต จะต้องออกรหัสผูกเครื่องใหม่และได้เลขเครื่องใหม่ (กฎ F8)',
+                'หากต้องการเชื่อมต่อใหม่ในอนาคต จะต้องออกรหัสผูกเครื่องใหม่และได้เลขเครื่องใหม่',
                 style: TextStyle(fontSize: 13, color: AppTones.of(context).muted, height: 1.4),
               ),
               const SizedBox(height: 16),
