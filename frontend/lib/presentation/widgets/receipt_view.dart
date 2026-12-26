@@ -24,6 +24,7 @@ import '../../core/utils/money.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/sale_photos_repository.dart';
+import '../../domain/models/aggregates.dart';
 import '../repositories/repository_providers.dart';
 import 'sale_photo_sheet.dart';
 import '../../data/sync/sync_facade.dart';
@@ -58,6 +59,14 @@ class ReceiptData {
   final double cashReceived;
   final double change;
 
+  /// Printed again from a stored bill, not straight after the sale: no "sale
+  /// done" banner or photo button, the paper says สำเนา, and what the bill does
+  /// not store (cash received, change, cashier, points balance) is left out.
+  final bool isCopy;
+
+  /// Goods on this bill have come back since; only read on a copy.
+  final bool hasReturns;
+
   const ReceiptData({
     required this.sale,
     required this.items,
@@ -66,7 +75,56 @@ class ReceiptData {
     this.customerPoints,
     required this.cashReceived,
     required this.change,
-  });
+  }) : isCopy = false,
+       hasReturns = false;
+
+  /// The receipt of a stored bill, with the prices and names it was sold under.
+  ReceiptData.copy(
+    SaleWithItems bill, {
+    required this.settings,
+    this.hasReturns = false,
+  }) : sale = bill.sale,
+       items = [
+         for (final it in bill.items)
+           ReceiptLine(
+             name: it.name,
+             nameTH: it.nameTH,
+             partNo: it.partNo,
+             qty: it.qty,
+             price: it.price,
+           ),
+       ],
+       customerName = _filled(bill.sale.customerName)
+           ? bill.sale.customerName
+           : null,
+       customerPoints = null,
+       cashReceived = 0,
+       change = 0,
+       isCopy = true;
+
+  /// What the top of a copy says; empty on the original.
+  // agent ร่าง — owner approval
+  List<String> get copyMarks => [
+    if (isCopy) '*** สำเนา ***',
+    if (isCopy && sale.voided)
+      '*** บิลนี้ยกเลิกแล้ว ***'
+    else if (isCopy && hasReturns)
+      '*** มีการคืนสินค้าแล้ว ***',
+  ];
+
+  /// The cash the customer handed over is not stored, so a copy of a cash bill
+  /// names the method without an amount.
+  String get paidText => isCopy && sale.paymentMethod == 'เงินสด'
+      ? ''
+      : baht(cashReceived != 0 ? cashReceived : sale.total);
+
+  /// Null = no line. Not stored on the bill, so never on a copy.
+  String? get cashier => isCopy || !_filled(settings.cashierName)
+      ? null
+      : settings.cashierName!.trim();
+
+  int get pointsEarned =>
+      isCopy ? sale.pointsGranted : (sale.total / 10).floor();
 }
 
 /// True when an optional labelled value has something to print (null/blank → hide the line).
@@ -86,9 +144,11 @@ Future<void> showReceiptDialog(BuildContext context, ReceiptData data) {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _SaleDoneBanner(data: data),
-            const SizedBox(height: 12),
-            _PhotoEvidenceButton(data: data),
+            if (!data.isCopy) ...[
+              _SaleDoneBanner(data: data),
+              const SizedBox(height: 12),
+              _PhotoEvidenceButton(data: data),
+            ],
             ReceiptView(data: data),
           ],
         ),
@@ -433,10 +493,18 @@ class ReceiptView extends StatelessWidget {
           if (_filled(s.phone)) center('โทร ${s.phone!.trim()}'),
           divider(),
 
+          for (final mark in data.copyMarks)
+            center(
+              mark,
+              size: 12,
+              w: FontWeight.w700,
+              c: const Color(0xFF111111),
+            ),
+
           // Receipt info
           row('เลขที่', sale.receiptNo),
           row('วันที่', thaiDateTimeSlash(sale.date)),
-          if (_filled(s.cashierName)) row('แคชเชียร์', s.cashierName!.trim()),
+          if (data.cashier != null) row('แคชเชียร์', data.cashier!),
           if (data.customerName != null) row('ลูกค้า', data.customerName!),
           if (isMechanicSale) row('ช่าง', sale.mechanicName ?? ''),
           divider(),
@@ -473,18 +541,15 @@ class ReceiptView extends StatelessWidget {
           if (isCredit)
             row('ค้างชำระ (เครดิตช่าง)', baht(sale.total))
           else ...[
-            row(
-              'ชำระ (${sale.paymentMethod})',
-              baht(data.cashReceived != 0 ? data.cashReceived : sale.total),
-            ),
+            row('ชำระ (${sale.paymentMethod})', data.paidText),
             if (data.change > 0) row('เงินทอน', baht(data.change)),
           ],
           divider(),
 
           // Points
           if (data.customerName != null) ...[
-            center('แต้มสะสม +${(sale.total / 10).floor()} แต้ม'),
-            center('รวม ${data.customerPoints ?? 0} แต้ม'),
+            center('แต้มสะสม +${data.pointsEarned} แต้ม'),
+            if (!data.isCopy) center('รวม ${data.customerPoints ?? 0} แต้ม'),
             divider(),
           ],
 
@@ -561,9 +626,11 @@ class ReceiptView extends StatelessWidget {
             if ((s.address ?? '').isNotEmpty) center(s.address!),
             if (_filled(s.phone)) center('โทร ${s.phone!.trim()}'),
             divider(),
+            for (final mark in data.copyMarks)
+              center(mark, size: 9, bold: true),
             row('เลขที่', sale.receiptNo),
             row('วันที่', thaiDateTimeSlash(sale.date)),
-            if (_filled(s.cashierName)) row('แคชเชียร์', s.cashierName!.trim()),
+            if (data.cashier != null) row('แคชเชียร์', data.cashier!),
             if (data.customerName != null) row('ลูกค้า', data.customerName!),
             if (isMechanicSale) row('ช่าง', sale.mechanicName ?? ''),
             divider(),
@@ -593,16 +660,13 @@ class ReceiptView extends StatelessWidget {
             if (isCredit)
               row('ค้างชำระ (เครดิตช่าง)', baht(sale.total))
             else ...[
-              row(
-                'ชำระ (${sale.paymentMethod})',
-                baht(data.cashReceived != 0 ? data.cashReceived : sale.total),
-              ),
+              row('ชำระ (${sale.paymentMethod})', data.paidText),
               if (data.change > 0) row('เงินทอน', baht(data.change)),
             ],
             divider(),
             if (data.customerName != null) ...[
-              center('แต้มสะสม +${(sale.total / 10).floor()} แต้ม'),
-              center('รวม ${data.customerPoints ?? 0} แต้ม'),
+              center('แต้มสะสม +${data.pointsEarned} แต้ม'),
+              if (!data.isCopy) center('รวม ${data.customerPoints ?? 0} แต้ม'),
               divider(),
             ],
             center('ขอบคุณที่ใช้บริการ'),

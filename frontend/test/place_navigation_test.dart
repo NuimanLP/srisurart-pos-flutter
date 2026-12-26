@@ -35,6 +35,7 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/review_count_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/ui_zoom_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
+import 'package:srisurart_pos/presentation/screens/bills_screen.dart';
 import 'package:srisurart_pos/presentation/screens/cash_drawer_screen.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/screens/customers_screen.dart';
@@ -88,6 +89,7 @@ const _screens = <(String, Type, String)>[
   (AppRoutes.vehicleSearch, VehicleSearchScreen, 'ขาย'),
   (AppRoutes.customers, CustomersScreen, 'ลูกค้า·ช่าง'),
   (AppRoutes.mechanics, MechanicsScreen, 'ลูกค้า·ช่าง'),
+  (AppRoutes.bills, BillsScreen, 'บิล'),
   (AppRoutes.returns, ReturnsScreen, 'บิล'),
   (AppRoutes.quotes, QuotesScreen, 'บิล'),
   (AppRoutes.reports, ReportsScreen, 'ร้านวันนี้'),

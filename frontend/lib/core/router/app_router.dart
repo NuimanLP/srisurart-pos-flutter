@@ -15,6 +15,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../presentation/blocs/auth_cubit.dart';
 
+import '../../presentation/screens/bills_screen.dart';
 import '../../presentation/screens/cash_drawer_screen.dart';
 import '../../presentation/screens/checkout_screen.dart';
 import '../../presentation/screens/customers_screen.dart';
@@ -40,6 +41,7 @@ class AppRoutes {
   static const String vehicleSearch = '/vehicle-search';
   static const String customers = '/customers';
   static const String mechanics = '/mechanics';
+  static const String bills = '/bills';
   static const String returns = '/returns';
   static const String quotes = '/quotes';
   static const String reports = '/reports';
@@ -56,7 +58,7 @@ class AppRoutes {
   static const String login = '/login';
 }
 
-/// The Drift-only shop build's router: the 14 shell routes (no /login), no auth, no redirect.
+/// The Drift-only shop build's router: the 15 shell routes (no /login), no auth, no redirect.
 final GoRouter appRouter = buildAppRouter();
 
 /// Builds the app router.
@@ -182,6 +184,10 @@ ShellRoute _buildShell() => ShellRoute(
     GoRoute(
       path: AppRoutes.mechanics,
       builder: (context, state) => const MechanicsScreen(),
+    ),
+    GoRoute(
+      path: AppRoutes.bills,
+      builder: (context, state) => const BillsScreen(),
     ),
     GoRoute(
       path: AppRoutes.returns,
