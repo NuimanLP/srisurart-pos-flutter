@@ -180,7 +180,7 @@ class ServerErrorResolver {
     'SALE_PHOTO_LIMIT': 'บิลนี้มีรูปหลักฐานครบ 5 รูปแล้ว', // agent ร่าง
     // AI field suggestion (02_API_SCREENS.md §3.2.1) — agent ร่าง — owner approval.
     'AI_DISABLED': 'ร้านนี้ยังไม่ได้เปิดใช้ AI ช่วยกรอก กรุณากรอกเอง',
-    'AI_UNAVAILABLE': 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง',
+    'AI_UNAVAILABLE': 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
     'AI_BUSY': 'AI กำลังอ่านรูปอื่นอยู่ กรุณารอสักครู่',
     'AI_TIMEOUT': 'AI ตอบช้าเกินไป กรุณากรอกเอง หรือลองใหม่',
     'DEVICE_REQUIRED': 'ต้องลงทะเบียนเครื่องนี้ก่อนจึงใช้ AI ช่วยกรอกได้',

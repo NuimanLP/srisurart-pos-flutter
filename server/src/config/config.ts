@@ -45,9 +45,11 @@ export interface AppConfig {
 }
 
 export interface AiConfig {
-  /** Origin of an Ollama server, no trailing slash. */
+  /** Origin of an Ollama server, no trailing slash; Google's when `apiKey` is set. */
   baseUrl: string;
   model: string;
+  /** Google Gemini's key: photos go to Google and not to Ollama. A secret — never log this object. */
+  apiKey?: string;
   timeoutMs: number;
 }
 
@@ -254,15 +256,33 @@ const AI_TIMEOUT_MAX_MS = 25_000;
 /** The most allowed: a photo that has to wait for a cold model took 18 s (gemma4:12b). */
 const AI_TIMEOUT_DEFAULT_MS = AI_TIMEOUT_MAX_MS;
 
+/** In code, not settings: another host would be handed the key, and the request fits this model. */
+const GEMINI_ORIGIN = 'https://generativelanguage.googleapis.com';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 /**
- * `AI_OLLAMA_URL` + `AI_OLLAMA_MODEL` + `AI_TIMEOUT_MS`. Blank URL = off. Unlike the settings
+ * `AI_GEMINI_API_KEY` = Google Gemini; else `AI_OLLAMA_URL` + `AI_OLLAMA_MODEL` = Ollama; neither
+ * = off. `AI_TIMEOUT_MS` is for both. No fallback from one to the other. Unlike the settings
  * above, a bad value turns the feature off instead of refusing to boot: this is an optional
  * typing aid, and a typo in it must not stop the shop from selling.
  */
 export function parseAiConfig(
   env: NodeJS.ProcessEnv,
 ): Pick<AppConfig, 'ai' | 'aiConfigError'> {
+  const apiKey = env.AI_GEMINI_API_KEY?.trim();
   const rawUrl = env.AI_OLLAMA_URL?.trim();
+  if (!apiKey && !rawUrl) return {};
+  const rawTimeout = env.AI_TIMEOUT_MS?.trim();
+  const timeoutMs = rawTimeout ? Number(rawTimeout) : AI_TIMEOUT_DEFAULT_MS;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > AI_TIMEOUT_MAX_MS) {
+    return { aiConfigError: `AI_TIMEOUT_MS must be an integer from 1000 to ${AI_TIMEOUT_MAX_MS}` };
+  }
+  if (apiKey) {
+    if (!/^[\x21-\x7e]+$/.test(apiKey)) {
+      return { aiConfigError: 'AI_GEMINI_API_KEY has a space or a character no key has' };
+    }
+    return { ai: { baseUrl: GEMINI_ORIGIN, model: GEMINI_MODEL, apiKey, timeoutMs } };
+  }
   if (!rawUrl) return {};
   let url: URL;
   try {
@@ -281,11 +301,6 @@ export function parseAiConfig(
   }
   const model = env.AI_OLLAMA_MODEL?.trim();
   if (!model) return { aiConfigError: 'AI_OLLAMA_MODEL is required when AI_OLLAMA_URL is set' };
-  const rawTimeout = env.AI_TIMEOUT_MS?.trim();
-  const timeoutMs = rawTimeout ? Number(rawTimeout) : AI_TIMEOUT_DEFAULT_MS;
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > AI_TIMEOUT_MAX_MS) {
-    return { aiConfigError: `AI_TIMEOUT_MS must be an integer from 1000 to ${AI_TIMEOUT_MAX_MS}` };
-  }
   return { ai: { baseUrl: url.origin, model, timeoutMs } };
 }
 
