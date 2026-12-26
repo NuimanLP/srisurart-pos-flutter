@@ -1056,6 +1056,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       var text = _msg(e);
       final roleDialog = mounted && isDeviceRoleRefusal(e);
       // Not for an unclear bill: whether they go on this one is still open.
+      if (salesRepo.hasParkedAttempt &&
+          cartCubit.isSaving(cart) &&
+          // That one is about another bill, from another tab.
+          !(e is PosException && e.code == 'SALE_UNCLEAR')) {
+        cartCubit.unclearBill = (await salesRepo.unclearSale())?.id;
+      }
       if (!roleDialog &&
           !salesRepo.hasParkedAttempt &&
           cartCubit.isSaving(cart) &&
@@ -1175,7 +1181,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       // cart stays, so a bill found recorded leaves it here, not further down.
       Future<SaleWithItems?> ask(Future<SaleWithItems?> Function() how) async {
         final bill = await how();
-        if (bill != null && !mounted && _holds(cartCubit.state, bill)) {
+        if (bill != null && !mounted && cartCubit.unclearBill == open.id) {
           cartCubit.clear();
           cartCubit.saveNote = (
             text: 'ขายสำเร็จ ${baht(bill.sale.total)}', // agent ร่าง — owner approval
@@ -1205,7 +1211,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         await _unclearRecorded(open, bill);
       } else if (result != null) {
         await _unclearNotRecorded(open, result.why);
-      } else if (open.input.cart != null && _holdsInput(open.input)) {
+      } else if (open.input.cart != null && cartCubit.unclearBill == open.id) {
         // Put off: kept with the open question, not in the cart, where it could
         // be changed, parked or sold beside it.
         _clearSaleState();
@@ -1228,7 +1234,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final sale = bill.sale;
     // agent ร่าง — owner approval (both notices)
     final done = 'บิล ${sale.receiptNo} ${baht(sale.total)} บันทึกแล้ว';
-    if (_cart.state.isEmpty || _holds(_cart.state, bill)) {
+    if (_cart.state.isEmpty || _cart.unclearBill == open.id) {
       _clearSaleState();
       _warn(done, info: true);
     } else {
@@ -1264,45 +1270,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _unclearNotRecorded(UnclearSale open, String? why) async {
     final total = baht(open.input.total);
     final cart = open.input.cart;
-    if (cart == null || _holdsInput(open.input)) {
-      return _alert(
-        [
-          ?why,
-          // agent ร่าง — owner approval
-          'บิล $total ไม่ได้บันทึก ขายใหม่ได้',
-        ].join('\n\n'),
-      );
+    // agent ร่าง — owner approval (every string here)
+    why ??= 'ตรวจสอบแล้ว ระบบไม่ได้บันทึกบิลนี้';
+    if (_cart.unclearBill == open.id) {
+      return _alert('$why\n\nบิล $total ยังอยู่ในตะกร้า ขายใหม่ได้');
     }
+    if (cart == null) return _alert('$why\n\nบิล $total');
     // Not in the cart any more: given back as a parked bill, to sell or delete.
     await context.read<ParkedRepository>().parkPayload(cart);
     unawaited(_refreshParked());
     if (!mounted) return;
-    await _alert(
-      [
-        ?why,
-        // agent ร่าง — owner approval
-        'บิล $total ไม่ได้บันทึก เก็บไว้ใน "บิลที่พัก" แล้ว',
-      ].join('\n\n'),
-    );
-  }
-
-  /// Whether [cart] is exactly the goods of [bill], whatever their price.
-  static bool _holds(List<CartLine> cart, SaleWithItems bill) =>
-      _sameGoods(cart, [for (final i in bill.items) (i.productId, i.qty)]);
-
-  bool _holdsInput(SaleInput input) => _sameGoods(_cart.state, [
-    for (final i in input.items) (i.productId, i.qty),
-  ]);
-
-  static bool _sameGoods(List<CartLine> cart, List<(String, int)> goods) {
-    final left = <String, int>{};
-    for (final l in cart) {
-      left.update(l.productId, (n) => n + l.qty, ifAbsent: () => l.qty);
-    }
-    for (final (id, qty) in goods) {
-      left.update(id, (n) => n - qty, ifAbsent: () => -qty);
-    }
-    return left.values.every((n) => n == 0);
+    await _alert('$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" แล้ว');
   }
 
   /// Shown while a bill's result is unknown and nobody is asking about it.

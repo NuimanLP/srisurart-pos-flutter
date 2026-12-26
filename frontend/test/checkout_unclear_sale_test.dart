@@ -26,6 +26,7 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/checkout_bill_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 import 'package:srisurart_pos/presentation/widgets/receipt_view.dart';
@@ -207,6 +208,28 @@ void main() {
     });
   });
 
+  testWidgets('put off, and the next customer buys the same goods: the first '
+      'bill does not take the second one with it', (tester) async {
+    await run(tester, () async {
+      server.nextPost = lost;
+      await sell(tester, a);
+      await press(tester, 'ไว้ทีหลัง');
+      cart.add(a);
+      await wait(tester);
+      await openPayment(tester);
+      await wait(tester);
+      await press(tester, 'ส่งบิลเดิมอีกครั้ง');
+      await press(tester, 'ปิด');
+      expect(bill(), [a.id]);
+      expect(find.textContaining('อย่าขายซ้ำ'), findsOneWidget);
+      await openPayment(tester, PaymentMethod.qr);
+      await confirmPayment(tester);
+      await wait(tester);
+      expect(server.totals, hasLength(2));
+      expect(server.sentPairs, hasLength(2));
+    });
+  });
+
   testWidgets('1c: a credit bill that was recorded: no second question, the '
       'balance is raised once', (tester) async {
     await run(tester, () async {
@@ -243,7 +266,7 @@ void main() {
       await sell(tester, a);
       expect(dialog, findsNothing);
       expect(
-        find.textContaining('บิล ${baht(a.price)} ไม่ได้บันทึก'),
+        find.textContaining('บิล ${baht(a.price)} ยังอยู่ในตะกร้า'),
         findsOneWidget,
       );
       await press(tester, 'ตกลง');
@@ -264,10 +287,34 @@ void main() {
       await sell(tester, a);
       clock = clock.add(ApiSalesRepository.notRunningAfter);
       await load(tester);
-      expect(find.textContaining('เก็บไว้ใน "บิลที่พัก" แล้ว'), findsOneWidget);
+      expect(find.textContaining('ไว้ใน "บิลที่พัก" แล้ว'), findsOneWidget);
       final row = (await ParkedRepository(db).getParked()).single;
       expect(row.payload, contains(a.id));
       expect(banner, findsNothing);
+
+      await press(tester, 'ตกลง');
+      tester
+          .widget<CheckoutBillPane>(find.byType(CheckoutBillPane))
+          .onResume(row);
+      await wait(tester);
+      expect(bill(), [a.id]);
+      expect(cart.subtotal, a.price);
+    });
+  });
+
+  testWidgets('recorded and voided since: said so, and it can be sold again', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      server.nextPost = (req) {
+        final answer = server.commitThen504(req);
+        server.bills.values.single['voided'] = true;
+        return answer;
+      };
+      await sell(tester, a);
+      expect(find.textContaining('ถูกยกเลิกแล้ว'), findsOneWidget);
+      expect(find.textContaining('ไม่ได้บันทึก'), findsNothing);
+      expect(bill(), [a.id]);
     });
   });
 

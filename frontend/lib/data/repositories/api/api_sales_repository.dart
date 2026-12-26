@@ -96,11 +96,11 @@ class ApiSalesRepository implements SalesRepository {
 
   /// After this long, a request that the server has no bill for can no longer
   /// be running, so its 404 is final. The most each step can take, added up:
-  /// a second send after a 401 starts at 55 s (`ApiClient` 40 + 15); the browser
-  /// gives up connecting after 60 s; nginx waits 60 s for the headers and 60 s
-  /// for the body (its defaults) and tries 3 connects of 2 s; the api waits 10 s
-  /// for a connection, then the transaction ceiling is 25 s, plus the checks
-  /// before it and the commit (25 s). About 5 minutes; the rest is margin.
+  /// `ApiClient` aborts the last send after 95 s (40, a refresh of 15, 40);
+  /// nginx waits 60 s for the headers and 60 s for the body (its defaults) and
+  /// tries 3 connects of 2 s; the api waits 10 s for a connection, then the
+  /// transaction ceiling is 25 s, and 25 s for the checks before it and the
+  /// commit. Under 5 minutes; the rest is margin.
   static const notRunningAfter = Duration(minutes: 6);
 
   bool _hasUnclear = false;
@@ -250,7 +250,8 @@ class ApiSalesRepository implements SalesRepository {
       (syncFacade is SyncService ? syncFacade as SyncService : null);
 
   /// The id, key and body [input] goes out under, and the entry as it was when
-  /// the same bill was sent before. Online it is on the device before anything is sent.
+  /// the same bill was sent before. Online it is on the device before anything
+  /// is sent.
   ///
   /// 🔴 No other bill goes out while the fate of one is open. The shop's link is
   /// not reliable: `POST /sales` hangs or the socket drops, the server may well

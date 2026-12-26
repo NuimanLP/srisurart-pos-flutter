@@ -119,6 +119,11 @@ class CartCubit extends Cubit<List<CartLine>> {
   /// What a save has to say that ended after its screen was left.
   ({String text, bool sold})? saveNote;
 
+  /// The id under which this very bill was sent, when its answer was lost
+  /// (`SalesRepository.unclearSale`). The goods alone do not tell it from the
+  /// next customer's. Goes with the lines, like the draft.
+  String? unclearBill;
+
   /// Locks the bill; returns its lines, which [endSaving] wants back.
   List<CartLine> startSaving(CheckoutDraft draft) {
     _draft = draft;
@@ -140,6 +145,7 @@ class CartCubit extends Cubit<List<CartLine>> {
 
   void clear() {
     _quoteId = null;
+    unclearBill = null;
     _draft = null;
     _saving = null;
     emit(const []);
@@ -155,6 +161,7 @@ class CartCubit extends Cubit<List<CartLine>> {
 
   void setLines(List<CartLine> lines, {String? quoteId}) {
     _quoteId = quoteId;
+    unclearBill = null;
     _draft = null;
     emit(lines);
   }
