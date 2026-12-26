@@ -109,7 +109,7 @@ describe('Gemini provider', () => {
   it.each([
     ['400', answer(400, { error: { status: 'INVALID_ARGUMENT', message: PHOTO_TEXT } }), 'Gemini HTTP 400 INVALID_ARGUMENT'],
     ['500', answer(500, { error: { status: 'INTERNAL' } }), 'Gemini HTTP 500 INTERNAL'],
-    ['502 in HTML', answer(502, `<html>${PHOTO_TEXT}`), 'Gemini HTTP 502'],
+    ['502 in HTML', answer(502, '<html>' + PHOTO_TEXT), 'Gemini HTTP 502'],
     ['a status that is not one', answer(400, { error: { status: `${KEY} ${PHOTO_TEXT}` } }), 'Gemini HTTP 400'],
     ['a blocked photo', answer(200, { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }), 'Gemini gave no answer PROHIBITED_CONTENT'],
     ['a blocked answer', answer(200, { candidates: [{ finishReason: 'SAFETY' }] }), 'Gemini gave no answer SAFETY'],
