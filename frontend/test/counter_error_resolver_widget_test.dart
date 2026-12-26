@@ -625,7 +625,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('✓ บันทึกการรับเงิน'));
+        await tester.tap(find.text('บันทึกการรับเงิน'));
         await tester.pumpAndSettle();
 
         expect(find.text('เกิดข้อผิดพลาดในการเชื่อมต่อกับเซิร์ฟเวอร์'), findsOneWidget);
@@ -680,7 +680,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('✓ บันทึกการรับเงิน'));
+        await tester.tap(find.text('บันทึกการรับเงิน'));
         await tester.pumpAndSettle();
 
         expect(find.text('กรุณาเปิดกะก่อน'), findsOneWidget);
@@ -748,7 +748,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('✓ บันทึกการรับเงิน'));
+        await tester.tap(find.text('บันทึกการรับเงิน'));
         await tester.pumpAndSettle();
 
         // Confirmation dialog must appear with updated numbers

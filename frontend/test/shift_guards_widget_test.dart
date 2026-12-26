@@ -153,7 +153,7 @@ void main() {
       amount,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('✓ บันทึกการรับเงิน'));
+    await tester.tap(find.text('บันทึกการรับเงิน'));
     await tester.pumpAndSettle();
   }
 
