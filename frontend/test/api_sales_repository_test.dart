@@ -210,7 +210,10 @@ void main() {
     String? mechanicId = 'tm1',
     String? mechanicName = 'ช่างเอ',
     String? quoteId,
+    // The bill's own id; pressed again, it is the same one.
+    String? id = '01900000-0000-7000-8000-000000000001',
   }) => SaleInput(
+    id: id,
     subtotal: 200,
     discount: 0,
     total: total,
@@ -892,7 +895,7 @@ void main() {
       });
 
       await expectLater(() => repo.saveSale(input()), throwsA(isA<Exception>()));
-      await repo.saveSale(input());
+      await repo.saveSale(input(id: null)); // the next press
 
       final posts = sent.where((r) => r.url.path == '/api/v1/sales').toList();
       expect(posts, hasLength(2));
@@ -999,7 +1002,7 @@ void main() {
       expect(await db.select(db.sales).get(), hasLength(1));
     });
 
-    test('a different cart never replays a parked attempt', () async {
+    test('a different cart is refused while the first bill is unclear, and sends nothing', () async {
       var attempt = 0;
       final repo = repoWith((req) async {
         attempt++;
@@ -1012,17 +1015,12 @@ void main() {
       });
 
       await expectLater(() => repo.saveSale(input()), throwsA(isA<SocketException>()));
-      await repo.saveSale(input(total: 350));
+      await expectLater(
+        () => repo.saveSale(input(total: 350)),
+        throwsA(isA<PosException>().having((e) => e.code, 'code', 'SALE_UNCLEAR')),
+      );
 
-      final posts = sent.where((r) => r.url.path == '/api/v1/sales').toList();
-      expect(
-        posts.map((r) => (jsonDecode(r.body) as Map)['id']).toSet(),
-        hasLength(2),
-      );
-      expect(
-        posts.map((r) => r.headers['Idempotency-Key']).toSet(),
-        hasLength(2),
-      );
+      expect(sent.where((r) => r.url.path == '/api/v1/sales'), hasLength(1));
     });
   });
 
@@ -1234,7 +1232,7 @@ void main() {
       expect(bodies.map((b) => b['quoteId']).toSet(), {'tq1'});
     });
 
-    test('the same cart without a quote is a different attempt, and sends no quoteId', () async {
+    test('the same cart without its quote is another bill: refused while the first is unclear', () async {
       final repo = repoWith((req) async {
         return http.Response(
           _err('INTERNAL_ERROR', 'boom'),
@@ -1243,13 +1241,11 @@ void main() {
         );
       });
       await expectLater(() => repo.saveSale(input(quoteId: 'tq1')), throwsA(anything));
-      await expectLater(() => repo.saveSale(input()), throwsA(anything));
-      final bodies =
-          sent.map((r) => jsonDecode(r.body) as Map<String, dynamic>).toList();
-      expect(bodies.first['quoteId'], 'tq1');
-      expect(bodies.last.containsKey('quoteId'), isFalse);
-      expect(bodies.map((b) => b['id']).toSet(), hasLength(2),
-          reason: 'a quote cart and a plain cart are two bills, not a retry');
+      await expectLater(
+        () => repo.saveSale(input()),
+        throwsA(isA<PosException>().having((e) => e.code, 'code', 'SALE_UNCLEAR')),
+      );
+      expect(sent, hasLength(1));
     });
   });
 

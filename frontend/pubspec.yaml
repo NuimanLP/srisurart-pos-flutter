@@ -56,6 +56,7 @@ dependencies:
   flutter_bloc: ^9.1.1
   bloc: ^9.2.1
   http: ^1.5.0
+  http_parser: ^4.1.2 # the Date header (ApiClient)
   crypto: ^3.0.7
   # 13.x: its Android module (android_file_picker 2.x) honours
   # android.builtInKotlin=false; 11.x skipped Kotlin on AGP 9 and the APK

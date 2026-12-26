@@ -410,6 +410,8 @@ void main() {
 
         expect(find.text('ยืนยัน'), findsOneWidget);
         await tester.tap(find.text('ยืนยัน'));
+        // The save runs in real time: more local writes than one frame waits for.
+        await Future<void>.delayed(const Duration(milliseconds: 200));
         await tester.pumpAndSettle();
 
         // Verify outbox_ops record

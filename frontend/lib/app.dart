@@ -56,8 +56,8 @@ class _SrisurartAppState extends State<SrisurartApp> {
       _router = buildAppRouter(auth: auth, refresh: _authRefresh);
       // Owner decision 2026-10-01: a deliberate logout hands the till over, so
       // the last person's cart and pending quote go with them. A session
-      // expiry keeps both (same counter, signing back in). PendingWrites and
-      // the outbox are never touched here — a parked attempt has an unknown
+      // expiry keeps both (same counter, signing back in). The unclear sale and
+      // the outbox are never touched here — such a bill has an unknown
       // fate, and dropping its id/key could ring the sale twice.
       final cart = context.read<CartCubit>();
       final quote = context.read<PendingQuoteCubit>();

@@ -92,6 +92,11 @@ class SaleLineInput {
 /// mechanic context and the cart [items]. The service computes pointsGranted,
 /// receiptNo, id and date — they are NOT part of the input.
 class SaleInput {
+  /// The id this bill goes out under, new for every press (API build): whoever
+  /// asks later what became of the attempt has it from the attempt itself. Null
+  /// = the repository makes one.
+  final String? id;
+
   final double subtotal;
   final double discount;
   final double total;
@@ -146,7 +151,14 @@ class SaleInput {
   String? get effectivePaymentAccountId =>
       paymentMethod == 'โอน/QR' ? paymentAccountId : null;
 
+  /// The cart as a parked bill's payload (`ParkedRepository.payloadOf`), or
+  /// null. Never sent: the API build keeps it with a bill whose result is
+  /// unknown ([UnclearSale]), so that one that was not recorded can be sold
+  /// after all.
+  final Map<String, dynamic>? cart;
+
   const SaleInput({
+    this.id,
     required this.subtotal,
     required this.discount,
     required this.total,
@@ -159,9 +171,22 @@ class SaleInput {
     this.overrideCreditLimit = false,
     this.quoteId,
     this.paymentAccountId,
+    this.cart,
     required this.items,
   });
 }
+
+/// A bill that was sent, and nobody knows whether it was recorded: the answer
+/// was lost, or was not one (API build). [id] is the bill's own id.
+class UnclearSale {
+  final String id;
+  final SaleInput input;
+  const UnclearSale(this.id, this.input);
+}
+
+/// What became of an [UnclearSale]: [recorded], or surely not (null) and then
+/// perhaps [why]. While neither is known there is no such answer, but an error.
+typedef UnclearSaleResult = ({SaleWithItems? recorded, String? why});
 
 /// One refund line passed to [ReturnsRepository.createReturn].
 /// Mirrors db.js createReturn items: { productId, name, qty, price, originalQty? }.
