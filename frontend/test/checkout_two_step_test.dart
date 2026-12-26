@@ -590,8 +590,8 @@ void main() {
     });
   });
 
-  testWidgets('a scan over the cash question answers nothing; the item is '
-      'added when the cashier goes back to correct', (tester) async {
+  testWidgets('a scan over the cash question cancels it and adds the item to '
+      'this bill', (tester) async {
     await run(tester, (e) async {
       final [a, b, ...] = inStock(e);
       e.cart.add(a);
@@ -602,13 +602,14 @@ void main() {
       final question = find.text('ตรวจจำนวนเงินที่รับ');
       expect(question, findsOneWidget);
       await scan(tester, b.partNo);
-      expect(question, findsOneWidget);
-      expect(bill(e), [(a.id, 1)]);
-      await tester.tap(find.text('แก้ไข'));
-      await settle(tester);
+      expect(question, findsNothing);
       expect(e.sales.inputs, isEmpty);
       expect(bill(e), [(a.id, 1), (b.id, 1)]);
       expect(step(tester).cashText, '90915');
+      expect(
+        find.textContaining('ยอดใหม่ ${baht(a.price + b.price)}'),
+        findsOneWidget,
+      );
     });
   });
 
@@ -720,39 +721,51 @@ void main() {
     });
   });
 
-  testWidgets('a scan over the credit-limit question waits for the answer', (
-    tester,
-  ) async {
-    await run(tester, (e) async {
-      final [a, b, ...] = inStock(e);
-      final mech = (await e.db.select(e.db.mechanics).get()).first;
-      await (e.db.update(e.db.mechanics)..where((t) => t.id.equals(mech.id)))
-          .write(const MechanicsCompanion(creditLimit: Value(0)));
-      e.cart.add(a);
-      await settle(tester);
-      // Load the mechanics again: a finished sale does.
-      await openPayment(tester, PaymentMethod.qr);
-      await confirmPayment(tester);
-      await waitFor(tester, find.byType(ReceiptView));
-      await tester.tap(find.text('ปิด'));
-      await settle(tester);
+  testWidgets('a scan over the credit-limit question cancels it and adds the '
+      'item to this bill', (tester) async {
+    await run(
+      tester,
+      setup: (db) => db
+          .update(db.mechanics)
+          .write(const MechanicsCompanion(creditLimit: Value(0))),
+      (e) async {
+        final [a, b, ...] = inStock(e);
+        final mech = (await e.db.select(e.db.mechanics).get()).first;
+        e.cart.add(a);
+        await settle(tester);
+        await pickBillMechanic(tester, mech.nameTH ?? mech.name);
+        await openPayment(tester, PaymentMethod.credit);
+        await confirmPayment(tester);
+        expect(find.text('ยืนยัน'), findsOneWidget);
+        // Two codes in a row: only the question closes.
+        await typeKeys(tester, '${b.partNo}\n', gap: scannerGap);
+        await scan(tester, b.partNo);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(PaymentStep), findsOneWidget);
+        expect(e.sales.inputs, isEmpty);
+        expect(bill(e), [(a.id, 1), (b.id, 2)]);
 
-      e.cart.add(a);
+        await confirmPayment(tester);
+        await tester.tap(find.text('ยืนยัน'));
+        await waitFor(tester, find.byType(ReceiptView));
+        final sold = e.sales.inputs.single;
+        expect(sold.items.map((l) => l.productId), [a.id, b.id]);
+        expect(sold.overrideCreditLimit, isTrue);
+      },
+    );
+  });
+
+  testWidgets('after a short-cash refusal, paying works', (tester) async {
+    await run(tester, (e) async {
+      e.cart.add(e.products.first);
       await settle(tester);
-      await pickBillMechanic(tester, mech.nameTH ?? mech.name);
-      await openPayment(tester, PaymentMethod.credit);
-      await confirmPayment(tester);
-      expect(find.text('ยืนยัน'), findsOneWidget);
-      await scan(tester, b.partNo);
-      expect(bill(e), [(a.id, 1)]);
-      await tester.tap(find.text('ยืนยัน'));
+      await openPayment(tester);
+      await pressKey(tester, LogicalKeyboardKey.f9);
+      expect(e.sales.inputs, isEmpty);
+      await tapCash(tester, '100');
+      await pressKey(tester, LogicalKeyboardKey.f9);
       await waitFor(tester, find.byType(ReceiptView));
-      // The bill that was agreed to is the one that was sold.
-      expect(e.sales.inputs.last.items.single.productId, a.id);
-      expect(e.sales.inputs.last.overrideCreditLimit, isTrue);
-      await tester.tap(find.text('ปิด'));
-      await settle(tester);
-      expect(bill(e), [(b.id, 1)]);
+      expect(e.sales.inputs, hasLength(1));
     });
   });
 

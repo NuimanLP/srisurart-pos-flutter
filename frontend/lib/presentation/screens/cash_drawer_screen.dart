@@ -38,6 +38,7 @@ import '../widgets/device_role_banner.dart';
 import '../widgets/drawer_expense_summary.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/money_input_formatters.dart';
+import '../widgets/scan_keys.dart';
 import '../widgets/sync_status_builder.dart';
 import '../widgets/thai_format.dart';
 
@@ -60,6 +61,11 @@ class _DrawerData {
   double get startingCash => cash.startingCash;
   double get expectedCash => cash.expected;
 }
+
+/// An opening float the counter must confirm. A shop float is ฿500–5,000, so
+/// ฿10,000 — twice the top of that — is never a normal day's amount, and one
+/// zero too many on ฿1,000 or more always lands here.
+bool isImplausibleFloat(double amount) => amount >= 10000;
 
 class CashDrawerScreen extends StatefulWidget {
   const CashDrawerScreen({super.key});
@@ -124,6 +130,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
   });
 
   Future<void> _handleOpen() async {
+    if (_busy) return;
     final v = double.tryParse(_startCtl.text) ?? 0;
     if (!(v > 0)) {
       _toast('กรุณากรอกเงินตั้งต้นให้ถูกต้อง');
@@ -135,8 +142,22 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
       return;
     }
     final repo = context.read<ShiftsRepository>();
+    // Before the question, so a second press cannot ask or open again.
     setState(() => _busy = true);
     try {
+      // No button has the focus, so a scanner's Enter cannot confirm.
+      if (isImplausibleFloat(v) &&
+          !await showConfirm(
+            context,
+            'ตรวจเงินตั้งต้น', // agent ร่าง — owner approval
+            // agent ร่าง — owner approval
+            'เงินตั้งต้น ${baht(v)} มากกว่าปกติ เปิดกะด้วยยอดนี้ไหม',
+            confirmLabel: 'ยืนยัน',
+            cancelLabel: 'แก้ไข', // agent ร่าง — owner approval
+          )) {
+        return;
+      }
+      if (!mounted) return;
       await repo.openShift(v);
       _startCtl.clear();
       // A new shift starts on its money tab, not the closed count.
@@ -286,6 +307,16 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
       ? notPosDeviceMessage
       : ServerErrorResolver.resolveCounterError(e);
 
+  /// A money box that a barcode scan cannot fill or submit.
+  Widget _moneyBox(TextEditingController controller, Widget field) => ScanGuard(
+    controller: controller,
+    onScan: (_) {
+      setState(() {}); // whatever is computed from the amount, back too
+      _toast('นี่คือบาร์โค้ด ไม่ใช่จำนวนเงิน'); // agent ร่าง — owner approval
+    },
+    child: field,
+  );
+
   void _toast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -415,7 +446,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
               ),
             ),
             const SizedBox(height: 20),
-            _openShiftForm(context, label: 'เปิดร้าน', autofocus: true),
+            _openShiftForm(context, label: 'เปิดร้าน'),
           ],
         ),
       ),
@@ -425,11 +456,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
   /// Starting cash + the open button + quick amounts. Used before the day's
   /// first shift and, once a shift is closed, to open the next one straight
   /// away (08 §11 — several shifts a day, #452).
-  Widget _openShiftForm(
-    BuildContext context, {
-    required String label,
-    bool autofocus = false,
-  }) {
+  Widget _openShiftForm(BuildContext context, {required String label}) {
     final theme = Theme.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -448,20 +475,25 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
             ),
             SizedBox(
               width: 160,
-              child: TextField(
-                controller: _startCtl,
-                autofocus: autofocus,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+              child: _moneyBox(
+                _startCtl,
+                TextField(
+                  controller: _startCtl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: moneyInputFormatters,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: '0',
+                  ),
+                  onSubmitted: (_) => _handleOpen(),
                 ),
-                inputFormatters: moneyInputFormatters,
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                ),
-                decoration: const InputDecoration(isDense: true, hintText: '0'),
-                onSubmitted: (_) => _handleOpen(),
               ),
             ),
             AppButton(label: label, busy: _busy, onPressed: _handleOpen),
@@ -692,22 +724,25 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 const SizedBox(height: 8),
                 LayoutBuilder(
                   builder: (context, c) {
-                    final amount = TextField(
-                      controller: _amountCtl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
+                    final amount = _moneyBox(
+                      _amountCtl,
+                      TextField(
+                        controller: _amountCtl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: moneyInputFormatters,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          hintText: 'จำนวนเงิน',
+                        ),
+                        onSubmitted: (_) => _handleAddEntry(d),
                       ),
-                      inputFormatters: moneyInputFormatters,
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        hintText: 'จำนวนเงิน',
-                      ),
-                      onSubmitted: (_) => _handleAddEntry(d),
                     );
                     final note = TextField(
                       controller: _noteCtl,
@@ -1033,19 +1068,25 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                   ),
                 ),
               ),
-              TextField(
-                controller: _physCtl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+              _moneyBox(
+                _physCtl,
+                TextField(
+                  controller: _physCtl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: moneyInputFormatters,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: '0',
+                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
-                inputFormatters: moneyInputFormatters,
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                ),
-                decoration: const InputDecoration(isDense: true, hintText: '0'),
-                onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 10),
               // The variance row's space is reserved before a count is typed,

@@ -888,7 +888,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (_payMethod == 'เงินสด' && change < 0) return;
 
     // From here until the receipt is closed the bill cannot change: scans are
-    // held ([_onScan]), also under the questions below.
+    // held ([_onScan]). Before the questions, so that a second press in the
+    // same frame cannot ask again and save the bill twice.
     setState(() => _submitting = true);
     try {
       if (!await _maySell()) return;
@@ -1046,27 +1047,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// 'ยืนยันขายเครดิต?' — the one dialog that authorises a bill over a
   /// mechanic's credit limit. Asked either from this screen's cached row before
   /// sending, or from the server's own numbers after it answers 409.
-  Future<bool> _confirmOverLimit(double newBal, double creditLimit) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        content: Text(
-          'เกินวงเงินเครดิต! ยอดค้างใหม่ ${baht(newBal)} > วงเงิน ${baht(creditLimit)}\n\nยืนยันขายเครดิต?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('ยกเลิก'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ยืนยัน'),
-          ),
-        ],
+  Future<bool> _confirmOverLimit(
+    double newBal,
+    double creditLimit,
+  ) => _askBeforePaying(
+    (ctx) => AlertDialog(
+      content: Text(
+        'เกินวงเงินเครดิต! ยอดค้างใหม่ ${baht(newBal)} > วงเงิน ${baht(creditLimit)}\n\nยืนยันขายเครดิต?',
       ),
-    );
-    return ok == true;
-  }
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('ยกเลิก'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('ยืนยัน'),
+        ),
+      ],
+    ),
+  );
 
   /// One money field out of a server `error.details`. The wire form is the
   /// two-decimal string of `02_API_SCREENS.md` 1.1; a handler that sent a JSON
@@ -1081,32 +1081,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// Cash far above the total ([isImplausibleCash]): a slip or a scanned code.
   /// 'แก้ไข' has the focus, so a scanner's Enter cannot confirm.
-  Future<bool> _confirmCash(double cash, double total) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        // agent ร่าง — owner approval (title, text, แก้ไข)
-        title: const Text('ตรวจจำนวนเงินที่รับ'),
-        content: Text(
-          'รับเงิน ${baht(cash)}\n'
-          'ยอดบิล ${baht(total)}\n'
-          'เงินทอน ${baht(cash - total)}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ยืนยัน'),
-          ),
-          FilledButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('แก้ไข'),
-          ),
-        ],
+  Future<bool> _confirmCash(double cash, double total) => _askBeforePaying(
+    (ctx) => AlertDialog(
+      // agent ร่าง — owner approval (title, text, แก้ไข)
+      title: const Text('ตรวจจำนวนเงินที่รับ'),
+      content: Text(
+        'รับเงิน ${baht(cash)}\n'
+        'ยอดบิล ${baht(total)}\n'
+        'เงินทอน ${baht(cash - total)}',
       ),
-    );
-    return ok ?? false;
-  }
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('ยืนยัน'),
+        ),
+        FilledButton(
+          autofocus: true,
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('แก้ไข'),
+        ),
+      ],
+    ),
+  );
 
   void _alert(String msg) {
     showDialog<void>(
@@ -1172,10 +1168,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// Every scan ends here: a USB scanner's ([ScanCatcher], PaymentStep) and
   /// the camera's. It is never dropped: what cannot be added now is kept until
   /// the dialog over the screen closes, the sale is saved or the products are
-  /// loaded. A bill must not change under a question or a save.
+  /// loaded. A bill must not change under a question or a save; a question
+  /// asked before the save ends with "no", so that the item gets on this bill.
   void _onScan(String code) {
     _heldScans.add(code);
+    final question = _payQuestion;
+    if (question != null && question.mounted) {
+      _payQuestion = null; // a second pop would take the screen below
+      Navigator.pop(question, false);
+    }
     _releaseScans();
+  }
+
+  /// The open question of [_askBeforePaying].
+  BuildContext? _payQuestion;
+
+  Future<bool> _askBeforePaying(WidgetBuilder dialog) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        _payQuestion = ctx;
+        return dialog(ctx);
+      },
+    );
+    _payQuestion = null;
+    return ok ?? false;
   }
 
   /// A dialog, menu or sheet over this screen, or null.

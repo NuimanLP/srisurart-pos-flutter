@@ -5,6 +5,8 @@
 //   • [ScanCatcher] listens for one on a whole screen, whatever has the focus
 //     (a money box, a dialog, nothing), puts back what the field held before
 //     the scan, and hands over the code.
+//   • [ScanGuard] does the same for one amount box of a screen that has no use
+//     for scans.
 //
 // PaymentStep has its own focus and its own amount, so it feeds a [ScanBurst]
 // itself and the catcher leaves it alone.
@@ -133,6 +135,57 @@ String? typedCharacter(KeyEvent event) {
           keyboard.isMetaPressed
       ? null
       : c;
+}
+
+/// Wraps the amount field of [controller]. A scan into it is undone, its Enter
+/// does not reach the field, and its code goes to [onScan].
+class ScanGuard extends StatefulWidget {
+  const ScanGuard({
+    super.key,
+    required this.controller,
+    required this.onScan,
+    required this.child,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onScan;
+  final Widget child;
+
+  @override
+  State<ScanGuard> createState() => _ScanGuardState();
+}
+
+class _ScanGuardState extends State<ScanGuard> {
+  TextEditingValue _before = TextEditingValue.empty;
+
+  late final _burst = ScanBurst(
+    onStart: () => _before = widget.controller.value,
+    onDetected: () => widget.controller.value = _before,
+    onCode: (code) => widget.onScan(code),
+  );
+
+  @override
+  void dispose() {
+    _burst.reset();
+    super.dispose();
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final c = typedCharacter(event);
+    final scan = isScanTerminator(event.logicalKey)
+        ? _burst.terminator(event.timeStamp)
+        : c != null && _burst.char(c, event.timeStamp, ScanInto.number);
+    return scan ? KeyEventResult.handled : KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: _onKeyEvent,
+    child: widget.child,
+  );
 }
 
 /// The route on top in [navigator].
