@@ -32,6 +32,7 @@ import 'package:srisurart_pos/domain/models/auth_models.dart';
 import 'package:srisurart_pos/presentation/blocs/auth_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
+import 'package:srisurart_pos/presentation/blocs/review_count_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/ui_zoom_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/cash_drawer_screen.dart';
@@ -171,6 +172,8 @@ void main() {
             BlocProvider(create: (_) => zoomCubit),
             BlocProvider(create: (_) => PendingQuoteCubit()),
             BlocProvider(create: (_) => cart = CartCubit()),
+            if (reviews != null)
+              BlocProvider(create: (_) => ReviewCountCubit(reviews)),
           ],
           child: const SrisurartApp(requireLogin: false),
         ),
@@ -500,7 +503,7 @@ void main() {
           await tapAndSettle(tester, segment(AppRoutes.reports));
           expect(asked, 2);
 
-          await reviews.markReviewed('r1');
+          rail.evaluate().first.read<ReviewCountCubit>().reviewedOne();
           facade.emitNeedsOwner([refused('op_1')]);
           await settle(tester);
           expect(count(rail, '5'), findsOneWidget); // 4 to review + 1 refused
@@ -559,6 +562,49 @@ void main() {
       );
     },
   );
+
+  testWidgets('a switcher button pressed while the keyboard closes still works, '
+      'and the row keeps its scroll position', (tester) async {
+    await withApp(tester, const Size(390, 844), () async {
+      goTo(tester, AppRoutes.cashDrawer);
+      await settle(tester);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+      await settle(tester);
+      ScrollPosition row() => tester
+          .state<ScrollableState>(
+            find
+                .ancestor(
+                  of: segment(AppRoutes.reports),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      await tester.drag(segment(AppRoutes.cashDrawer), const Offset(-180, 0));
+      await settle(tester);
+      final put = row().pixels;
+      expect(put, greaterThan(100));
+
+      // The press takes the focus, so the keyboard closes under the finger.
+      final press = await tester.startGesture(
+        tester.getCenter(segment(AppRoutes.reports)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await settle(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('app-shell-top-bar')),
+          matching: segment(AppRoutes.reports),
+        ),
+        findsNothing,
+      );
+      expect(row().pixels, put);
+      await press.up();
+      await settle(tester);
+      expect(find.byType(ReportsScreen), findsOneWidget);
+    });
+  });
 
   testWidgets(
     'a hand-scrolled switcher stays put when the owner count changes',
