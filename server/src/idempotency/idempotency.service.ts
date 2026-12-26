@@ -44,6 +44,14 @@ const LOCK_NOT_AVAILABLE = '55P03';
 /** A cache lookup may not become the thing that stalls a money write. */
 const CACHE_TIMEOUT_MS = 200;
 
+/** The 409 of a key that was used for something else. */
+export function idempotencyKeyReused(): ConflictException {
+  return new ConflictException({
+    code: 'IDEMPOTENCY_KEY_REUSED',
+    message: 'Idempotency-Key already used for a different request',
+  });
+}
+
 /** What a completed request returned, replayed to a retry. */
 export interface StoredResponse {
   /** HTTP status of the original success. */
@@ -139,19 +147,27 @@ export class IdempotencyService {
    * 🔴 Everything in `work` runs inside the transaction that holds the claim row, and a nested
    * `runTx` only joins it — so anything slow that is not part of the write (the void's
    * manager-PIN argon2 verify) belongs before this call, in the controller (tx.5, #154).
+   *
+   * `ifTaken` is for a route that asks ABOUT a key (`POST /sales/:id/settle`): it answers for
+   * a key that was already used, in place of both the replay and the 409. `sameRequest`:
+   * by an earlier call of this very request.
    */
   runIdempotent<T>(
     params: IdempotencyParams,
     res: Response,
     work: () => T | Promise<T>,
+    ifTaken?: (sameRequest: boolean) => Promise<T>,
   ): Promise<T> {
-    return this.tenants.runTx(() => this.runIdempotentIn(params, res, work));
+    return this.tenants.runTx(() =>
+      this.runIdempotentIn(params, res, work, ifTaken),
+    );
   }
 
   private async runIdempotentIn<T>(
     params: IdempotencyParams,
     res: Response,
     work: () => T | Promise<T>,
+    ifTaken?: (sameRequest: boolean) => Promise<T>,
   ): Promise<T> {
     const { tenantId, manager } = currentRequestContext();
     const claim = await this.claim(manager, {
@@ -161,12 +177,11 @@ export class IdempotencyService {
       requestHash: params.requestHash,
     });
 
-    if (claim.outcome === 'reused') {
-      throw new ConflictException({
-        code: 'IDEMPOTENCY_KEY_REUSED',
-        message: 'Idempotency-Key already used for a different request',
-      });
+    if (claim.outcome !== 'claimed' && ifTaken) {
+      return ifTaken(claim.outcome === 'replay');
     }
+
+    if (claim.outcome === 'reused') throw idempotencyKeyReused();
 
     if (claim.outcome === 'replay') {
       // D5 #335: count replay strictly AFTER commit via onTransactionCommit.
