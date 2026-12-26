@@ -405,7 +405,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tap void whole bill
-        await tester.tap(find.text('✕ ยกเลิกบิลทั้งบิล').first);
+        await tester.tap(find.text('ยกเลิกบิลทั้งบิล').first);
         await tester.pumpAndSettle();
 
         // Confirm dialog
@@ -468,7 +468,7 @@ void main() {
         await tester.tap(find.text('RC-002'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('✕ ยกเลิกบิลทั้งบิล').first);
+        await tester.tap(find.text('ยกเลิกบิลทั้งบิล').first);
         await tester.pumpAndSettle();
 
         await tester.tap(find.widgetWithText(FilledButton, 'ตกลง'));
