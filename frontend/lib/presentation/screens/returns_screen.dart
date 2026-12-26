@@ -24,6 +24,7 @@ import 'package:printing/printing.dart';
 
 import '../../core/network/server_error_resolver.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
@@ -512,7 +513,7 @@ class _LeftPane extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'คืนสินค้า · Returns',
+                'คืนสินค้า',
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
@@ -586,7 +587,9 @@ class _TabButton extends StatelessWidget {
           border: Border(
             bottom: BorderSide(
               width: 2,
-              color: active ? AppColors.orange : Colors.transparent,
+              color: active
+                  ? Theme.of(context).colorScheme.primary
+                  : Colors.transparent,
             ),
           ),
         ),
@@ -596,7 +599,7 @@ class _TabButton extends StatelessWidget {
             fontWeight: FontWeight.w700,
             fontSize: 13,
             color: active
-                ? AppColors.orange
+                ? Theme.of(context).colorScheme.primary
                 : Theme.of(context).colorScheme.secondary,
           ),
         ),
@@ -724,7 +727,7 @@ class _SaleCardState extends State<_SaleCard> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(8),
               side: BorderSide(
-                color: active ? AppColors.orange : theme.dividerColor,
+                color: active ? theme.colorScheme.primary : theme.dividerColor,
                 width: active ? 2 : 1,
               ),
             ),
@@ -745,10 +748,10 @@ class _SaleCardState extends State<_SaleCard> {
                         children: [
                           Text(
                             s.receiptNo,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 13,
-                              color: AppColors.orange,
+                              color: AppTones.of(context).muted,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -762,7 +765,7 @@ class _SaleCardState extends State<_SaleCard> {
                           const SizedBox(height: 2),
                           Text(
                             '${sale.items.length} รายการ · ${s.paymentMethod}'
-                            '${s.mechanicName != null ? ' · 🔧 ${s.mechanicName}' : ''}',
+                            '${s.mechanicName != null ? ' · ${_mechanicLabel(s.mechanicName!)}' : ''}',
                             style: theme.textTheme.bodySmall,
                           ),
                         ],
@@ -781,16 +784,16 @@ class _SaleCardState extends State<_SaleCard> {
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: _Pill(
-                              '✕ ยกเลิกแล้ว',
-                              color: AppColors.error,
+                              'ยกเลิกแล้ว',
+                              color: AppTones.of(context).danger,
                             ),
                           ),
                         if (isPartial)
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: _Pill(
-                              '↻ คืนบางส่วน $totalRefunded/$totalQty',
-                              color: AppColors.warning,
+                              'คืนบางส่วน $totalRefunded/$totalQty',
+                              color: AppTones.of(context).warning,
                             ),
                           ),
                       ],
@@ -822,7 +825,7 @@ class _Pill extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
           color: color,
         ),
@@ -869,10 +872,10 @@ class _HistoryTab extends StatelessWidget {
                       children: [
                         Text(
                           r.cnNo,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 13,
-                            color: AppColors.error,
+                            color: AppTones.of(context).danger,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -886,7 +889,7 @@ class _HistoryTab extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           '${rw.items.length} รายการ · ${r.refundMethod}'
-                          '${r.mechanicName != null ? ' · 🔧 ${r.mechanicName}' : ''}',
+                          '${r.mechanicName != null ? ' · ${_mechanicLabel(r.mechanicName!)}' : ''}',
                           style: theme.textTheme.bodySmall,
                         ),
                         if (r.reason.isNotEmpty)
@@ -906,7 +909,7 @@ class _HistoryTab extends StatelessWidget {
                     '−${baht(r.refundTotal)}',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: AppColors.error,
+                      color: AppTones.of(context).danger,
                     ),
                   ),
                 ],
@@ -934,12 +937,10 @@ class _EmptyDetail extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              '↻',
-              style: TextStyle(
-                fontSize: 48,
-                color: theme.colorScheme.secondary.withValues(alpha: 0.4),
-              ),
+            Icon(
+              Icons.assignment_return_outlined,
+              size: 48,
+              color: AppTones.of(context).muted,
             ),
             const SizedBox(height: 12),
             Text(
@@ -1071,9 +1072,9 @@ class _RefundDetailState extends State<_RefundDetail> {
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
-                        '🔧 ${s.mechanicName}',
-                        style: const TextStyle(
-                          color: AppColors.warning,
+                        _mechanicLabel(s.mechanicName!),
+                        style: TextStyle(
+                          color: AppTones.of(context).warning,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1234,10 +1235,10 @@ class _ItemRow extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 8),
                 child: Text(
                   '· คืนแล้ว $refundedQty',
-                  style: const TextStyle(
-                    color: AppColors.error,
+                  style: TextStyle(
+                    color: AppTones.of(context).danger,
                     fontWeight: FontWeight.w700,
-                    fontSize: 12,
+                    fontSize: 13,
                   ),
                 ),
               ),
@@ -1246,22 +1247,22 @@ class _ItemRow extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 8),
                 child: Text(
                   '· คืนได้อีก $remaining',
-                  style: const TextStyle(
-                    color: AppColors.success,
+                  style: TextStyle(
+                    color: AppTones.of(context).success,
                     fontWeight: FontWeight.w700,
-                    fontSize: 12,
+                    fontSize: 13,
                   ),
                 ),
               ),
             if (fully)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(left: 8),
                 child: Text(
                   '· คืนหมดแล้ว',
                   style: TextStyle(
-                    color: AppColors.error,
+                    color: AppTones.of(context).danger,
                     fontWeight: FontWeight.w700,
-                    fontSize: 12,
+                    fontSize: 13,
                   ),
                 ),
               ),
@@ -1286,7 +1287,7 @@ class _ItemRow extends StatelessWidget {
         style: TextStyle(
           fontWeight: FontWeight.w800,
           fontSize: 16,
-          color: current > 0 ? AppColors.error : theme.colorScheme.secondary,
+          color: current > 0 ? AppTones.of(context).danger : theme.colorScheme.secondary,
         ),
       ),
     );
@@ -1456,7 +1457,7 @@ class _QtyStepperState extends State<_QtyStepper> {
           ),
           child: const Text(
             'คืนหมด',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
           ),
         ),
       ],
@@ -1587,7 +1588,7 @@ class _SummaryBox extends StatelessWidget {
                         '−${baht(total)}',
                         style: theme.textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w800,
-                          color: AppColors.error,
+                          color: AppTones.of(context).danger,
                         ),
                       ),
                     ),
@@ -1617,11 +1618,11 @@ class _SummaryBox extends StatelessWidget {
           // Warn while choosing, not only in the final confirm: cash back on a
           // credit bill leaves the mechanic's credit balance untouched.
           if (creditSale && refundMethod == 'เงินสด')
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 8),
               child: _InlineNote(
                 icon: Icons.warning_amber_rounded,
-                color: AppColors.warning,
+                color: AppTones.of(context).warning,
                 text:
                     'บิลเครดิต: คืนเป็นเงินสดจะไม่ลดยอดค้างของช่าง แนะนำ "หักจากเครดิต"',
               ),
@@ -1647,7 +1648,7 @@ class _SummaryBox extends StatelessWidget {
               final submit = AppButton(
                 label: busy
                     ? 'กำลังบันทึก…'
-                    : '↻ คืน $itemCount รายการ · ${baht(total)}',
+                    : 'คืน $itemCount รายการ · ${baht(total)}',
                 icon: busy ? null : Icons.refresh,
                 busy: busy,
                 variant: AppButtonVariant.danger,
@@ -1662,7 +1663,7 @@ class _SummaryBox extends StatelessWidget {
                       children: [
                         _InlineNote(
                           icon: Icons.inventory_2_outlined,
-                          color: AppColors.info,
+                          color: AppTones.of(context).muted,
                           text: 'คืนเข้าสต็อก $stockBackQty ชิ้น',
                         ),
                         const SizedBox(height: 8),
@@ -1672,14 +1673,14 @@ class _SummaryBox extends StatelessWidget {
                   : submit;
               final voidBtn = (isDegraded && soldOffline && !isVoided)
                   ? AppButton(
-                      label: '✕ ยกเลิกบิลออฟไลน์',
+                      label: 'ยกเลิกบิลออฟไลน์',
                       variant: AppButtonVariant.danger,
                       fullWidth: c.maxWidth < 480,
                       onPressed: busy ? null : onVoidOffline,
                     )
                   : (!isDegraded && !isVoided)
                   ? AppButton(
-                      label: '✕ ยกเลิกบิลทั้งบิล',
+                      label: 'ยกเลิกบิลทั้งบิล',
                       // Outlined: must not outweigh the return button.
                       variant: AppButtonVariant.secondary,
                       fullWidth: c.maxWidth < 480,
@@ -1815,9 +1816,13 @@ class _MethodButton extends StatelessWidget {
     return OutlinedButton(
       onPressed: onTap,
       style: OutlinedButton.styleFrom(
-        backgroundColor: active ? AppColors.orange : null,
-        foregroundColor: active ? Colors.white : theme.colorScheme.secondary,
-        side: BorderSide(color: active ? AppColors.orange : theme.dividerColor),
+        backgroundColor: active ? theme.colorScheme.primary : null,
+        foregroundColor: active
+            ? theme.colorScheme.onPrimary
+            : theme.colorScheme.secondary,
+        side: BorderSide(
+          color: active ? theme.colorScheme.primary : theme.dividerColor,
+        ),
         padding: const EdgeInsets.symmetric(vertical: 12),
       ),
       child: FittedBox(
@@ -1878,7 +1883,8 @@ class _CreditNoteDialog extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: AppButton(
-                      label: '🖨 พิมพ์ใบลดหนี้',
+                      label: 'พิมพ์ใบลดหนี้',
+                      icon: Icons.print_outlined,
                       fullWidth: true,
                       onPressed: () => _printCreditNote(cn, settings),
                     ),
@@ -1948,7 +1954,7 @@ class _CreditNoteDialog extends StatelessWidget {
         _kv('เลขที่', r.cnNo, mono: true, bold: true),
         _kv('อ้างอิงบิล', r.receiptNo, mono: true),
         _kv('วันที่', thaiDateTime(r.date)),
-        if (r.mechanicName != null) _kv('ช่าง', '🔧 ${r.mechanicName}'),
+        if (r.mechanicName != null) _kv('ช่าง', r.mechanicName!),
         // Items.
         Container(
           margin: const EdgeInsets.symmetric(vertical: 10),
@@ -2226,3 +2232,7 @@ Future<void> _printCreditNote(
 
   await Printing.layoutPdf(onLayout: (format) async => doc.save());
 }
+
+/// Many mechanics are saved with ช่าง in the name already.
+String _mechanicLabel(String name) =>
+    name.startsWith('ช่าง') ? name : 'ช่าง $name';

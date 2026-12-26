@@ -22,6 +22,7 @@ import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/ai_product_paste.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/supplier_name.dart';
@@ -135,9 +136,9 @@ class _ProductsScreenState extends State<ProductsScreen>
                       controller: _tabs,
                       isScrollable: true,
                       tabAlignment: TabAlignment.start,
-                      labelColor: AppColors.orange,
+                      labelColor: theme.colorScheme.primary,
                       unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-                      indicatorColor: AppColors.orange,
+                      indicatorColor: theme.colorScheme.primary,
                       indicatorWeight: 3,
                       dividerColor: Colors.transparent,
                       labelStyle: const TextStyle(
@@ -150,10 +151,10 @@ class _ProductsScreenState extends State<ProductsScreen>
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       tabs: const [
-                        Tab(text: 'สต็อก · Stock', height: 64),
-                        Tab(text: 'คำนวณราคา · Price Calc', height: 64),
-                        Tab(text: 'ซัพพลายเออร์ · Suppliers', height: 64),
-                        Tab(text: 'รายงานสต็อก · Reports', height: 64),
+                        Tab(text: 'สต็อก', height: 64),
+                        Tab(text: 'คำนวณราคา', height: 64),
+                        Tab(text: 'ซัพพลายเออร์', height: 64),
+                        Tab(text: 'รายงานสต็อก', height: 64),
                       ],
                     ),
                   ),
@@ -165,10 +166,10 @@ class _ProductsScreenState extends State<ProductsScreen>
                       child: IconButton.filledTonal(
                         tooltip: 'ค้นหาตามรุ่นรถ',
                         style: IconButton.styleFrom(
-                          backgroundColor: AppColors.orange.withValues(
+                          backgroundColor: theme.colorScheme.primary.withValues(
                             alpha: 0.1,
                           ),
-                          foregroundColor: AppColors.orange,
+                          foregroundColor: theme.colorScheme.primary,
                           minimumSize: const Size(48, 48),
                         ),
                         onPressed: () => _openVehicleSearch(context),
@@ -180,10 +181,10 @@ class _ProductsScreenState extends State<ProductsScreen>
                     padding: const EdgeInsets.only(right: 16, left: 8),
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.orange.withValues(
-                          alpha: 0.1,
-                        ),
-                        foregroundColor: AppColors.orange,
+                        backgroundColor: theme.colorScheme.primary.withValues(
+                            alpha: 0.1,
+                          ),
+                        foregroundColor: theme.colorScheme.primary,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 20,
@@ -308,7 +309,13 @@ class _StockTabState extends State<_StockTab> {
     });
   }
 
-  Color _catColor(String c) => AppColors.catColor(c, _categories);
+  /// The palette is dark: on the navy theme a lighter shade of the same hue.
+  Color _catColor(String c) {
+    final color = AppColors.catColor(c, _categories);
+    return Theme.of(context).brightness == Brightness.dark
+        ? Color.lerp(color, AppColors.white, 0.65)!
+        : color;
+  }
 
   List<ProductRow> get _filtered {
     final q = _search.toLowerCase();
@@ -587,8 +594,8 @@ class _StockTabState extends State<_StockTab> {
               Text(
                 'ไม่สำเร็จ ${result.failed.length} รายการ '
                 '(รายการที่ยังอยู่ในคลังยังเลือกค้างไว้)',
-                style: const TextStyle(
-                  color: AppColors.error,
+                style: TextStyle(
+                  color: AppTones.of(context).danger,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -699,13 +706,13 @@ class _StockTabState extends State<_StockTab> {
                       _summaryChip(
                         'สต็อกต่ำ',
                         lowCount,
-                        AppColors.warning,
+                        AppTones.of(context).warning,
                         'Low',
                       ),
                       _summaryChip(
                         'หมดสต็อก',
                         outCount,
-                        AppColors.error,
+                        AppTones.of(context).danger,
                         'Out',
                       ),
                     ],
@@ -761,8 +768,8 @@ class _StockTabState extends State<_StockTab> {
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(
-                                color: AppColors.orange,
+                              borderSide: BorderSide(
+                                color: theme.colorScheme.primary,
                                 width: 2,
                               ),
                             ),
@@ -772,8 +779,8 @@ class _StockTabState extends State<_StockTab> {
                       ),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.orange,
-                          foregroundColor: AppColors.white,
+                          backgroundColor: AppTones.of(context).action,
+                          foregroundColor: AppTones.of(context).onAction,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 16,
@@ -796,8 +803,8 @@ class _StockTabState extends State<_StockTab> {
                             '(${filtered.length} รายการ)',
                         child: FilledButton.icon(
                         style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.navyMid,
-                          foregroundColor: AppColors.white,
+                          backgroundColor: theme.colorScheme.primary,
+                          foregroundColor: theme.colorScheme.onPrimary,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 16,
@@ -822,7 +829,7 @@ class _StockTabState extends State<_StockTab> {
                       OutlinedButton.icon(
                         key: const Key('stocktake-open'),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.navyMid,
+                          foregroundColor: theme.colorScheme.primary,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 16,
@@ -841,7 +848,7 @@ class _StockTabState extends State<_StockTab> {
                       OutlinedButton.icon(
                         key: const Key('bulk-delete-toggle'),
                         style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.error,
+                          foregroundColor: AppTones.of(context).danger,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
                             vertical: 16,
@@ -932,9 +939,6 @@ class _StockTabState extends State<_StockTab> {
                     ),
                     TextButton.icon(
                       key: const Key('products-clear-filters'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.orange,
-                      ),
                       onPressed: _clearFilters,
                       icon: const Icon(Icons.filter_alt_off, size: 18),
                       label: const Text('ล้างตัวกรอง'),
@@ -987,8 +991,8 @@ class _StockTabState extends State<_StockTab> {
                           FilledButton.icon(
                             key: const Key('products-add-from-search'),
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.orange,
-                              foregroundColor: AppColors.white,
+                              backgroundColor: AppTones.of(context).action,
+                              foregroundColor: AppTones.of(context).onAction,
                               minimumSize: const Size(0, 48),
                             ),
                             onPressed: () => _openEdit(null, partNo: code),
@@ -1103,9 +1107,9 @@ class _StockTabState extends State<_StockTab> {
   }
 
   (String, Color) _stockStatus(ProductRow p) => switch (stockLevel(p)) {
-    StockLevel.out => ('Out of Stock', AppColors.error),
-    StockLevel.low => ('Low Stock', AppColors.warning),
-    StockLevel.ok => ('In Stock', AppColors.successLight),
+    StockLevel.out => ('Out of Stock', AppTones.of(context).danger),
+    StockLevel.low => ('Low Stock', AppTones.of(context).warning),
+    StockLevel.ok => ('In Stock', AppTones.of(context).success),
   };
 
   DataRow _buildRow(ProductRow p, bool isDegraded, {bool compact = false}) {
@@ -1123,8 +1127,8 @@ class _StockTabState extends State<_StockTab> {
         DataCell(
           Text(
             p.partNo,
-            style: const TextStyle(
-              color: AppColors.orange,
+            style: TextStyle(
+              color: AppTones.of(context).muted,
               fontSize: 13,
               fontWeight: FontWeight.bold,
             ),
@@ -1168,7 +1172,7 @@ class _StockTabState extends State<_StockTab> {
               p.category,
               style: TextStyle(
                 color: _catColor(p.category),
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -1216,9 +1220,9 @@ class _StockTabState extends State<_StockTab> {
                   IconButton(
                     tooltip: 'ปรับสต็อก',
                     icon: const Icon(Icons.sync_alt, size: 20),
-                    color: AppColors.successLight,
+                    color: AppTones.of(context).success,
                     style: IconButton.styleFrom(
-                      backgroundColor: AppColors.successLight.withValues(
+                      backgroundColor: AppTones.of(context).success.withValues(
                         alpha: 0.15,
                       ),
                       shape: RoundedRectangleBorder(
@@ -1244,10 +1248,10 @@ class _StockTabState extends State<_StockTab> {
                 ] else ...[
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.successLight.withValues(
+                    backgroundColor: AppTones.of(context).success.withValues(
                       alpha: 0.15,
                     ),
-                    foregroundColor: AppColors.successLight,
+                    foregroundColor: AppTones.of(context).success,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 12,
@@ -1314,8 +1318,8 @@ class _StockTabState extends State<_StockTab> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text(baht(p.price), style: style.copyWith(color: AppColors.error)),
-        const Text(_priceUnsetLabel, style: _priceUnsetStyle),
+        Text(baht(p.price), style: style.copyWith(color: AppTones.of(context).danger)),
+        Text(_priceUnsetLabel, style: _priceUnsetStyle(context)),
       ],
     );
   }
@@ -1400,13 +1404,13 @@ class _StockTabState extends State<_StockTab> {
     final catColor = _catColor(p.category);
     return Material(
       color: picked
-          ? AppColors.orange.withValues(alpha: 0.08)
+          ? theme.colorScheme.primary.withValues(alpha: 0.08)
           : theme.colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
           color: picked
-              ? AppColors.orange
+              ? theme.colorScheme.primary
               : theme.dividerColor.withValues(alpha: 0.3),
           width: picked ? 2 : 1,
         ),
@@ -1437,8 +1441,8 @@ class _StockTabState extends State<_StockTab> {
                       children: [
                         Text(
                           p.partNo,
-                          style: const TextStyle(
-                            color: AppColors.orange,
+                          style: TextStyle(
+                            color: AppTones.of(context).muted,
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
                           ),
@@ -1472,7 +1476,7 @@ class _StockTabState extends State<_StockTab> {
                       Text(
                         'ขั้นต่ำ ${p.minStock}',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           color: theme.colorScheme.secondary,
                         ),
                       ),
@@ -1499,7 +1503,7 @@ class _StockTabState extends State<_StockTab> {
                       p.category,
                       style: TextStyle(
                         color: catColor,
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1522,10 +1526,10 @@ class _StockTabState extends State<_StockTab> {
                   ),
                   _priceText(
                     p,
-                    const TextStyle(
+                    TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 20,
-                      color: AppColors.orange,
+                      color: theme.colorScheme.onSurface,
                     ),
                   ),
                 ],
@@ -1544,10 +1548,10 @@ class _StockTabState extends State<_StockTab> {
                         children: [
                           FilledButton.tonalIcon(
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.successLight.withValues(
+                              backgroundColor: AppTones.of(context).success.withValues(
                                 alpha: 0.15,
                               ),
-                              foregroundColor: AppColors.successLight,
+                              foregroundColor: AppTones.of(context).success,
                               minimumSize: const Size(0, 44),
                             ),
                             onPressed: isDegraded || _busy
@@ -1671,9 +1675,9 @@ class _StockTabState extends State<_StockTab> {
                 label: Text(_deleting ? 'กำลังลบ…' : 'ลบที่เลือก ($n)'),
               ),
               if (isDegraded)
-                const Text(
+                Text(
                   'ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้',
-                  style: TextStyle(color: AppColors.error),
+                  style: TextStyle(color: AppTones.of(context).danger),
                 ),
             ],
           ),
@@ -1751,9 +1755,10 @@ class _StockTabState extends State<_StockTab> {
     Color? color,
     VoidCallback onTap,
   ) {
-    final bg = active ? (color ?? AppColors.orange) : Colors.transparent;
-    final fg = active ? AppColors.white : (color ?? AppColors.orange);
-    final border = color ?? AppColors.orange;
+    final scheme = Theme.of(context).colorScheme;
+    final border = color ?? scheme.primary;
+    final bg = active ? border : Colors.transparent;
+    final fg = active ? scheme.onPrimary : border;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -1820,8 +1825,8 @@ class _StockTabState extends State<_StockTab> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.orange,
-              foregroundColor: AppColors.white,
+              backgroundColor: AppTones.of(context).action,
+              foregroundColor: AppTones.of(context).onAction,
             ),
             onPressed: isDegraded || _busy ? null : _addCat,
             child: const Text('+ เพิ่ม'),
@@ -1901,7 +1906,7 @@ class _BulkDeleteDialogState extends State<_BulkDeleteDialog> {
       trailing: Text(
         'คงเหลือ ${p.stock}',
         style: TextStyle(
-          color: p.stock > 0 ? AppColors.error : theme.colorScheme.secondary,
+          color: p.stock > 0 ? AppTones.of(context).danger : theme.colorScheme.secondary,
           fontWeight: p.stock > 0 ? FontWeight.bold : FontWeight.normal,
         ),
       ),
@@ -1916,10 +1921,10 @@ class _BulkDeleteDialogState extends State<_BulkDeleteDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (n > 0)
-              const Text(
+              Text(
                 'การลบจะไม่สามารถกู้คืนได้',
                 style: TextStyle(
-                  color: AppColors.error,
+                  color: AppTones.of(context).danger,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -1930,11 +1935,11 @@ class _BulkDeleteDialogState extends State<_BulkDeleteDialog> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.12),
+                  color: AppTones.of(context).warning.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  '⚠ มี ${stocked.length} รายการที่ยังมีสต็อกคงเหลือ '
+                  'มี ${stocked.length} รายการที่ยังมีสต็อกคงเหลือ '
                   'รวม $stockUnits ชิ้น — สต็อกนี้จะหายจากคลังด้วย',
                 ),
               ),
@@ -1946,11 +1951,11 @@ class _BulkDeleteDialogState extends State<_BulkDeleteDialog> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.12),
+                  color: AppTones.of(context).warning.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  '⚠ มี ${referenced.length} รายการที่อยู่ในใบสั่งซื้อที่ยังไม่รับของ '
+                  'มี ${referenced.length} รายการที่อยู่ในใบสั่งซื้อที่ยังไม่รับของ '
                   'ใบเสนอราคาที่ยังไม่หมดอายุ หรือบิลที่พักในเครื่องนี้ '
                   '— ยังลบได้ แต่เอกสารเหล่านั้นจะอ้างถึงสินค้าที่ถูกลบ',
                 ),
@@ -2173,11 +2178,11 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
                   label: const Text(_aiCopyPromptLabel),
                 ),
                 if (_copied)
-                  const Text(
+                  Text(
                     _aiPromptCopied,
                     key: Key('ai-prompt-copied'),
                     style: TextStyle(
-                      color: AppColors.successLight,
+                      color: AppTones.of(context).success,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -2205,8 +2210,8 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
                 child: Text(
                   e,
                   key: const Key('ai-paste-error'),
-                  style: const TextStyle(
-                    color: AppColors.error,
+                  style: TextStyle(
+                    color: AppTones.of(context).danger,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -2223,8 +2228,8 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
         FilledButton(
           key: const Key('ai-paste-apply'),
           style: FilledButton.styleFrom(
-            backgroundColor: AppColors.orange,
-            foregroundColor: AppColors.white,
+            backgroundColor: AppTones.of(context).action,
+            foregroundColor: AppTones.of(context).onAction,
             minimumSize: const Size(0, 48),
           ),
           onPressed: _apply,
@@ -2246,14 +2251,14 @@ Duration photoShrinkTimeout = productPhotoProcessTimeout;
 
 /// Under a field the photo's answer was unsure of or left blank.
 final _aiUnsureFill = AppColors.warning.withValues(alpha: 0.16);
-const _aiMarkStyle = TextStyle(
-  color: AppColors.orange,
+TextStyle _aiMarkStyle(BuildContext context) => TextStyle(
+  color: AppTones.of(context).warning,
   fontWeight: FontWeight.w700,
 );
 
-const _priceUnsetStyle = TextStyle(
-  fontSize: 12,
-  color: AppColors.error,
+TextStyle _priceUnsetStyle(BuildContext context) => TextStyle(
+  fontSize: 13,
+  color: AppTones.of(context).danger,
   fontWeight: FontWeight.w700,
 );
 
@@ -2613,19 +2618,19 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
 
   Color get _marginColor {
     final m = _fMargin;
-    if (m == null) return AppColors.steelBlue;
-    if (m >= 30) return AppColors.successLight;
-    if (m >= 15) return AppColors.warning;
-    return AppColors.error;
+    if (m == null) return AppTones.of(context).muted;
+    if (m >= 30) return AppTones.of(context).success;
+    if (m >= 15) return AppTones.of(context).warning;
+    return AppTones.of(context).danger;
   }
 
   String get _marginLabel {
     if (_costMissing) return _costUnsetLabel;
     final m = _fMargin;
     if (m == null) return '—';
-    if (m >= 30) return 'กำไรดี ✓';
+    if (m >= 30) return 'กำไรดี';
     if (m >= 15) return 'พอได้';
-    return 'ต่ำเกิน ⚠';
+    return 'ต่ำเกิน';
   }
 
   Future<void> _addCat() async {
@@ -3362,7 +3367,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 children: [
                   Icon(
                     _addFlow ? Icons.add_box_outlined : Icons.edit_note,
-                    color: AppColors.orange,
+                    color: theme.colorScheme.primary,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -3458,10 +3463,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                         child: Text.rich(
                           TextSpan(
                             children: [
-                              const TextSpan(
+                              TextSpan(
                                 text: '* ',
                                 style: TextStyle(
-                                  color: AppColors.error,
+                                  color: AppTones.of(context).danger,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
@@ -3471,7 +3476,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                           key: const Key('product-name-pair-label'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: nameMissing
-                                ? AppColors.error
+                                ? AppTones.of(context).danger
                                 : theme.colorScheme.secondary,
                             fontWeight: nameMissing ? FontWeight.w700 : null,
                           ),
@@ -3567,10 +3572,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.check_circle,
                       size: 18,
-                      color: AppColors.successLight,
+                      color: AppTones.of(context).success,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -3579,8 +3584,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                         key: const Key('product-saved-note'),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppColors.successLight,
+                        style: TextStyle(
+                          color: AppTones.of(context).success,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -3594,10 +3599,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.warning_amber,
                       size: 18,
-                      color: AppColors.warning,
+                      color: AppTones.of(context).warning,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -3616,8 +3621,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 child: Text(
                   _saveError!,
                   key: const Key('product-save-error'),
-                  style: const TextStyle(
-                    color: AppColors.error,
+                  style: TextStyle(
+                    color: AppTones.of(context).danger,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -3637,7 +3642,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                       builder: (context, _, isDegraded) => TextButton.icon(
                         key: const Key('product-delete'),
                         style: TextButton.styleFrom(
-                          foregroundColor: AppColors.error,
+                          foregroundColor: AppTones.of(context).danger,
                           minimumSize: const Size(0, 48),
                         ),
                         onPressed:
@@ -3677,8 +3682,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                     OutlinedButton.icon(
                       key: const Key('product-save-next'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.orange,
-                        side: const BorderSide(color: AppColors.orange),
                         minimumSize: const Size(0, 48),
                       ),
                       onPressed: _saving || _photoBusy
@@ -3694,8 +3697,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   FilledButton.icon(
                     key: const Key('product-save'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.orange,
-                      foregroundColor: AppColors.white,
+                      backgroundColor: AppTones.of(context).action,
+                      foregroundColor: AppTones.of(context).onAction,
                       minimumSize: const Size(0, 48),
                     ),
                     onPressed: _saving || _photoBusy || _deleting
@@ -3797,7 +3800,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         padding: const EdgeInsets.only(top: 8),
         child: Row(
           children: [
-            const Icon(Icons.info_outline, color: AppColors.warning),
+            Icon(Icons.info_outline, color: AppTones.of(context).warning),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -3840,14 +3843,14 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: AppColors.warning.withValues(alpha: 0.12),
-          border: Border.all(color: AppColors.warning),
+          color: AppTones.of(context).warning.withValues(alpha: 0.12),
+          border: Border.all(color: AppTones.of(context).warning),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.warning_amber, color: AppColors.warning),
+            Icon(Icons.warning_amber, color: AppTones.of(context).warning),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -3890,8 +3893,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         Expanded(
           child: Text(
             _partNoTaken(_partNo.text),
-            style: const TextStyle(
-              color: AppColors.error,
+            style: TextStyle(
+              color: AppTones.of(context).danger,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -3918,7 +3921,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     return Row(
       key: const Key('ai-photo-stale'),
       children: [
-        const Icon(Icons.warning_amber, color: AppColors.warning),
+        Icon(Icons.warning_amber, color: AppTones.of(context).warning),
         const SizedBox(width: 8),
         const Expanded(
           child: Text(
@@ -3970,17 +3973,17 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       margin: const EdgeInsets.fromLTRB(24, 10, 24, 0),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: 0.08),
-        border: Border.all(color: AppColors.error.withValues(alpha: 0.4)),
+        color: AppTones.of(context).danger.withValues(alpha: 0.08),
+        border: Border.all(color: AppTones.of(context).danger.withValues(alpha: 0.4)),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             _imageFailedBanner,
             style: TextStyle(
-              color: AppColors.error,
+              color: AppTones.of(context).danger,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -4072,7 +4075,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         filled: unsure ? true : null,
         fillColor: unsure ? _aiUnsureFill : null,
         helperText: aiMark ?? hint,
-        helperStyle: aiMark != null ? _aiMarkStyle : null,
+        helperStyle: aiMark != null ? _aiMarkStyle(context) : null,
         helperMaxLines: 2,
         errorText: error,
         errorMaxLines: 2,
@@ -4142,10 +4145,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
             text: label,
             children: [
               if (required)
-                const TextSpan(
+                TextSpan(
                   text: ' *',
                   style: TextStyle(
-                    color: AppColors.error,
+                    color: AppTones.of(context).danger,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -4169,13 +4172,13 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text.rich(
-          const TextSpan(
+          TextSpan(
             text: 'ประเภทสินค้า',
             children: [
               TextSpan(
                 text: ' *',
                 style: TextStyle(
-                  color: AppColors.error,
+                  color: AppTones.of(context).danger,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -4202,7 +4205,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                       ? 'จำเป็นต้องกรอก'
                       : null,
                   helperText: aiMark,
-                  helperStyle: _aiMarkStyle,
+                  helperStyle: _aiMarkStyle(context),
                 ),
                 // A product's own category stays listed after it was deleted.
                 items: [
@@ -4237,7 +4240,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
             ),
             const SizedBox(width: 4),
             IconButton.filled(
-              style: IconButton.styleFrom(backgroundColor: AppColors.orange),
+              style: IconButton.styleFrom(
+                backgroundColor: AppTones.of(context).action,
+                foregroundColor: AppTones.of(context).onAction,
+              ),
               onPressed: _addCat,
               icon: const Icon(Icons.add, size: 18),
             ),
@@ -4297,10 +4303,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   _calcInput('ราคาขาย ฿ (รวม VAT)', _price, accent: true),
                   // A warning only: a ฿0 price still saves (owner's call).
                   if (_fSell == 0)
-                    const Padding(
+                    Padding(
                       key: Key('product-price-unset'),
                       padding: EdgeInsets.only(top: 4),
-                      child: Text(_priceUnsetLabel, style: _priceUnsetStyle),
+                      child: Text(_priceUnsetLabel, style: _priceUnsetStyle(context)),
                     ),
                 ],
               ),
@@ -4351,10 +4357,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   'กำไร',
                   _costMissing ? '—' : baht2(_fProfit),
                   _costMissing
-                      ? AppColors.steelBlue
+                      ? AppTones.of(context).muted
                       : _fProfit >= 0
-                      ? AppColors.successLight
-                      : AppColors.error,
+                      ? AppTones.of(context).success
+                      : AppTones.of(context).danger,
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -4367,7 +4373,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                       Text(
                         'Margin %',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           color: theme.colorScheme.secondary,
                           fontWeight: FontWeight.bold,
                         ),
@@ -4397,7 +4403,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                         child: Text(
                           _marginLabel,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: _marginColor,
                           ),
@@ -4423,7 +4429,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
           Text(
             label,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               color: Theme.of(context).colorScheme.secondary,
               fontWeight: FontWeight.bold,
             ),
@@ -4571,7 +4577,7 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'ปรับสต็อก · Adjust Stock',
+                'ปรับสต็อก',
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
@@ -4590,8 +4596,8 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
                   ),
                   Text(
                     p.partNo,
-                    style: const TextStyle(
-                      color: AppColors.orange,
+                    style: TextStyle(
+                      color: AppTones.of(context).muted,
                       fontSize: 14,
                     ),
                   ),
@@ -4665,8 +4671,8 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
                         minimumSize: const Size(52, 44),
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                         foregroundColor: n < 0
-                            ? AppColors.error
-                            : AppColors.successLight,
+                            ? AppTones.of(context).danger
+                            : AppTones.of(context).success,
                       ),
                       onPressed: () => _bump(n),
                       child: Text(
@@ -4724,8 +4730,8 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
                               fontSize: 22,
                               fontWeight: FontWeight.w800,
                               color: after <= p.minStock
-                                  ? AppColors.warning
-                                  : AppColors.successLight,
+                                  ? AppTones.of(context).warning
+                                  : AppTones.of(context).success,
                             ),
                           ),
                         ),
@@ -4739,8 +4745,8 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       'ลดได้มากสุด ${p.stock} ชิ้น — สต็อกจะเหลือ 0', // owner-ratified 2026-10-12
-                      style: const TextStyle(
-                        color: AppColors.warning,
+                      style: TextStyle(
+                        color: AppTones.of(context).warning,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -4751,8 +4757,8 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
                 Text(
                   _saveError!,
                   key: const Key('adjust-save-error'),
-                  style: const TextStyle(
-                    color: AppColors.error,
+                  style: TextStyle(
+                    color: AppTones.of(context).danger,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -4768,8 +4774,8 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
                   const SizedBox(width: 8),
                   FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.orange,
-                      foregroundColor: AppColors.white,
+                      backgroundColor: AppTones.of(context).action,
+                      foregroundColor: AppTones.of(context).onAction,
                     ),
                     // Nothing to save until a whole number is typed (_save
                     // would return early anyway), nor while a save runs.
@@ -4850,20 +4856,20 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
   }
 
   Color _marginColor(double? m) => m == null
-      ? AppColors.steelBlue
+      ? AppTones.of(context).muted
       : m >= 30
-      ? AppColors.successLight
+      ? AppTones.of(context).success
       : m >= 15
-      ? AppColors.warning
-      : AppColors.error;
+      ? AppTones.of(context).warning
+      : AppTones.of(context).danger;
 
   String _marginLabel(double? m) => m == null
       ? _costUnsetLabel
       : m >= 30
-      ? 'กำไรดี ✓'
+      ? 'กำไรดี'
       : m >= 15
       ? 'พอได้'
-      : 'ต่ำเกิน ⚠';
+      : 'ต่ำเกิน';
 
   @override
   Widget build(BuildContext context) {
@@ -4966,8 +4972,8 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
               ),
               const SizedBox(height: 20),
               pair(
-                _resultCard('👤 ลูกค้าทั่วไป · Retail', retail, _retail.text),
-                _resultCard('🔧 ช่าง/อู่ · Garage', garage, _garage.text),
+                _resultCard('ลูกค้าทั่วไป', retail, _retail.text),
+                _resultCard('ช่าง/อู่', garage, _garage.text),
                 gap: 20,
               ),
               const SizedBox(height: 20),
@@ -5067,7 +5073,7 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
             _calcRow(
               'กำไร',
               result.margin == null ? '—' : baht2(result.profit),
-              valueColor: AppColors.orange,
+              valueColor: theme.colorScheme.onSurface,
               bold: true,
             ),
             const SizedBox(height: 12),
@@ -5173,7 +5179,7 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
               child: Text(
                 'ตัวอย่าง: ฿${_retail.text} ÷ ${_vat.toStringAsFixed(2)} = ${baht2(retail!.netSell)} → กำไร ${baht2(retail.profit)} → margin ${margin.toStringAsFixed(1)}%',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   color: theme.colorScheme.secondary,
                 ),
               ),
@@ -5258,10 +5264,10 @@ class _InvReportTabState extends State<_InvReportTab> {
                 child: TextButton(
                   style: TextButton.styleFrom(
                     foregroundColor: active
-                        ? AppColors.orange
+                        ? theme.colorScheme.primary
                         : theme.colorScheme.secondary,
                     backgroundColor: active
-                        ? AppColors.orange.withValues(alpha: 0.1)
+                        ? theme.colorScheme.primary.withValues(alpha: 0.1)
                         : null,
                     minimumSize: const Size(0, 44),
                   ),
@@ -5338,7 +5344,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                 child: _kpi(
                   'รายได้รวม',
                   baht(todayRevenue),
-                  AppColors.orange,
+                  theme.colorScheme.onSurface,
                   theme,
                 ),
               ),
@@ -5369,18 +5375,18 @@ class _InvReportTabState extends State<_InvReportTab> {
             children: [
               Expanded(
                 child: _payCard(
-                  '💵 เงินสด · Cash',
+                  'เงินสด',
                   net.cash,
-                  AppColors.orange,
+                  theme.colorScheme.onSurface,
                   theme,
                 ),
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: _payCard(
-                  '📱 โอน/QR',
+                  'โอน/QR',
                   net.qr,
-                  AppColors.steelBlue,
+                  theme.colorScheme.onSurface,
                   theme,
                 ),
               ),
@@ -5438,7 +5444,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                 child: _kpi(
                   'ต้นทุนรวม',
                   baht(monthCost),
-                  AppColors.warning,
+                  AppTones.of(context).warning,
                   theme,
                 ),
               ),
@@ -5447,7 +5453,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                 child: _kpi(
                   'กำไรสุทธิ',
                   baht(monthProfit.round()),
-                  monthProfit >= 0 ? AppColors.successLight : AppColors.error,
+                  monthProfit >= 0 ? AppTones.of(context).success : AppTones.of(context).danger,
                   theme,
                 ),
               ),
@@ -5478,8 +5484,8 @@ class _InvReportTabState extends State<_InvReportTab> {
                       height: 1,
                       fontWeight: FontWeight.w800,
                       color: monthProfit >= 0
-                          ? AppColors.successLight
-                          : AppColors.error,
+                          ? AppTones.of(context).success
+                          : AppTones.of(context).danger,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -5499,7 +5505,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                           '$unknownLines รายการไม่มีข้อมูลต้นทุน (กำไรจะสูงกว่าจริง)',
                       ].join('\n'),
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppColors.warning,
+                        color: AppTones.of(context).warning,
                       ),
                     ),
                   ],
@@ -5557,10 +5563,10 @@ class _InvReportTabState extends State<_InvReportTab> {
             ],
             rows: _movements.map((m) {
               final typeColor = m.type == 'sale'
-                  ? AppColors.orange
+                  ? theme.colorScheme.onSurface
                   : (m.type == 'adjustment-in' || m.type == 'receive')
-                  ? AppColors.successLight
-                  : AppColors.warning;
+                  ? AppTones.of(context).success
+                  : AppTones.of(context).warning;
               return DataRow(
                 cells: [
                   DataCell(
@@ -5578,9 +5584,9 @@ class _InvReportTabState extends State<_InvReportTab> {
                   DataCell(
                     Text(
                       m.partNo,
-                      style: const TextStyle(
-                        color: AppColors.orange,
-                        fontSize: 12,
+                      style: TextStyle(
+                        color: AppTones.of(context).muted,
+                        fontSize: 13,
                       ),
                     ),
                   ),
@@ -5590,7 +5596,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                       style: TextStyle(
                         color: typeColor,
                         fontWeight: FontWeight.w700,
-                        fontSize: 12,
+                        fontSize: 13,
                       ),
                     ),
                   ),
@@ -5599,8 +5605,8 @@ class _InvReportTabState extends State<_InvReportTab> {
                       '${m.delta > 0 ? '+' : ''}${m.delta}',
                       style: TextStyle(
                         color: m.delta > 0
-                            ? AppColors.successLight
-                            : AppColors.error,
+                            ? AppTones.of(context).success
+                            : AppTones.of(context).danger,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -5659,7 +5665,7 @@ class _InvReportTabState extends State<_InvReportTab> {
           Expanded(
             child: _rankList(
               theme,
-              '🏆 สินค้าขายดี · Best Sellers',
+              'สินค้าขายดี',
               best,
               best: true,
             ),
@@ -5668,7 +5674,7 @@ class _InvReportTabState extends State<_InvReportTab> {
           Expanded(
             child: _rankList(
               theme,
-              '📉 สินค้าขายช้า · Slow Movers',
+              'สินค้าขายช้า',
               worst,
               best: false,
             ),
@@ -5715,7 +5721,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
                       color: best
-                          ? AppColors.orange
+                          ? theme.colorScheme.onSurface
                           : theme.colorScheme.secondary,
                     ),
                   ),
@@ -5731,9 +5737,9 @@ class _InvReportTabState extends State<_InvReportTab> {
                       ),
                       Text(
                         partNo,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.orange,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppTones.of(context).muted,
                         ),
                       ),
                     ],
@@ -5745,16 +5751,16 @@ class _InvReportTabState extends State<_InvReportTab> {
                       ? [
                           Text(
                             baht(d.revenue),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
-                              color: AppColors.successLight,
+                              color: AppTones.of(context).success,
                             ),
                           ),
                           Text(
                             '${d.qty} ชิ้น',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 13,
                               color: theme.colorScheme.secondary,
                             ),
                           ),
@@ -5770,7 +5776,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                           Text(
                             baht(d.revenue),
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 13,
                               color: theme.colorScheme.secondary,
                             ),
                           ),
@@ -5815,7 +5821,7 @@ class _InvReportTabState extends State<_InvReportTab> {
           ),
           Text(
             label,
-            style: TextStyle(fontSize: 12, color: theme.colorScheme.secondary),
+            style: TextStyle(fontSize: 13, color: theme.colorScheme.secondary),
           ),
         ],
       ),

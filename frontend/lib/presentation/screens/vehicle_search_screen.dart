@@ -113,31 +113,38 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // A zoomed laptop leaves ~260 px here: the title gives way to the search.
-    final short = MediaQuery.sizeOf(context).height < 360;
     return Scaffold(
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!short) _header(context),
-          _searchArea(context),
-          _quickRow(context),
-          Expanded(
-            child: FutureBuilder(
-              future: _dataFuture,
-              builder: (context, snap) {
-                if (snap.connectionState != ConnectionState.done) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (snap.hasError) {
-                  return Center(child: Text('เกิดข้อผิดพลาด: ${snap.error}'));
-                }
-                final data = snap.data!;
-                return _results(context, data.products, data.categories);
-              },
-            ),
-          ),
-        ],
+      body: LayoutBuilder(
+        builder: (context, box) {
+          // An open keyboard or a zoomed laptop leaves ~200 px here: the title
+          // goes and the chips take one line, so results keep some room.
+          final short = box.maxHeight < 480;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!short) _header(context),
+              _searchArea(context),
+              _quickRow(context, short: short),
+              Expanded(
+                child: FutureBuilder(
+                  future: _dataFuture,
+                  builder: (context, snap) {
+                    if (snap.connectionState != ConnectionState.done) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snap.hasError) {
+                      return Center(
+                        child: Text('เกิดข้อผิดพลาด: ${snap.error}'),
+                      );
+                    }
+                    final data = snap.data!;
+                    return _results(context, data.products, data.categories);
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -156,7 +163,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '🔍 ค้นหาตามรุ่นรถ · Search by Vehicle',
+            'ค้นหาตามรุ่นรถ',
             style: TextStyle(
               fontWeight: FontWeight.w800,
               fontSize: 22,
@@ -200,13 +207,14 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
   }
 
   // ── Popular quick-buttons ──
-  Widget _quickRow(BuildContext context) {
+  Widget _quickRow(BuildContext context, {required bool short}) {
     // Wide screens (tablet/desktop) Wrap the chips to multiple rows — all
     // visible at once. On a phone that Wrap can grow tall enough that the fixed
     // header + search + chips exceed the body height and the Column overflows;
     // there the chips become a single horizontally-scrolling row (fixed height,
     // robust to any number/length of model names), leaving room for results.
-    final wide = MediaQuery.sizeOf(context).width >= AppBreakpoints.rail;
+    final wide =
+        !short && MediaQuery.sizeOf(context).width >= AppBreakpoints.rail;
     final label = Padding(
       padding: const EdgeInsets.only(right: 4),
       child: Text(
@@ -261,6 +269,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
 
   Widget _quickChip(String v) {
     final active = _query == v;
+    final scheme = Theme.of(context).colorScheme;
     // minHeight:44 hit target (widthFactor:1 keeps the pill compact in the Wrap).
     return InkWell(
       borderRadius: BorderRadius.circular(20),
@@ -273,13 +282,11 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             decoration: BoxDecoration(
-              color: active
-                  ? AppColors.orange.withValues(alpha: 0.18)
-                  : Colors.transparent,
+              color: active ? scheme.primary : Colors.transparent,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: active
-                    ? AppColors.orange.withValues(alpha: 0.6)
+                    ? scheme.primary
                     : AppColors.gray200.withValues(alpha: 0.6),
               ),
             ),
@@ -288,7 +295,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 14,
-                color: active ? AppColors.orange : AppTones.of(context).muted,
+                color: active ? scheme.onPrimary : AppTones.of(context).muted,
               ),
             ),
           ),
@@ -309,7 +316,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
     if (q.isEmpty) {
       return _emptyState(
         context,
-        emoji: '🚗',
+        icon: Icons.directions_car_outlined,
         title: 'เลือกรุ่นรถหรือพิมพ์ชื่อรุ่น',
         sub: 'ระบบจะค้นหาอะไหล่ที่เข้ากันได้ทั้งหมด',
       );
@@ -327,9 +334,10 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
     if (results.isEmpty) {
       return _emptyState(
         context,
-        emoji: '🔧',
+        icon: Icons.search_off,
         title: 'ไม่พบอะไหล่สำหรับ "$_query"',
-        sub: 'ลองค้นหาด้วยชื่ออื่น หรือตรวจสอบฟิลด์ Compat ในสต็อก',
+        // agent ร่าง — owner approval
+        sub: 'ลองค้นหาด้วยชื่ออื่น หรือดูช่อง "ใช้กับรถรุ่น" ในข้อมูลสินค้า',
       );
     }
 
@@ -352,8 +360,8 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                     const TextSpan(text: 'พบ '),
                     TextSpan(
                       text: '${results.length}',
-                      style: const TextStyle(
-                        color: AppColors.orange,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurface,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -381,10 +389,10 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
     final isOut = p.stock == 0;
     final isLow = p.stock <= p.minStock;
     final Color stockColor = isOut
-        ? AppColors.error
+        ? AppTones.of(context).danger
         : isLow
-        ? AppColors.warning
-        : AppColors.successLight;
+        ? AppTones.of(context).warning
+        : AppTones.of(context).success;
     final stockLabel = isOut
         ? 'หมด'
         : isLow
@@ -411,7 +419,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      p.name,
+                      p.nameTH.isNotEmpty ? p.nameTH : p.name,
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 17,
@@ -419,11 +427,11 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                         color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
-                    if ((p.nameTH).isNotEmpty)
+                    if (p.nameTH.isNotEmpty && p.name != p.nameTH)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: Text(
-                          p.nameTH,
+                          p.name,
                           style: TextStyle(
                             fontSize: 13,
                             color: AppTones.of(context).muted,
@@ -434,10 +442,10 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         p.partNo,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.orange,
+                          color: AppTones.of(context).muted,
                         ),
                       ),
                     ),
@@ -450,10 +458,10 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                 children: [
                   Text(
                     baht(p.price),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 20,
-                      color: AppColors.orange,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -488,7 +496,9 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: AppColors.gray100.withValues(alpha: 0.5),
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurface.withValues(alpha: 0.06),
               borderRadius: BorderRadius.circular(6),
             ),
             child: _highlight(context, p.compat ?? '', trimmedQuery),
@@ -513,9 +523,12 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: catColor,
+                      // The category colours are dark: unreadable on navy.
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Theme.of(context).colorScheme.onSurface
+                          : catColor,
                     ),
                   ),
                 ),
@@ -527,7 +540,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                   style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
                 ),
               ),
-              OutlinedButton(
+              OutlinedButton.icon(
                 onPressed: () => _copy(p.partNo),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
@@ -543,8 +556,9 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                     borderRadius: BorderRadius.circular(6),
                   ),
                 ),
-                child: const Text(
-                  '📋 คัดลอกรหัส',
+                icon: const Icon(Icons.copy, size: 18),
+                label: const Text(
+                  'คัดลอกรหัส',
                   style: TextStyle(fontSize: 13),
                 ),
               ),
@@ -602,7 +616,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
 
   Widget _emptyState(
     BuildContext context, {
-    required String emoji,
+    required IconData icon,
     required String title,
     required String sub,
   }) {
@@ -611,7 +625,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
         padding: const EdgeInsets.only(top: 60, left: 24, right: 24),
         child: Column(
           children: [
-            Text(emoji, style: const TextStyle(fontSize: 40)),
+            Icon(icon, size: 44, color: AppTones.of(context).muted),
             const SizedBox(height: 10),
             Text(
               title,

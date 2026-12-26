@@ -137,7 +137,7 @@ void main() {
       await tester.tap(find.text('ค่าไฟ'));
       await tester.pump();
       await tester.enterText(find.byType(TextField).at(1), 'ค่าไฟ: บิล ต.ค.');
-      await tester.tap(find.text('💰 เงินเข้า'));
+      await tester.tap(find.text('เงินเข้า'));
       await tester.pump();
       for (final c in expenseCategories) {
         expect(find.text(c), findsNothing, reason: 'chip $c');
@@ -152,7 +152,7 @@ void main() {
       final rows = await saved(db);
       expect([for (final r in rows) (r.type, r.note)], [('in', 'ค่าไฟ: ')]);
 
-      await tester.tap(find.text('💸 เงินออก'));
+      await tester.tap(find.widgetWithText(InkWell, 'เงินออก'));
       await tester.pump();
       expect(find.text('ค่าน้ำ'), findsOneWidget);
     });
@@ -207,8 +207,8 @@ void main() {
         await pump(tester, db, size: size, zoom: zoom);
         expect(tester.takeException(), isNull);
 
-        await tester.ensureVisible(find.text('🧾 เงินสดออกไปไหน'));
-        await tester.tap(find.text('🧾 เงินสดออกไปไหน'));
+        await tester.ensureVisible(find.text('เงินสดออกไปไหน'));
+        await tester.tap(find.text('เงินสดออกไปไหน'));
         await Future<void>.delayed(const Duration(milliseconds: 50));
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         expect(tester.takeException(), isNull);
@@ -252,7 +252,7 @@ void main() {
     addTearDown(db.close);
     await tester.runAsync(() async {
       await pump(tester, db, size: const Size(390, 844));
-      await tester.tap(find.text('🧾 เงินสดออกไปไหน'));
+      await tester.tap(find.text('เงินสดออกไปไหน'));
       await Future<void>.delayed(const Duration(milliseconds: 50));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       expect(find.text('ไม่มีรายการเงินออกในเดือนนี้'), findsOneWidget);

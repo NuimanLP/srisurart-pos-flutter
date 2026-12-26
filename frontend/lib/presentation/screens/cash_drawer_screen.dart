@@ -24,6 +24,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
@@ -239,11 +240,11 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
 
   /// Counted − expected: what the close tab, its confirm and the closed
   /// banner all call short, over or exact.
-  static Color _varianceColor(double v) => v == 0
-      ? AppColors.successLight
+  Color _varianceColor(double v) => v == 0
+      ? AppTones.of(context).success
       : v > 0
-      ? AppColors.warning
-      : AppColors.error;
+      ? AppTones.of(context).warning
+      : AppTones.of(context).danger;
 
   static String _varianceLabel(double v) => v == 0
       ? 'ตรงยอด'
@@ -382,7 +383,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '💵 ลิ้นชักเงินสด · Cash Drawer',
+                    'ลิ้นชักเงินสด',
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -391,7 +392,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                   Text(
                     _thaiDateLong(now),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.steelBlue,
+                      color: AppTones.of(context).muted,
                     ),
                   ),
                 ],
@@ -401,12 +402,14 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 runSpacing: 8,
                 children: [
                   AppButton.secondary(
-                    label: '📊 สรุปยอดปิดร้าน',
+                    label: 'สรุปยอดปิดร้าน',
+                    icon: Icons.summarize_outlined,
                     onPressed: () => showClosingReport(context),
                   ),
                   // Monthly cash-out by category (owner 2026-10-23).
                   AppButton.secondary(
-                    label: '🧾 เงินสดออกไปไหน',
+                    label: 'เงินสดออกไปไหน',
+                    icon: Icons.receipt_long_outlined,
                     onPressed: () => showDrawerExpenseSummary(context),
                   ),
                 ],
@@ -430,7 +433,11 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('💰', style: TextStyle(fontSize: 48)),
+            Icon(
+              Icons.point_of_sale,
+              size: 48,
+              color: AppTones.of(context).muted,
+            ),
             const SizedBox(height: 12),
             Text(
               'ยังไม่ได้เปิดร้านวันนี้',
@@ -442,7 +449,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
             Text(
               'กรอกเงินตั้งต้นในลิ้นชักก่อนเริ่มขาย',
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.steelBlue,
+                color: AppTones.of(context).muted,
               ),
             ),
             const SizedBox(height: 20),
@@ -470,7 +477,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
             Text(
               'เงินตั้งต้น ฿',
               style: theme.textTheme.labelLarge?.copyWith(
-                color: AppColors.steelBlue,
+                color: AppTones.of(context).muted,
               ),
             ),
             SizedBox(
@@ -538,7 +545,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
             'กรอกเงินตั้งต้นในลิ้นชักก่อนเริ่มขาย',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppColors.steelBlue,
+              color: AppTones.of(context).muted,
             ),
           ),
           const SizedBox(height: 12),
@@ -562,8 +569,8 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
           ),
           child: Row(
             children: [
-              _tabButton('💵 รายการเงิน', 0),
-              _tabButton('🔒 ปิดลิ้นชัก', 1),
+              _tabButton('รายการเงิน', Icons.payments_outlined, 0),
+              _tabButton('ปิดลิ้นชัก', Icons.lock_outline, 1),
             ],
           ),
         ),
@@ -574,8 +581,10 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
     );
   }
 
-  Widget _tabButton(String label, int index) {
+  Widget _tabButton(String label, IconData icon, int index) {
     final active = _tab == index;
+    final primary = Theme.of(context).colorScheme.primary;
+    final color = active ? primary : AppTones.of(context).muted;
     return Expanded(
       child: InkWell(
         onTap: () => setState(() => _tab = index),
@@ -584,18 +593,24 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: active ? AppColors.orange : Colors.transparent,
-                width: 2,
+                color: active ? primary : Colors.transparent,
+                width: 3,
               ),
             ),
           ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: active ? AppColors.orange : AppColors.steelBlue,
-            ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.w700, color: color),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -650,16 +665,28 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
             mainAxisExtent: 78,
           ),
           children: [
-            _summCard('เงินตั้งต้น', d.startingCash, AppColors.steelBlue),
-            _summCard('ยอดขายเงินสด', d.cashSalesTotal, AppColors.successLight),
+            _summCard('เงินตั้งต้น', d.startingCash, AppTones.of(context).muted),
+            _summCard(
+              'ยอดขายเงินสด',
+              d.cashSalesTotal,
+              AppTones.of(context).success,
+            ),
             _summCard(
               'รับชำระเครดิต (สด)',
               d.cashCreditPaymentsToday,
-              AppColors.successLight,
+              AppTones.of(context).success,
             ),
-            _summCard('คืนเงินสด', d.cashRefundsToday, AppColors.error),
-            _summCard('เงินออก', d.totalOut, AppColors.error),
-            _summCard('เงินเข้า (เพิ่ม)', d.totalIn, AppColors.warning),
+            _summCard(
+              'คืนเงินสด',
+              d.cashRefundsToday,
+              AppTones.of(context).danger,
+            ),
+            _summCard('เงินออก', d.totalOut, AppTones.of(context).danger),
+            _summCard(
+              'เงินเข้า (เพิ่ม)',
+              d.totalIn,
+              AppTones.of(context).warning,
+            ),
           ],
         ),
         const SizedBox(height: 14),
@@ -680,7 +707,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppColors.steelBlue,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
               ),
@@ -716,9 +743,9 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 ),
                 Row(
                   children: [
-                    Expanded(child: _typeButton('💸 เงินออก', 'out')),
+                    Expanded(child: _typeButton('เงินออก', 'out')),
                     const SizedBox(width: 8),
-                    Expanded(child: _typeButton('💰 เงินเข้า', 'in')),
+                    Expanded(child: _typeButton('เงินเข้า', 'in')),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -835,7 +862,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
             // A shift still open from an earlier day shows its open date too.
             'เปิดร้าน ${dateKey(shift.shift.openedAt) == todayKey() ? thaiTime(shift.shift.openedAt) : thaiDateTime(shift.shift.openedAt)} · ตั้งต้น ${baht(d.startingCash)}',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.steelBlue,
+              color: AppTones.of(context).muted,
             ),
           ),
         ),
@@ -853,7 +880,9 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
   Widget _entryRow(BuildContext context, DrawerEntryRow e) {
     final theme = Theme.of(context);
     final isOut = e.type == 'out';
-    final accent = isOut ? AppColors.error : AppColors.successLight;
+    final accent = isOut
+        ? AppTones.of(context).danger
+        : AppTones.of(context).success;
     final note = (e.note == null || e.note!.isEmpty)
         ? (isOut ? 'เงินออก' : 'เงินเข้า')
         : e.note!;
@@ -880,7 +909,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 Text(
                   _hhmm(e.createdAt),
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.steelBlue,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
               ],
@@ -1002,7 +1031,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                           r[0] as String,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyMedium?.copyWith(
-                            color: AppColors.steelBlue,
+                            color: AppTones.of(context).muted,
                           ),
                         ),
                       ),
@@ -1064,7 +1093,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 child: Text(
                   'นับเงินทั้งหมดในลิ้นชัก รวมเงินตั้งต้นด้วย',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.steelBlue,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
               ),
@@ -1190,7 +1219,8 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           AppButton(
-                            label: '🔒 ยืนยันปิดลิ้นชัก',
+                            label: 'ยืนยันปิดลิ้นชัก',
+                            icon: Icons.lock_outline,
                             busy: _busy,
                             fullWidth: true,
                             onPressed: (hasPhys && !isDegraded && !queued)
@@ -1207,8 +1237,8 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                                     Icons.info_outline,
                                     size: 18,
                                     color: hasPhys
-                                        ? AppColors.warning
-                                        : AppColors.steelBlue,
+                                        ? AppTones.of(context).warning
+                                        : AppTones.of(context).muted,
                                   ),
                                   const SizedBox(width: 6),
                                   Expanded(
@@ -1217,8 +1247,8 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                                       style: theme.textTheme.bodyMedium
                                           ?.copyWith(
                                             color: hasPhys
-                                                ? AppColors.warning
-                                                : AppColors.steelBlue,
+                                                ? AppTones.of(context).warning
+                                                : AppTones.of(context).muted,
                                           ),
                                     ),
                                   ),
@@ -1274,7 +1304,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.steelBlue,
+                  color: AppTones.of(context).muted,
                 ),
               ),
             ],
@@ -1339,7 +1369,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      color: fg ?? AppColors.steelBlue,
+                      color: fg ?? AppTones.of(context).muted,
                     ),
                   ),
                 ),
@@ -1375,7 +1405,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 label,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.steelBlue,
+                  color: AppTones.of(context).muted,
                 ),
               ),
             ),
@@ -1398,7 +1428,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
           title,
           style: theme.textTheme.labelMedium?.copyWith(
             fontWeight: FontWeight.w700,
-            color: AppColors.steelBlue,
+            color: AppTones.of(context).muted,
           ),
         ),
       );
@@ -1413,7 +1443,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
           text,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
             fontWeight: FontWeight.w700,
-            color: AppColors.steelBlue,
+            color: AppTones.of(context).muted,
           ),
         ),
       );

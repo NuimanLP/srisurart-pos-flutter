@@ -173,7 +173,7 @@ class _PaymentAccountsSectionState extends State<PaymentAccountsSection> {
                           child: Text(
                             paymentAccountLimitMessage,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppColors.warning,
+                              color: AppTones.of(context).warning,
                             ),
                           ),
                         ),
@@ -299,7 +299,9 @@ class _AccountTile extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         border: Border.all(
-          color: a.isDefault ? AppColors.orange : theme.dividerColor,
+          color: a.isDefault
+              ? theme.colorScheme.primary
+              : theme.dividerColor,
           width: a.isDefault ? 1.5 : 1,
         ),
         borderRadius: BorderRadius.circular(10),
@@ -333,15 +335,17 @@ class _AccountTile extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.orange.withValues(alpha: 0.12),
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.12,
+                          ),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: const Text(
+                        child: Text(
                           'ค่าเริ่มต้น', // เจ้าของรับรอง 2026-10-10
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.orange,
+                            color: theme.colorScheme.primary,
                           ),
                         ),
                       ),
@@ -369,7 +373,9 @@ class _AccountTile extends StatelessWidget {
                 ),
                 TextButton(
                   onPressed: enabled ? onDelete : null,
-                  style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppTones.of(context).danger,
+                  ),
                   child: const Text('ลบ'),
                 ),
               ],
@@ -627,7 +633,7 @@ class _PaymentAccountDialogState extends State<PaymentAccountDialog> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     _error!,
-                    style: const TextStyle(color: AppColors.error),
+                    style: TextStyle(color: AppTones.of(context).danger),
                   ),
                 ),
             ],

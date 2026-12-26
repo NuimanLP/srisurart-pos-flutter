@@ -61,14 +61,14 @@ class _OwnerReviewScreenState extends State<OwnerReviewScreen>
               'รายการรอเจ้าของ',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            backgroundColor: AppColors.navy,
-            foregroundColor: AppColors.white,
+            // The page's own colours: the app bar above is already navy.
+            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+            foregroundColor: Theme.of(context).colorScheme.onSurface,
             bottom: TabBar(
               controller: _tabController,
-              indicatorColor: AppColors.orange,
               indicatorWeight: 3,
-              labelColor: AppColors.orange,
-              unselectedLabelColor: AppColors.gray300,
+              labelColor: Theme.of(context).colorScheme.primary,
+              unselectedLabelColor: AppTones.of(context).muted,
               isScrollable: true,
               tabAlignment: TabAlignment.center,
               tabs: [
@@ -191,9 +191,9 @@ class _RejectedAndStuckTab extends StatelessWidget {
         // iPad keyboard: scroll the field into view above it.
         return InstantKeyboardInset(child: AlertDialog(
           scrollable: true,
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: AppColors.error),
+              Icon(Icons.warning_amber_rounded, color: AppTones.of(context).danger),
               SizedBox(width: 8),
               Flexible(child: Text('ยืนยันการทิ้งรายการ')),
             ],
@@ -209,9 +209,9 @@ class _RejectedAndStuckTab extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   'การทิ้งรายการจะยกเลิกการส่งรายการนี้ไปยังเซิร์ฟเวอร์ กรุณาระบุหมายเหตุหรือเหตุผลประกอบ',
-                  style: TextStyle(fontSize: 13, color: AppColors.gray500),
+                  style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -343,9 +343,11 @@ class _RejectedAndStuckTab extends StatelessWidget {
                       child: Text(
                         isRejected ? 'ถูกปฏิเสธ' : 'ค้างส่ง',
                         style: TextStyle(
-                          color: isRejected ? AppColors.error : AppColors.warning,
+                          color: isRejected
+                              ? AppTones.of(context).danger
+                              : AppTones.of(context).warning,
                           fontWeight: FontWeight.bold,
-                          fontSize: 12,
+                          fontSize: 13,
                         ),
                       ),
                     ),
@@ -362,9 +364,9 @@ class _RejectedAndStuckTab extends StatelessWidget {
                     if (op.docNo != null)
                       Text(
                         op.docNo!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.navyLight,
+                          color: AppTones.of(context).muted,
                           fontSize: 14,
                         ),
                       ),
@@ -378,11 +380,11 @@ class _RejectedAndStuckTab extends StatelessWidget {
                   children: [
                     Text(
                       'พยายามส่งแล้ว: ${op.attempts} ครั้ง',
-                      style: const TextStyle(fontSize: 13, color: AppColors.gray600),
+                      style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
                     ),
                     Text(
                       dateFormat.format(op.createdAt),
-                      style: const TextStyle(fontSize: 13, color: AppColors.gray500),
+                      style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
                     ),
                   ],
                 ),
@@ -392,7 +394,9 @@ class _RejectedAndStuckTab extends StatelessWidget {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: AppColors.gray100,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: 0.06),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Column(
@@ -401,10 +405,10 @@ class _RejectedAndStuckTab extends StatelessWidget {
                         if (op.lastCode != null)
                           Text(
                             'รหัสข้อผิดพลาด: ${op.lastCode}',
-                            style: const TextStyle(
-                              fontSize: 12,
+                            style: TextStyle(
+                              fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.error,
+                              color: AppTones.of(context).danger,
                             ),
                           ),
                         if (op.lastMessage != null) ...[
@@ -413,7 +417,6 @@ class _RejectedAndStuckTab extends StatelessWidget {
                             op.lastMessage!,
                             style: const TextStyle(
                               fontSize: 13,
-                              color: AppColors.navy,
                             ),
                           ),
                         ],
@@ -428,7 +431,7 @@ class _RejectedAndStuckTab extends StatelessWidget {
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: EdgeInsets.zero,
                     title: Text(
-                      'ดูข้อมูล payload',
+                      'ดูข้อมูลที่ส่ง', // agent ร่าง — owner approval
                       style: TextStyle(
                         fontSize: 13,
                         color: AppTones.of(context).muted,
@@ -447,7 +450,7 @@ class _RejectedAndStuckTab extends StatelessWidget {
                           const JsonEncoder.withIndent('  ').convert(op.payload),
                           style: const TextStyle(
                             fontFamily: 'monospace',
-                            fontSize: 12,
+                            fontSize: 13,
                             color: AppColors.white,
                           ),
                         ),
@@ -461,8 +464,8 @@ class _RejectedAndStuckTab extends StatelessWidget {
                   children: [
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.error,
-                        side: const BorderSide(color: AppColors.error),
+                        foregroundColor: AppTones.of(context).danger,
+                        side: BorderSide(color: AppTones.of(context).danger),
                         minimumSize: const Size(0, 44),
                       ),
                       onPressed: () => _handleDiscard(context, op),
@@ -472,8 +475,8 @@ class _RejectedAndStuckTab extends StatelessWidget {
                     const SizedBox(width: 12),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.orange,
-                        foregroundColor: AppColors.white,
+                        backgroundColor: AppTones.of(context).action,
+                        foregroundColor: AppTones.of(context).onAction,
                         minimumSize: const Size(0, 44),
                       ),
                       onPressed: () => _handleResend(context, op),
@@ -580,25 +583,25 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
   Color _kindColor(ReviewItemKind kind) {
     switch (kind) {
       case ReviewItemKind.voidOffline:
-        return AppColors.error;
+        return AppTones.of(context).danger;
       case ReviewItemKind.creditOverride:
-        return AppColors.orange;
+        return AppTones.of(context).warning;
       case ReviewItemKind.shiftUncounted:
-        return AppColors.warning;
+        return AppTones.of(context).warning;
       case ReviewItemKind.dateFlag:
         return AppTones.of(context).muted;
       case ReviewItemKind.deviceForceRetired:
-        return Colors.purple;
+        return AppTones.of(context).warning;
       case ReviewItemKind.receiptRenumbered:
-        return Colors.teal;
+        return AppTones.of(context).muted;
       case ReviewItemKind.quoteConflict:
-        return AppColors.warning;
+        return AppTones.of(context).warning;
       case ReviewItemKind.drawerOverdrawnOffline:
-        return AppColors.error;
+        return AppTones.of(context).danger;
       case ReviewItemKind.productCreated:
-        return AppColors.forestGreen;
+        return AppTones.of(context).success;
       case ReviewItemKind.unknown:
-        return AppColors.gray500;
+        return AppTones.of(context).muted;
     }
   }
 
@@ -606,7 +609,7 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
   Widget build(BuildContext context) {
     if (_loading) {
       return const Center(
-        child: CircularProgressIndicator(color: AppColors.orange),
+        child: CircularProgressIndicator(),
       );
     }
 
@@ -615,12 +618,12 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+            Icon(Icons.error_outline, size: 48, color: AppTones.of(context).danger),
             const SizedBox(height: 12),
             Text(
               'ไม่สามารถโหลดรายการรอตรวจได้: $_error',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.error),
+              style: TextStyle(color: AppTones.of(context).danger),
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
@@ -701,7 +704,7 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
                           style: TextStyle(
                             color: color,
                             fontWeight: FontWeight.bold,
-                            fontSize: 12,
+                            fontSize: 13,
                           ),
                         ),
                       ),
@@ -714,9 +717,9 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
                       ),
                       Text(
                         dateFormat.format(item.createdAt),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.gray500,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppTones.of(context).muted,
                         ),
                       ),
                     ],
@@ -727,7 +730,9 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: AppColors.gray100,
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.onSurface.withValues(alpha: 0.06),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Column(
@@ -805,22 +810,22 @@ class _AllClear extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 64, color: AppColors.success),
+          Icon(icon, size: 64, color: AppTones.of(context).success),
           const SizedBox(height: 16),
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w600,
-              color: AppColors.navy,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             detail,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.gray500),
+            style: TextStyle(color: AppTones.of(context).muted),
           ),
         ],
       ),

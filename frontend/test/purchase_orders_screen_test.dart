@@ -106,7 +106,7 @@ void main() {
         prefill: const PoPrefill(supplier: ' NGK Thailand '),
       );
       await settle(tester);
-      expect(find.text('สร้างใบสั่งซื้อใหม่ · New Purchase Order'), findsOneWidget);
+      expect(find.text('สร้างใบสั่งซื้อใหม่'), findsOneWidget);
       final dialog = find.byType(Dialog);
       expect(
         find.descendant(of: dialog, matching: find.text('NGK Thailand')),
@@ -133,7 +133,7 @@ void main() {
     await tester.runAsync(() async {
       await pump(tester, db, PurchaseOrdersRepository(db));
       await settle(tester);
-      expect(find.text('สร้างใบสั่งซื้อใหม่ · New Purchase Order'), findsNothing);
+      expect(find.text('สร้างใบสั่งซื้อใหม่'), findsNothing);
     });
   });
 

@@ -264,7 +264,7 @@ void main() {
       ),
     );
     await settle(tester);
-    final tab = find.text('ซัพพลายเออร์ · Suppliers');
+    final tab = find.text('ซัพพลายเออร์');
     await tester.ensureVisible(tab);
     await tester.pumpAndSettle();
     await tester.tap(tab);
@@ -320,7 +320,7 @@ void main() {
       );
       // Legend + the row's pill.
       expect(
-        find.descendant(of: detail, matching: find.text('✓ ราคาถูกสุด')),
+        find.descendant(of: detail, matching: find.text('ราคาถูกสุด')),
         findsNWidgets(2),
       );
       await db.close();
@@ -591,7 +591,7 @@ void main() {
         providers(db, MaterialApp.router(routerConfig: router)),
       );
       await settle(tester);
-      final tab = find.text('ซัพพลายเออร์ · Suppliers');
+      final tab = find.text('ซัพพลายเออร์');
       await tester.ensureVisible(tab);
       await tester.pumpAndSettle();
       await tester.tap(tab);

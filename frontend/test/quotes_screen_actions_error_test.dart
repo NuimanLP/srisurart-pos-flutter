@@ -137,7 +137,7 @@ void main() {
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
-      await tester.tap(find.text('→ ขาย'));
+      await tester.tap(find.text('ขาย'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('ตกลง'));
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
@@ -246,7 +246,7 @@ void main() {
       }
 
       final appBar = find.byType(AppBar);
-      final label = find.descendant(of: appBar, matching: find.text('✓ แปลงเป็นการขาย'));
+      final label = find.descendant(of: appBar, matching: find.text('แปลงเป็นการขาย'));
       expect(label, findsOneWidget);
       expect(find.descendant(of: appBar, matching: find.byIcon(Icons.check)), findsNothing);
       expect(

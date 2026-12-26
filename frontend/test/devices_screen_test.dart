@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/network/api_exception.dart';
+import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/data/repositories/auth_repository.dart';
 import 'package:srisurart_pos/data/repositories/devices_repository.dart';
 import 'package:srisurart_pos/domain/models/auth_models.dart';
@@ -175,7 +176,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Verify Title and Guidelines
-    expect(find.text('จัดการเครื่อง (Device Management)'), findsOneWidget);
+    expect(find.text('จัดการเครื่อง'), findsOneWidget);
     expect(find.textContaining('เครื่องขาย POS อนุญาตให้มีได้ 1 เครื่องต่อร้านค้า'), findsOneWidget);
 
     // Verify Device items rendered
@@ -417,5 +418,23 @@ void main() {
 
     // Verify success snackbar
     expect(find.textContaining('ปลดระวางเครื่อง #01 (POS จะปลด) เรียบร้อยแล้ว'), findsOneWidget);
+  });
+
+  // UX stage E: the title was navy text on the navy page.
+  testWidgets('dark mode: the title is readable', (tester) async {
+    tester.view.physicalSize = const Size(1122, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(buildTestWidget(
+      child: Theme(data: AppTheme.dark, child: const DevicesScreen()),
+      devicesRepo: devicesRepo,
+      authCubit: authCubit,
+    ));
+    await tester.pumpAndSettle();
+
+    final style = tester.widget<Text>(find.text('จัดการเครื่อง')).style!;
+    final page = AppTheme.dark.scaffoldBackgroundColor.computeLuminance();
+    final text = style.color!.computeLuminance();
+    expect((text + 0.05) / (page + 0.05), greaterThan(4.5));
   });
 }

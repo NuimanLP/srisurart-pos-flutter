@@ -118,7 +118,7 @@ void main() {
         find.byKey(const Key('bulk-delete-docref-warning')),
         findsOneWidget,
       );
-      expect(find.textContaining('⚠ มี 3 รายการที่อยู่ใน'), findsOneWidget);
+      expect(find.textContaining('มี 3 รายการที่อยู่ใน'), findsOneWidget);
       expect(
         find.text('${inPo.partNo} · อยู่ใน: ใบสั่งซื้อ PO-TEST-1'),
         findsOneWidget,

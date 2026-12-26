@@ -274,7 +274,7 @@ class QuoteA4View extends StatelessWidget {
                     borderRadius: pw.BorderRadius.circular(12),
                   ),
                   child: pw.Text(
-                    '✓ แปลงเป็นการขายแล้ว',
+                    'แปลงเป็นการขายแล้ว',
                     style: pw.TextStyle(
                       font: semi,
                       fontSize: 10,
@@ -294,7 +294,7 @@ class QuoteA4View extends StatelessWidget {
                     borderRadius: pw.BorderRadius.circular(12),
                   ),
                   child: pw.Text(
-                    '⏱ หมดอายุ',
+                    'หมดอายุ',
                     style: pw.TextStyle(
                       font: semi,
                       fontSize: 10,

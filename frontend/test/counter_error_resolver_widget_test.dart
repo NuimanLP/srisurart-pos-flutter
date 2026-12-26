@@ -392,7 +392,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tap void whole bill
-        await tester.tap(find.text('✕ ยกเลิกบิลทั้งบิล').first);
+        await tester.tap(find.text('ยกเลิกบิลทั้งบิล').first);
         await tester.pumpAndSettle();
 
         // Confirm dialog
@@ -455,7 +455,7 @@ void main() {
         await tester.tap(find.text('RC-002'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('✕ ยกเลิกบิลทั้งบิล').first);
+        await tester.tap(find.text('ยกเลิกบิลทั้งบิล').first);
         await tester.pumpAndSettle();
 
         await tester.tap(find.widgetWithText(FilledButton, 'ตกลง'));
@@ -612,7 +612,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('✓ บันทึกการรับเงิน'));
+        await tester.tap(find.text('บันทึกการรับเงิน'));
         await tester.pumpAndSettle();
 
         expect(find.text('เกิดข้อผิดพลาดในการเชื่อมต่อกับเซิร์ฟเวอร์'), findsOneWidget);
@@ -667,7 +667,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('✓ บันทึกการรับเงิน'));
+        await tester.tap(find.text('บันทึกการรับเงิน'));
         await tester.pumpAndSettle();
 
         expect(find.text('กรุณาเปิดกะก่อน'), findsOneWidget);
@@ -735,7 +735,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('✓ บันทึกการรับเงิน'));
+        await tester.tap(find.text('บันทึกการรับเงิน'));
         await tester.pumpAndSettle();
 
         // Confirmation dialog must appear with updated numbers

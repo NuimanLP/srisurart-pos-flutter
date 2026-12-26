@@ -482,12 +482,8 @@ class _Header extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          '📋 ใบเสนอราคา',
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            color: AppColors.orange,
-          ),
+          'ใบเสนอราคา',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 2),
         Text(
@@ -562,6 +558,7 @@ class _FilterBar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Wrap(
             spacing: 6,
@@ -650,10 +647,10 @@ class _QuoteRow extends StatelessWidget {
                 child: Text(
                   q.quoteNo,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 13,
-                    color: AppColors.orange,
+                    color: AppTones.of(context).muted,
                     fontFamily: 'monospace',
                   ),
                 ),
@@ -671,7 +668,7 @@ class _QuoteRow extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             '${item.items.length} รายการ · ${thaiDate(q.date)}',
-            style: TextStyle(fontSize: 12, color: AppTones.of(context).muted),
+            style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
           ),
         ],
       ),
@@ -687,32 +684,32 @@ class _QuoteRow extends StatelessWidget {
       children: [
         if (!converted && !expired)
           _actionBtn(
-            '→ ขาย',
-            AppColors.successLight,
+            'ขาย', // agent ร่าง — owner approval
+            AppTones.of(context).action,
             isDegraded ? null : onConvert,
-            filled: true,
+            onFill: AppTones.of(context).onAction,
             tooltip: 'แปลงเป็นการขาย',
           ),
         if (!converted)
           _iconBtn(
             Icons.edit,
-            AppColors.warning,
+            AppTones.of(context).muted,
             isDegraded ? null : onEdit,
             'แก้ไข (ลบของเก่า ใส่ตะกร้า)',
           ),
         _iconBtn(
           Icons.copy,
-          AppColors.info,
+          AppTones.of(context).muted,
           isDegraded ? null : onDuplicate,
           'ทำซ้ำ (ต่ออายุใหม่)',
         ),
-        _actionBtn('ดู', AppColors.orange, onPreview),
+        _actionBtn('ดู', AppTones.of(context).muted, onPreview),
         // #27 Q2 (owner, 2026-10-03): a converted quote is the record
         // a bill was sold from — the server refuses to delete it.
         if (!converted)
           _iconBtn(
             Icons.delete_outline,
-            AppColors.error,
+            AppTones.of(context).danger,
             isDegraded ? null : onDelete,
             'ลบ',
           ),
@@ -760,20 +757,25 @@ class _QuoteRow extends StatelessWidget {
 
   Widget _tag(BuildContext context, bool converted, bool expired, int validDays) {
     if (converted) {
-      return _pill('✓ แปลงแล้ว', AppColors.successLight, filled: true);
+      return _pill(
+        'แปลงแล้ว',
+        AppTones.of(context).success,
+        icon: Icons.check,
+      );
     }
     if (expired) {
       return _pill(
         'หมดอายุ',
-        AppColors.error,
-        filled: true,
+        AppTones.of(context).danger,
         icon: Icons.timer_off_outlined,
       );
     }
     // Same label; the colour alone warns that the quote is about to lapse.
     return _pill(
       'ยังใช้ได้ $validDays วัน',
-      validDays <= 3 ? AppColors.warning : AppTones.of(context).muted,
+      validDays <= 3
+          ? AppTones.of(context).warning
+          : AppTones.of(context).muted,
       icon: Icons.schedule,
     );
   }
@@ -781,30 +783,26 @@ class _QuoteRow extends StatelessWidget {
   Widget _pill(
     String label,
     Color color, {
-    bool filled = false,
-    IconData? icon,
+    required IconData icon,
   }) {
-    final fg = filled ? AppColors.white : color;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: filled ? color : color.withValues(alpha: 0.14),
+        color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
-        border: filled ? null : Border.all(color: color.withValues(alpha: 0.5)),
+        border: Border.all(color: color.withValues(alpha: 0.5)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 13, color: fg),
-            const SizedBox(width: 3),
-          ],
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 3),
           Text(
             label,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: fg,
+              color: color,
             ),
           ),
         ],
@@ -816,20 +814,20 @@ class _QuoteRow extends StatelessWidget {
     String label,
     Color color,
     VoidCallback? onTap, {
-    bool filled = false,
+    Color? onFill, // set = a filled button
     String? tooltip,
   }) {
     final btn = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(5),
       child: Container(
-        constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: filled ? color : color.withValues(alpha: 0.18),
+          color: onFill != null ? color : color.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(5),
-          border: filled
+          border: onFill != null
               ? null
               : Border.all(color: color.withValues(alpha: 0.45)),
         ),
@@ -838,7 +836,7 @@ class _QuoteRow extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: filled ? AppColors.white : color,
+            color: onFill ?? color,
           ),
         ),
       ),
@@ -858,11 +856,11 @@ class _QuoteRow extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(5),
         child: Container(
-          width: 40,
-          height: 40,
+          width: 48,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.18),
+            color: color.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(5),
             border: Border.all(color: color.withValues(alpha: 0.45)),
           ),
@@ -902,12 +900,10 @@ class _QuotePreviewPage extends StatelessWidget {
               child: FilledButton(
                 onPressed: isDegraded ? null : onConvert,
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.success,
-                  foregroundColor: AppColors.white,
                   disabledBackgroundColor: AppColors.navyLight,
                   disabledForegroundColor: AppColors.gray300,
                 ),
-                child: const Text('✓ แปลงเป็นการขาย'),
+                child: const Text('แปลงเป็นการขาย'),
               ),
             ),
         ],

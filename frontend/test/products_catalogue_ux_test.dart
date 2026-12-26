@@ -155,7 +155,7 @@ void main() {
       Object? caught;
       await tester.runAsync(() async {
         await pumpScreen(tester, db, zoom: zoom);
-        final tab = find.text('ซัพพลายเออร์ · Suppliers');
+        final tab = find.text('ซัพพลายเออร์');
         await tester.ensureVisible(tab);
         await tester.pumpAndSettle();
         await tester.tap(tab);
@@ -189,7 +189,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('เลือกทั้งหมด (ทั้งหมด $total)'), findsOneWidget);
-      expect(find.textContaining('⚠ สต็อกต่ำ (ทั้งหมด '), findsOneWidget);
+      expect(find.textContaining('สต็อกต่ำ (ทั้งหมด '), findsOneWidget);
       await db.close();
     });
   });
