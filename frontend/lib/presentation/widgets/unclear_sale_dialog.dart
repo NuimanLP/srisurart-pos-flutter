@@ -55,7 +55,9 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = why;
+        _error = ask == widget.resend
+            ? '$why\nบิลนี้ยังค้างอยู่ เพราะที่ส่งไปครั้งแรกอาจยังไปไม่ถึงระบบ'
+            : why;
       });
     }
   }

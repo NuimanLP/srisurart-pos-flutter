@@ -147,7 +147,7 @@ class ApiSalesRepository implements SalesRepository {
       }
 
       final offline = _isDegraded;
-      final (attempt, again) = await _claim(input, offline: offline);
+      final (attempt, before) = await _claim(input, offline: offline);
       if (offline) {
         return _saveOffline(
           saleId: attempt.id,
@@ -156,20 +156,20 @@ class ApiSalesRepository implements SalesRepository {
           shiftId: activeShift.id,
         );
       }
-      return _send(attempt, input, again: again);
+      return _send(attempt, input, before: before);
     }).whenComplete(_publishUnclear);
   }
 
-  /// Sends [attempt], whose entry is on the device. [again]: it was sent before,
-  /// and that answer was lost.
+  /// Sends [attempt], whose entry is on the device. [before]: that entry as it
+  /// was, when the bill had been sent before and that answer was lost.
   Future<SaleRow> _send(
     UnclearSaleEntry attempt,
     SaleInput input, {
-    required bool again,
+    required UnclearSaleEntry? before,
   }) async {
     _sending = attempt.id;
     try {
-      return await _sendOnce(attempt, input, again: again);
+      return await _sendOnce(attempt, input, before: before);
     } catch (_) {
       // Whatever went wrong here, another tab may have settled this very bill
       // meanwhile, and then it is sold.
@@ -184,13 +184,13 @@ class ApiSalesRepository implements SalesRepository {
   Future<SaleRow> _sendOnce(
     UnclearSaleEntry attempt,
     SaleInput input, {
-    required bool again,
+    required UnclearSaleEntry? before,
   }) async {
     final Map<String, dynamic> res;
     try {
       res = await _post(attempt.body, {'Idempotency-Key': attempt.key});
     } on ApiException catch (e) {
-      if (_isRefused(e, again: again)) await _store.settle(attempt.id);
+      if (_isRefused(e)) await _refused(attempt, before);
       // The cache said open, the server says closed: same words as the pre-check.
       if (e.code == 'NO_OPEN_SHIFT') {
         throw PosException(e.code, noOpenShiftForSale, e.details);
@@ -207,11 +207,9 @@ class ApiSalesRepository implements SalesRepository {
       // is wrong with the socket) nor "the server answered and probably
       // committed" (#413's UNREADABLE_RESPONSE case). Rethrow as-is so the
       // till shows its own Thai sentence ("เปิดที่เก็บข้อมูล…"), never queue
-      // offline (there is nothing to replay under an offline receipt number).
-      if (e is TokenStoreUnavailableException) {
-        if (!again) await _store.settle(attempt.id);
-        rethrow;
-      }
+      // offline (there is nothing to replay under an offline receipt number),
+      // and keep the id + Idempotency-Key for the retry.
+      if (e is TokenStoreUnavailableException) rethrow;
       // 🔴 #409: only a TRANSPORT failure (timeout, dropped socket) may become
       // an offline bill. Anything else here — a 2xx whose body is not a bill,
       // so `_post`'s cast throws — means the server answered and has probably
@@ -242,23 +240,37 @@ class ApiSalesRepository implements SalesRepository {
 
   /// Whether [e] says that the bill was not recorded. A 5xx (nginx's own 504
   /// included) and a 429 say nothing of it — see [isVerdict].
-  static bool _isRefused(ApiException e, {required bool again}) {
-    if (!isVerdict(e)) return false;
-    // A bill is there under this id or key: [checkUnclearSale] reads it.
-    if (e.code == 'IDEMPOTENCY_KEY_REUSED' || e.code == 'SALE_ID_REUSED') {
-      return false;
-    }
-    // Turned away at the door (session, device), before the bill was looked at:
-    // no news of the request before this one.
-    return !again || (e.statusCode != 401 && e.statusCode != 403);
+  static bool _isRefused(ApiException e) =>
+      isVerdict(e) &&
+      // A bill is there under this id or key: [checkUnclearSale] reads it.
+      e.code != 'IDEMPOTENCY_KEY_REUSED' &&
+      e.code != 'SALE_ID_REUSED';
+
+  /// The server refused [attempt]. 🔴 That settles the bill only when no earlier
+  /// request for it can still arrive: a refusal rolls its key claim back, so a
+  /// late first request is a new one to the server, and what refused this one
+  /// (stock, shift, credit) may have changed by then. Until that is over the
+  /// entry stays as it was [before].
+  Future<void> _refused(
+    UnclearSaleEntry attempt,
+    UnclearSaleEntry? before,
+  ) async {
+    final over =
+        before == null ||
+        now().difference(before.sentAt) >= notRunningAfter;
+    await _store.settle(
+      attempt.id,
+      sentAt: attempt.sentAt,
+      next: over ? null : before,
+    );
   }
 
   SyncService? get _sync =>
       syncService ??
       (syncFacade is SyncService ? syncFacade as SyncService : null);
 
-  /// The id, key and body [input] goes out under, and whether it was sent
-  /// before. Online it is on the device before anything is sent.
+  /// The id, key and body [input] goes out under, and the entry as it was when
+  /// the same bill was sent before. Online it is on the device before anything is sent.
   ///
   /// 🔴 No other bill goes out while the fate of one is open. The shop's link is
   /// not reliable: `POST /sales` hangs or the socket drops, the server may well
@@ -269,7 +281,7 @@ class ApiSalesRepository implements SalesRepository {
   ///  - the same cart pressed again on this page is the same request again;
   ///  - anything else is refused with `SALE_UNCLEAR`; the screen settles it
   ///    first ([checkUnclearSale], [resendUnclearSale]).
-  Future<(UnclearSaleEntry, bool)> _claim(
+  Future<(UnclearSaleEntry, UnclearSaleEntry?)> _claim(
     SaleInput input, {
     required bool offline,
   }) async {
@@ -280,8 +292,9 @@ class ApiSalesRepository implements SalesRepository {
         if (open != null) {
           if (open.id == _sentHere &&
               jsonEncode(_saleBody(open.id, input)) == jsonEncode(open.body)) {
-            if (!offline) await _store.write(open.sentAgain(now()));
-            return (open, true);
+            final again = open.sentAgain(now());
+            if (!offline) await _store.write(again);
+            return (again, open);
           }
           if (_mustSettleFirst(open, {
             for (final i in input.items) i.productId,
@@ -302,7 +315,7 @@ class ApiSalesRepository implements SalesRepository {
           await _store.write(next);
           _sentHere = id;
         }
-        return (next, false);
+        return (next, null);
       });
     } on PosException {
       rethrow;
@@ -357,7 +370,7 @@ class ApiSalesRepository implements SalesRepository {
   @override
   Stream<UnclearSale?> watchUnclearSale() => _store.watch().map((open) {
     unawaited(_publishUnclear());
-    return open == null || open.id == _sending ? null : _unclearOf(open);
+    return open == null ? null : _unclearOf(open);
   });
 
   static UnclearSale _unclearOf(UnclearSaleEntry e) =>
@@ -444,8 +457,9 @@ class ApiSalesRepository implements SalesRepository {
         input: input,
       );
     } else {
-      await _store.write(open.sentAgain(now()));
-      await _send(open, input, again: true);
+      final again = open.sentAgain(now());
+      await _store.write(again);
+      await _send(again, input, before: open);
     }
     return _takeCached(open.id);
   }).whenComplete(_publishUnclear);

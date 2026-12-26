@@ -48,6 +48,7 @@ class SalesRepository {
   /// writes locally, in one transaction.
   Future<UnclearSale?> unclearSale({Set<String>? selling}) async => null;
 
+  /// The same for a notice on screen; also while the bill is on its way.
   Stream<UnclearSale?> watchUnclearSale() => Stream.value(null);
 
   /// Asks the server about [unclearSale]. The bill, now also in the cache, when
@@ -58,7 +59,7 @@ class SalesRepository {
   /// Sends [unclearSale] once more, the same request under the same id and key,
   /// so the server records it once whether or not it already has it; offline it
   /// becomes an offline bill, likewise under its own id. Throws like [saveSale];
-  /// a refusal settles it: then there is no [unclearSale] any more.
+  /// a refusal settles it only when the first request can no longer arrive.
   Future<SaleWithItems?> resendUnclearSale() async => null;
 
   /// True while [saveSale] would refuse every bill because no shift is open.

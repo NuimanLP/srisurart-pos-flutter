@@ -3,16 +3,20 @@
 // credit question — and the shop must still be able to sell.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:srisurart_pos/core/errors/pos_exception.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api/api_sales_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
+import 'package:srisurart_pos/data/services/doc_number_service.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 
 import 'support/fake_sales_server.dart';
@@ -20,18 +24,23 @@ import 'support/fake_sales_server.dart';
 void main() {
   late AppDatabase db;
   late FakeSalesServer server;
+  late DateTime clock;
 
   /// A new one is what a refreshed page has: only the database is left.
-  ApiSalesRepository open() => ApiSalesRepository(
+  ApiSalesRepository open({bool offline = false}) => ApiSalesRepository(
     api: ApiClient(
       baseUrl: 'http://server.test',
       httpClient: MockClient(server.handle),
     ),
     db: db,
     drift: SalesRepository(db),
+    isOffline: offline,
+    now: () => clock,
+    docNumberService: offline ? _Numbers(db: db) : null,
   );
 
   setUp(() async {
+    clock = DateTime(2026, 12, 26, 9);
     db = AppDatabase(NativeDatabase.memory());
     server = FakeSalesServer();
     await db.into(db.shifts).insert(
@@ -122,4 +131,328 @@ void main() {
       expect(server.totals, ['100.00']);
     });
   });
+
+  /// Sends [input] and loses the answer; [committed]: the server has the bill.
+  Future<void> lose(SaleInput input, {bool committed = true}) async {
+    server.nextPost = committed
+        ? server.commitThen504
+        : (_) async => FakeSalesServer.error(502, 'BAD_GATEWAY');
+    await failure(() => open().saveSale(input));
+  }
+
+  Matcher code(String c) =>
+      isA<PosException>().having((e) => e.code, 'code', c);
+
+  group('finding out', () {
+    test('recorded: the bill comes back, with its own lines and number', () async {
+      await lose(input(qty: 2));
+      final bill = await open().checkUnclearSale();
+      expect(bill!.sale.receiptNo, 'RC-1');
+      expect(bill.items.single.qty, 2);
+      expect(await open().unclearSale(), isNull);
+      await open().saveSale(input(qty: 2)); // the next customer's
+      expect(server.totals, ['200.00', '200.00']);
+    });
+
+    test('no bill yet is not "not recorded": nothing else is sold, until no '
+        'request can still be running', () async {
+      late http.Request late;
+      server.nextPost = (req) async {
+        late = req;
+        return http.Response('', 504);
+      };
+      final repo = open();
+      await failure(() => repo.saveSale(input()));
+
+      clock = clock.add(const Duration(minutes: 5, seconds: 59));
+      expect(await failure(repo.checkUnclearSale), code('SALE_NOT_FOUND_YET'));
+      expect(
+        await failure(() => repo.saveSale(input(product: 'p2'))),
+        code('SALE_UNCLEAR'),
+      );
+
+      server.post(late); // it arrives now
+      expect((await repo.checkUnclearSale())!.items.single.productId, 'p1');
+      expect(server.totals, ['100.00']);
+    });
+
+    test('surely not recorded: the next cart is a new bill, with its own id '
+        'and key — also with the same total', () async {
+      await lose(input(), committed: false);
+      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      expect(await open().checkUnclearSale(), isNull);
+      await open().saveSale(input(product: 'p2'));
+      expect(server.bills.values.single['items'], [
+        containsPair('productId', 'p2'),
+      ]);
+      expect(server.sentPairs, hasLength(2));
+    });
+
+    test('the clock was set back: it still ends', () async {
+      await lose(input(), committed: false);
+      clock = clock.subtract(const Duration(days: 400));
+      expect(await failure(open().checkUnclearSale), code('SALE_NOT_FOUND_YET'));
+      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      expect(await open().checkUnclearSale(), isNull);
+    });
+
+    test('voided since: said, and settled', () async {
+      await lose(input());
+      server.bills.values.single['voided'] = true;
+      expect(await failure(open().checkUnclearSale), code('SALE_VOIDED'));
+      expect(await open().hasUnclearSale(), isFalse);
+    });
+
+    for (final (name, answer) in [
+      ('500', () async => FakeSalesServer.error(500, 'INTERNAL')),
+      ('401', () async => FakeSalesServer.error(401, 'UNAUTHORIZED')),
+      ('no JSON', () async => http.Response('<html>', 200)),
+      ('no bill', () async => http.Response('{"status":"success","data":{}}', 200)),
+      ('no connection', () async => throw const SocketException('gone')),
+    ]) {
+      test('the question fails ($name): still unclear', () async {
+        await lose(input());
+        clock = clock.add(const Duration(days: 1));
+        server.onGet = (_) => answer();
+        expect(await failure(open().checkUnclearSale), isNotNull);
+        expect(await open().unclearSale(), isNotNull);
+        expect(
+          await failure(() => open().saveSale(input())),
+          code('SALE_UNCLEAR'),
+        );
+        expect(server.posts, hasLength(1));
+      });
+    }
+  });
+
+  group('sending it again', () {
+    for (final committed in [true, false]) {
+      test('the server ${committed ? 'had it' : 'did not have it'}: one bill, '
+          'the same request', () async {
+        await lose(input(), committed: committed);
+        final bill = await open().resendUnclearSale();
+        expect(bill!.sale.receiptNo, 'RC-1');
+        expect(server.totals, ['100.00']);
+        expect(server.sentPairs, hasLength(1));
+        expect(server.posts.map((r) => r.body).toSet(), hasLength(1));
+        expect(await open().hasUnclearSale(), isFalse);
+      });
+    }
+
+    test('refused while the first can still arrive: it stays open, and the '
+        'late first one is the only bill', () async {
+      late http.Request late;
+      server
+        ..creditLimit = 50
+        ..nextPost = (req) async {
+          late = req;
+          return http.Response('', 504);
+        };
+      await failure(() => open().saveSale(input(method: 'เครดิตช่าง')));
+      clock = clock.add(const Duration(minutes: 1));
+      expect(
+        await failure(open().resendUnclearSale),
+        code('CREDIT_LIMIT_EXCEEDED'),
+      );
+      expect(
+        await failure(
+          () => open().saveSale(input(method: 'เครดิตช่าง', override: true)),
+        ),
+        code('SALE_UNCLEAR'),
+      );
+      server
+        ..creditLimit = 500 // the mechanic has paid
+        ..post(late);
+      expect(await open().checkUnclearSale(), isNotNull);
+      expect(server.totals, ['100.00']);
+    });
+
+    test('refused, then sent again by another tab meanwhile: it stays', () async {
+      await lose(input(), committed: false);
+      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      server.nextPost = (_) async {
+        clock = clock.add(const Duration(seconds: 1));
+        server.nextPost = (_) async => http.Response('', 504);
+        await failure(open().resendUnclearSale);
+        return FakeSalesServer.error(409, 'OUT_OF_STOCK');
+      };
+      await failure(open().resendUnclearSale);
+      expect(await open().hasUnclearSale(), isTrue);
+    });
+
+    test('refused after the first can no longer arrive: settled, and the '
+        'changed bill is a new one', () async {
+      server.creditLimit = 50;
+      await lose(input(method: 'เครดิตช่าง'), committed: false);
+      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      expect(
+        await failure(open().resendUnclearSale),
+        code('CREDIT_LIMIT_EXCEEDED'),
+      );
+      expect(await open().hasUnclearSale(), isFalse);
+      await open().saveSale(input(method: 'เครดิตช่าง', override: true));
+      expect(server.totals, ['100.00']);
+      expect(server.sentPairs, hasLength(2));
+    });
+
+    for (final (status, errorCode) in [
+      (401, 'UNAUTHORIZED'),
+      (403, 'POS_DEVICE_REQUIRED'),
+      (429, 'RATE_LIMITED'),
+      (503, 'IDEMPOTENCY_KEY_IN_FLIGHT'),
+      (409, 'SALE_ID_REUSED'),
+      (409, 'IDEMPOTENCY_KEY_REUSED'),
+    ]) {
+      test('$status $errorCode says nothing of the first one', () async {
+        await lose(input());
+        server.nextPost = (_) async => FakeSalesServer.error(status, errorCode);
+        expect(await failure(open().resendUnclearSale), isNotNull);
+        expect(await open().unclearSale(), isNotNull);
+        expect(await open().checkUnclearSale(), isNotNull);
+      });
+    }
+
+    test('the wait starts again with every send', () async {
+      await lose(input(), committed: false);
+      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      server.nextPost = (_) async => http.Response('', 504);
+      await failure(open().resendUnclearSale);
+      expect(await failure(open().checkUnclearSale), code('SALE_NOT_FOUND_YET'));
+    });
+  });
+
+  group('offline', () {
+    setUp(() async {
+      for (final id in ['p1', 'p2']) {
+        await db.into(db.products).insert(
+          ProductsCompanion.insert(
+            id: 'x$id',
+            partNo: 'X-$id',
+            name: id,
+            nameTH: id,
+            category: 'c',
+            brand: 'b',
+            price: 100,
+            cost: 50,
+            stock: 5,
+            minStock: 1,
+          ),
+        );
+      }
+    });
+
+    test('kept as an offline bill under its own id and key', () async {
+      await lose(input(product: 'xp1'));
+      final sent = server.posts.single;
+      final bill = await open(offline: true).resendUnclearSale();
+      final op = await db.select(db.outboxOps).getSingle();
+      expect(bill!.sale.soldOffline, isTrue);
+      expect(op.idempotencyKey, sent.headers['Idempotency-Key']);
+      expect(jsonDecode(op.payload)['id'], (jsonDecode(sent.body) as Map)['id']);
+      expect(await open().hasUnclearSale(), isFalse);
+    });
+
+    test('other goods are sold meanwhile, as a bill of their own; the same '
+        'goods are not', () async {
+      await lose(input(product: 'xp1'));
+      final sent = jsonDecode(server.posts.single.body) as Map;
+      final till = open(offline: true);
+      expect(
+        await failure(() => till.saveSale(input(product: 'xp1', qty: 2))),
+        code('SALE_UNCLEAR'),
+      );
+      expect(await till.unclearSale(selling: {'xp1', 'xp2'}), isNotNull);
+      expect(await till.unclearSale(selling: {'xp2'}), isNull);
+      final other = await till.saveSale(input(product: 'xp2'));
+      expect(other.id, isNot(sent['id']));
+      expect((await till.unclearSale())!.id, sent['id']);
+    });
+
+    test('what cannot be stored stays unclear', () async {
+      await lose(input(product: 'xp1', qty: 6)); // more than this till has
+      expect(await failure(open(offline: true).resendUnclearSale), isNotNull);
+      expect(await db.select(db.outboxOps).get(), isEmpty);
+      expect(await open().hasUnclearSale(), isTrue);
+    });
+  });
+
+  group('the entry', () {
+    Future<void> put(String value) => db
+        .into(db.appMeta)
+        .insertOnConflictUpdate(
+          AppMetaCompanion.insert(key: 'unclear_sale', value: value),
+        );
+
+    test('unreadable: told once, counts as unclear, then sells', () async {
+      await put('{"id":1');
+      final repo = open();
+      expect(await repo.hasUnclearSale(), isTrue);
+      expect(
+        await failure(() => repo.saveSale(input())),
+        code('UNCLEAR_SALE_UNREADABLE'),
+      );
+      expect(server.posts, isEmpty);
+      await repo.saveSale(input());
+      expect(server.totals, ['100.00']);
+    });
+
+    test('cannot be written: nothing is sent', () async {
+      await db.customStatement(
+        "CREATE TRIGGER full BEFORE INSERT ON app_meta BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+      expect(
+        await failure(() => open().saveSale(input())),
+        code('LOCAL_STORE_FAILED'),
+      );
+      expect(server.posts, isEmpty);
+    });
+
+    test('two tabs: the second cannot replace it, and what one settles the '
+        'other does not report as failed', () async {
+      final first = open();
+      final answer = Completer<http.Response>();
+      server.nextPost = (req) {
+        server.post(req);
+        return answer.future;
+      };
+      final sale = first.saveSale(input());
+      await pumpEventQueue();
+      expect(await first.unclearSale(), isNull); // on its way, not unclear
+      expect(first.hasParkedAttempt, isFalse);
+
+      final second = open();
+      expect(
+        await failure(() => second.saveSale(input(product: 'p2'))),
+        code('SALE_UNCLEAR'),
+      );
+      expect(await second.checkUnclearSale(), isNotNull);
+      answer.complete(http.Response('', 504));
+      expect((await sale).receiptNo, 'RC-1');
+      expect(server.totals, ['100.00']);
+    });
+
+    test('a refused first bill leaves none', () async {
+      server.nextPost = (_) async => FakeSalesServer.error(409, 'OUT_OF_STOCK');
+      await failure(() => open().saveSale(input()));
+      expect(await open().hasUnclearSale(), isFalse);
+    });
+
+    test('a refreshed page counts it as unsent', () async {
+      await lose(input());
+      final repo = open();
+      await pumpEventQueue();
+      expect(repo.hasParkedAttempt, isTrue);
+      expect(await repo.watchUnclearSale().first, isNotNull);
+    });
+  });
+}
+
+class _Numbers extends DocNumberService {
+  _Numbers({required super.db});
+
+  var _next = 0;
+
+  @override
+  Future<String> issueOffline({required String docType, DateTime? now}) async =>
+      'RC01-6912-${'${++_next}'.padLeft(4, '0')}';
 }

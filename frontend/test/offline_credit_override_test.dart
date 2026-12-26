@@ -208,6 +208,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // The save runs in real time: more local writes than one frame waits for.
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     await tester.pumpAndSettle(const Duration(milliseconds: 200));
   }
 

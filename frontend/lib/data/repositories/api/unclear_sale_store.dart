@@ -72,8 +72,9 @@ class UnclearSaleStore {
     try {
       return await read();
     } on PosException {
-      await (db.delete(db.appMeta)..where((t) => t.key.equals(appMetaKey)))
-          .go();
+      await (db.delete(
+        db.appMeta,
+      )..where((t) => t.key.equals(appMetaKey))).go();
       rethrow;
     }
   }
@@ -81,9 +82,25 @@ class UnclearSaleStore {
   /// Whether there is one, readable or not.
   Future<bool> exists() async => await _value().getSingleOrNull() != null;
 
-  Stream<UnclearSaleEntry?> watch() => _value().watchSingleOrNull().map(
-    (row) => row == null ? null : _decode(row.value),
-  );
+  /// The entry now and after every write; null too while it cannot be read. Not
+  /// a Drift `watch()`, for the reason in `ShiftsRepository.watchShiftOpen`.
+  Stream<UnclearSaleEntry?> watch() => Stream.multi((out) {
+    Future<void> emit() async {
+      UnclearSaleEntry? entry;
+      try {
+        entry = await read();
+      } catch (_) {
+        // Told by whoever asks for it: [readOrDrop].
+      }
+      if (!out.isClosed) out.add(entry);
+    }
+
+    final sub = db
+        .tableUpdates(TableUpdateQuery.onTable(db.appMeta))
+        .listen((_) => emit());
+    out.onCancel = sub.cancel;
+    emit();
+  });
 
   Future<void> write(UnclearSaleEntry e) => db
       .into(db.appMeta)
@@ -100,15 +117,22 @@ class UnclearSaleStore {
         ),
       );
 
-  /// Removes the entry, but only while it is still the one for bill [id] — and,
+  /// Removes the entry, or puts [next] in its place, but only while it is still the one for bill [id] — and,
   /// with [sentAt], was not sent again since: another tab may have done either.
   /// False: it was left.
-  Future<bool> settle(String id, {DateTime? sentAt}) =>
+  Future<bool> settle(String id, {DateTime? sentAt, UnclearSaleEntry? next}) =>
       db.transaction(() async {
         final e = await read();
-        if (e?.id != id || (sentAt != null && e!.sentAt != sentAt)) return false;
-        await (db.delete(db.appMeta)..where((t) => t.key.equals(appMetaKey)))
-            .go();
+        if (e?.id != id || (sentAt != null && e!.sentAt != sentAt)) {
+          return false;
+        }
+        if (next != null) {
+          await write(next);
+        } else {
+          await (db.delete(
+            db.appMeta,
+          )..where((t) => t.key.equals(appMetaKey))).go();
+        }
         return true;
       });
 

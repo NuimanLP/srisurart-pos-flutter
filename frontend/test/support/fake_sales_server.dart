@@ -26,6 +26,12 @@ class FakeSalesServer {
   Iterable<http.Request> get posts =>
       requests.where((r) => r.method == 'POST' && r.url.path == '/api/v1/sales');
 
+  /// The different ids and keys that bills were sent under.
+  Set<(Object?, String?)> get sentPairs => {
+    for (final r in posts)
+      ((jsonDecode(r.body) as Map)['id'], r.headers['Idempotency-Key']),
+  };
+
   List<String> get totals => [for (final b in bills.values) '${b['total']}'];
 
   Future<http.Response> handle(http.Request req) async {

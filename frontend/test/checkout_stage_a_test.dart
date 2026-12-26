@@ -219,20 +219,20 @@ void main() {
         if (api) await ShiftsRepository(db).openShift(500);
         await openPayment(tester);
         await tapCash(tester, '1000');
-        // Drift: the bill is saved. API: this mock server refuses it. Both
-        // reload the products.
+        // Drift: the bill is saved. API: this mock server answers 500, which
+        // does not say whether it was. Both reload the products.
         await confirmPayment(tester);
         await Future<void>.delayed(const Duration(milliseconds: 200));
         await settle(tester);
-        await tester.tap(find.text(api ? 'ตกลง' : 'ปิด'));
+        await tester.tap(find.text(api ? 'ไว้ทีหลัง' : 'ปิด'));
         await settle(tester);
         expect(tester.takeException(), isNull);
-        // A refused bill stays in the payment step, ready to send again.
-        expect(find.byType(PaymentStep), api ? findsOneWidget : findsNothing);
-        if (api) {
-          await tester.tap(find.byKey(const Key('payment-back')));
-          await settle(tester);
-        }
+        // Put off, the unclear bill waits behind its banner, not in the cart.
+        expect(find.byType(PaymentStep), findsNothing);
+        expect(
+          find.byKey(const Key('unclear-sale-banner')),
+          api ? findsOneWidget : findsNothing,
+        );
         expect(find.byKey(Key('pos-card-image-${p.id}')), findsOneWidget);
       });
     });
