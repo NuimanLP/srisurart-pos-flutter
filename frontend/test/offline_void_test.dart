@@ -447,6 +447,11 @@ void main() {
 
       // In Online mode, standard "✕ ยกเลิกบิลทั้งบิล" shows for bills
       expect(find.text('✕ ยกเลิกบิลทั้งบิล'), findsOneWidget);
+      // Outlined, so it does not outweigh the return button (UX plan item 12).
+      expect(
+        find.widgetWithText(OutlinedButton, '✕ ยกเลิกบิลทั้งบิล'),
+        findsOneWidget,
+      );
       expect(find.text('✕ ยกเลิกบิลออฟไลน์'), findsNothing);
     });
 
