@@ -296,7 +296,18 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 ## Release log (newest first)
 
-**2026-12-26 — UX overhaul (stages A–E) + AI photo fill, four releases in one day.** `main` is now `0ff65cd3` (release #863; every release a merge commit, `bedd328` still an ancestor). Plan and working defaults: `docs/report/ux-overhaul-2026-12-25/PLAN.md`.
+**2026-12-26 (later) — all bills + reprint, one bill recorded once.** `main` is now `e4a7e263` (release #871; both releases merge commits, `bedd328` still an ancestor). No migration, no API change.
+
+- #869 → `58e85326`: #866 บิลทั้งหมด (`/bills`) with receipt reprint marked สำเนา, #867 Thai stock words, whole amounts, 44 px targets, manual, #865 library updates (open Dependabot alerts 34 → 0).
+- #871 → `e4a7e263`: #870 a bill whose answer was lost is recorded once (one sale id = one bill body; the entry is stored on the device and ends only when the server returns the bill or answers 404 after the 6-minute window — rules in `docs/rules/client-write-path.md`), a product tapped while a bill loads is kept, a recalled bill is no longer in both the cart and the parked list; #868 a scan in the drawer note saves nothing, the mechanics page opens on มียอดค้าง.
+
+**Pi** deployed by hand from WSL, backup local + offsite before each: `failed=0`, `.current_sha` = `e4a7e2638e26758238d31853e90f24c903e8306d`, `/health/ready` 200, served bundle `main.e4a7e2638e26.dart.js`.
+
+**Known, open:** the 6-minute window trusts the server's clock (`Date` header), so a forward jump of 6 minutes or more while a lost request is still running can still give two bills. The Pi has no RTC battery (`BATT_V` ≈ 0, checked today), so its clock can be wrong after a power cut until NTP corrects it. A stored entry with a broken bill body refuses every sale. Planned next: a server call that closes a sale id for good, which removes the window. A copy of a receipt has no cash received or change (not stored) and carries today's shop name and address.
+
+**Not tried:** a real iPad or Safari, a real scanner, paper output, a lost answer against the real server. New Thai strings are `agent ร่าง`, awaiting owner approval.
+
+**2026-12-26 — UX overhaul (stages A–E) + AI photo fill, four releases in one day.** `main` was then `0ff65cd3` (release #863; every release a merge commit, `bedd328` still an ancestor). Plan and working defaults: `docs/report/ux-overhaul-2026-12-25/PLAN.md`.
 
 - #856 → `7113f10d`: #852 product form and cash drawer guards, #850 vite/tar CVE fix.
 - #859 → `6f9c5d67`: #854 sell screen and drawer guards (a barcode scan never becomes cash or opens a shift; opening cash of ฿10,000 or more is asked), #855 fill Add product from a photo, #851 its server side and review queue (off until a provider is set). Migration `1788652805400` only widens a CHECK.
@@ -307,7 +318,7 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 **Not tried:** a real iPad or Safari, a real barcode scanner, paper output, Google's real answers for a refused key or a used-up quota. New Thai strings are `agent ร่าง`, awaiting owner approval (lists in the PR bodies).
 
-**Known, open:** after a lost answer (timeout/5xx) a bill can still be sold twice if the page is refreshed or the bill is changed before the retry, because idempotency keys live in memory; tapping a product card while a quote or parked bill loads can lose that item; leaving while a parked bill is recalled can leave the current bill both in the cart and in the parked list; no list of all bills or receipt reprint yet (PLAN §3). Review entries for staff-made products need staff accounts: every account is `owner` today.
+**Known then (all but the staff accounts fixed later that day, see above):** after a lost answer (timeout/5xx) a bill can still be sold twice if the page is refreshed or the bill is changed before the retry, because idempotency keys live in memory; tapping a product card while a quote or parked bill loads can lose that item; leaving while a parked bill is recalled can leave the current bill both in the cart and in the parked list; no list of all bills or receipt reprint yet (PLAN §3). Review entries for staff-made products need staff accounts: every account is `owner` today.
 
 **2026-12-01 — paste from AI in Add product + cross-spawn CVE.** `main` `827d29f1` (release #844, merge commit; `bedd328` still an ancestor): #841 วางข้อมูลจาก AI — paste a `#SRI-PRODUCT v1` answer from a Gemini Gem / ChatGPT Project (prompt: `docs/ai-form-fill/instructions.md`, also copied by คัดลอกคำสั่งสำหรับ AI); fills empty fields only (brand/category carried by บันทึกและเพิ่มต่อ may be replaced), จาก AI — ตรวจ marks, CHECK shown as a warning and never saved, same duplicate-code check as a scan, price/cost/stock never touched; #843 `cross-spawn` override ^7.1.2 (GHSA-ghv9-86vm-4v8m, critical, via argon2 > cross-env) — release #842 (`48f2b85`) failed main `pnpm audit` on it, so no images were built for that SHA. New Thai strings are `agent ร่าง`, awaiting owner approval. No migration. **Pi** deployed by hand from WSL (backup local + offsite first): `deploy.yml` `failed=0`, `.current_sha` = `827d29f1775b53164cde91049cd168dd4a7e1c27`, web `main.827d29f1775b.dart.js`, `/health/ready` 200, 17 containers. `mob04` (retired) Deploy run `46687176302` cancelled. Not yet tried on a real iPad.
 

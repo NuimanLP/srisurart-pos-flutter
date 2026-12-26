@@ -204,6 +204,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _refreshAfterSale();
       _warn(note.text, info: true);
     } else if (note != null) {
+      unawaited(_refreshParked()); // it may be there now
       unawaited(_sayFailure(_showFailed(note.text, note.unclear)));
     } else if (opened) {
       // Of this cart, or left by a page that was refreshed.
@@ -948,6 +949,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _handleCheckout() async {
     final salesRepo = context.read<SalesRepository>();
     final settingsRepo = context.read<SettingsRepository>();
+    final parkedRepo = context.read<ParkedRepository>();
     final cartCubit = _cart;
     if (_submitting || cartCubit.state.isEmpty) return;
     final subtotal = _subtotal;
@@ -1078,12 +1080,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         text += '\n\n${_takeNotAdded(cartCubit)}';
       }
       if (!mounted) {
-        cartCubit.saveNote = (
-          // agent ร่าง — owner approval (บิล ฿…)
-          text: 'ขายไม่สำเร็จ (บิล ${baht(total)}): $text',
-          sold: false,
-          unclear: unclear,
-        );
+        // agent ร่าง — owner approval (บิล ฿…)
+        text = 'ขายไม่สำเร็จ (บิล ${baht(total)}): $text';
+        // Signed out meanwhile: the cart is gone from the till, not the customer.
+        if (unclear == null && sent != null && !cartCubit.isSaving(cart)) {
+          text = await _giveBack(
+            UnclearSale(sent!.id!, sent),
+            text,
+            cartCubit,
+            parkedRepo,
+          );
+        }
+        cartCubit.tell((text: text, sold: false, unclear: unclear));
         return;
       }
       unawaited(_loadProducts());
@@ -1181,7 +1189,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   /// Finds out about [sale], or else about the stored bill, when there is one,
-  /// that stands in the way of [selling] (null: that can still arrive). True when
+  /// that stands in the way of [selling] (null: about any). True when
   /// there was one, whatever became of it: the caller stops, and the cashier
   /// starts again.
   Future<bool> _settleUnclear({
@@ -1245,7 +1253,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         if (!mounted) return true;
         unawaited(_refreshParked());
         await _alert(text);
-      } else if (open.input.cart != null && cartCubit.sentAs == open.id) {
+      } else if (open.input?.cart != null && cartCubit.sentAs == open.id) {
         // Put off: kept with the open question, not in the cart, where it could
         // be changed, parked or sold beside it. Or another tab has ended it, and
         // parked it there if it was not recorded.
@@ -1282,7 +1290,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _refreshAfterSale();
     final settings = await settingsRepo.getSettings();
     if (!mounted) return;
-    final cashText = open.input.cart?['cash'];
+    final cashText = open.input?.cart?['cash'];
     final change = sale.paymentMethod == 'เงินสด' && cashText is String
         ? math.max(0.0, cashChange(sale.total, cashText))
         : 0.0;
@@ -1314,18 +1322,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     CartCubit cartCubit,
     ParkedRepository parkedRepo,
   ) async {
-    final total = baht(open.input.total);
-    final cart = open.input.cart;
+    final sold = open.input;
+    final cart = sold?.cart;
     // agent ร่าง — owner approval (every string here)
     why ??= 'ตรวจสอบแล้ว ระบบไม่ได้บันทึกบิลนี้';
+    if (sold == null) return why;
+    final total = baht(sold.total);
     if (cartCubit.sentAs == open.id) {
       cartCubit.unclear = null;
       return '$why\n\nบิล $total ยังอยู่ในตะกร้า ขายใหม่ได้';
     }
     if (cart == null) return '$why\n\nบิล $total';
+    final twice = cartCubit.state.any(
+      (l) => sold.items.any((i) => i.productId == l.productId),
+    );
     try {
       await parkedRepo.parkPayload(cart);
-      return '$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" แล้ว';
+      return '$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" แล้ว'
+          '${twice ? '\n\nถ้าของในตะกร้านี้เป็นชุดเดียวกัน อย่าขายซ้ำ' : ''}';
     } catch (e) {
       return '$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" ไม่ได้: ${_msg(e)}';
     }
@@ -1343,7 +1357,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       icon: Icons.help_outline,
       // agent ร่าง — owner approval (text, button)
       text:
-          'ยังไม่รู้ว่าบิล ${baht(sales.first.input.total)}$more บันทึกแล้วหรือยัง',
+          'ยังไม่รู้ว่าบิล${unclearBillName(sales.first)}$more บันทึกแล้วหรือยัง',
       button: 'ตรวจสอบบิล',
       onPressed: () async {
         for (final sale in sales) {

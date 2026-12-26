@@ -23,7 +23,11 @@ import { Paginated, pageParams } from '../common/paginated.js';
 import { QuoteSaleService, type QuoteSaleResult } from './quote-sale.service.js';
 import { parseCreateSale, parseSaleQuoteId } from './sales.dto.js';
 import { SalesService, type CreateSaleResult } from './sales.service.js';
-import { SaleReadsService, type SaleWithItems } from './sale-reads.service.js';
+import {
+  SaleReadsService,
+  type SaleOutcome,
+  type SaleWithItems,
+} from './sale-reads.service.js';
 import { VoidService, type VoidActor } from './void.service.js';
 
 /** What `TenantGuard` attaches once the token has been verified. */
@@ -116,6 +120,34 @@ export class SalesController {
   @Get(':id/refunded-qty')
   refundedQty(@Param('id', ParseUuidPipe) id: string): Promise<Record<string, number>> {
     return this.reads.refundedQty(id);
+  }
+
+  /**
+   * What became of a bill whose answer was lost, for good. `pos` only, and sent under the
+   * lost request's OWN `Idempotency-Key` — that key is the lock and the tombstone:
+   *
+   *  - the bill is still being written: this waits for it, then `503 IDEMPOTENCY_KEY_IN_FLIGHT`;
+   *  - it was written: the key is taken, and the bill is here to read;
+   *  - it was not: this call takes the key, so a `POST /sales` that arrives later is refused
+   *    (`409 IDEMPOTENCY_KEY_REUSED`) and `recorded: false` stays true.
+   *
+   * The bill is looked for by its id in every case, never answered from the stored reply: its
+   * key row may be gone (24 h) although the bill stands, and it may have been voided since.
+   */
+  @Post(':id/settle')
+  @HttpCode(200)
+  @RequireDeviceRole('pos')
+  settle(
+    @Param('id', ParseUuidPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<SaleOutcome> {
+    return this.idempotency.runIdempotent(
+      idempotencyParamsOf(req, 200),
+      res,
+      () => this.reads.outcome(id, true),
+      (sameRequest) => this.reads.outcome(id, sameRequest),
+    );
   }
 
   /**

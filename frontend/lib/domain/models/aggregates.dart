@@ -177,10 +177,11 @@ class SaleInput {
 }
 
 /// A bill that was sent, and nobody knows whether it was recorded: the answer
-/// was lost, or was not one (API build). [id] is the bill's own id.
+/// was lost, or was not one (API build). [id] is the bill's own id; [input] is
+/// null when what this device kept of it is damaged.
 class UnclearSale {
   final String id;
-  final SaleInput input;
+  final SaleInput? input;
   const UnclearSale(this.id, this.input);
 }
 

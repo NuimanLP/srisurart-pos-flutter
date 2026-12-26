@@ -1178,37 +1178,6 @@ void main() {
     });
   });
 
-  group("onServerTime: the server's own clock", () {
-    Future<List<DateTime>> told(int status, String body, String? date) async {
-      final at = <DateTime>[];
-      final client = ApiClient(
-        baseUrl: 'http://localhost:3000',
-        httpClient: MockClient(
-          (_) async => http.Response(body, status, headers: {'date': ?date}),
-        ),
-      );
-      try {
-        await client.get('/x', onServerTime: at.add);
-      } on ApiException {
-        expect(status, isNot(200));
-      }
-      return at;
-    }
-
-    test('told for an answer, a refusal and a proxy page alike', () async {
-      const date = 'Sat, 26 Dec 2026 02:03:04 GMT';
-      final time = DateTime.utc(2026, 12, 26, 2, 3, 4);
-      expect(await told(200, '{}', date), [time]);
-      expect(await told(404, '{"code":"SALE_NOT_FOUND"}', date), [time]);
-      expect(await told(504, '<html>', date), [time]);
-    });
-
-    test('no header, or one that cannot be read: not told', () async {
-      expect(await told(200, '{}', null), isEmpty);
-      expect(await told(200, '{}', 'yesterday'), isEmpty);
-    });
-  });
-
   group('raw bytes (product images, backup zip)', () {
     test('sendBytes sends the bytes unencoded under its own Content-Type, with auth and extra headers',
         () async {

@@ -43,13 +43,12 @@ class SalesRepository {
   bool wasLeftUnclear(String id) => false;
 
   /// [hasParkedAttempt] as the device has it stored, whichever tab or page put
-  /// it there; a read that fails counts as yes. Not one that can no longer
-  /// arrive: that changes nothing any more.
+  /// it there; a read that fails counts as yes.
   Future<bool> hasUnclearSale() async => false;
 
   /// The bill of unknown result that [saveSale] would refuse these products
-  /// ([selling]) for, or null. Without [selling]: one that can still arrive. The
-  /// Drift build never has any: it writes locally, in one transaction.
+  /// ([selling]) for, or null. Without [selling]: any. The Drift build never has
+  /// one: it writes locally, in one transaction.
   Future<UnclearSale?> unclearSale({Set<String>? selling}) async => null;
 
   /// All of them, for a notice on screen; also the one that is on its way.
