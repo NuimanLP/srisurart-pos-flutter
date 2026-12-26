@@ -5,11 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:srisurart_pos/presentation/widgets/scan_keys.dart';
 
 class _Typist {
-  late final burst = ScanDetector(
-    onStart: () {},
-    onDetected: () {},
-    onCode: codes.add,
-  );
+  late final burst = ScanDetector(onDetected: () {}, onCode: codes.add);
   final codes = <String>[];
   int _now = 0;
 

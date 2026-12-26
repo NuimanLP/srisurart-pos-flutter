@@ -8,15 +8,14 @@
 //     (a money box, a dialog, nothing), puts back what the field held before
 //     the scan, and hands over the code.
 //
-// PaymentStep has its own focus and its own amount, so it feeds a [ScanDetector]
-// itself and the catcher leaves it alone.
+// What takes the keys without being a text field (PaymentStep) says with
+// [ScanUndo] how to put its value back.
 
 import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import 'payment_step.dart';
 import 'scan_guard.dart';
 
 /// Where the characters are going.
@@ -33,14 +32,7 @@ enum ScanInto { number, text, nothing }
 /// What gets through is a code of 2-3 digits with no Enter, and into a number
 /// one of up to 7 digits from a scanner slower than 50 ms a character.
 class ScanDetector {
-  ScanDetector({
-    required this.onStart,
-    required this.onDetected,
-    required this.onCode,
-  });
-
-  /// The first character of a burst, before it has any effect.
-  final VoidCallback onStart;
+  ScanDetector({required this.onDetected, required this.onCode});
 
   /// The burst is a scan: undo what its characters did.
   final VoidCallback onDetected;
@@ -75,7 +67,6 @@ class ScanDetector {
       _end();
       _start = now;
       _into = into;
-      onStart();
     }
     _text.write(c);
     _last = now;
@@ -147,6 +138,12 @@ Route<Object?>? topRoute(NavigatorState navigator) {
   return top;
 }
 
+/// A widget that takes the keys into a value of its own, for a number.
+mixin ScanUndo<T extends StatefulWidget> on State<T> {
+  /// Puts the value back to what it is now.
+  VoidCallback undoPoint();
+}
+
 /// Marks a dialog of the screen under a [ScanCatcher], so that a scan into its
 /// text field is still caught.
 class ScanThrough extends StatelessWidget {
@@ -175,28 +172,28 @@ class ScanCatcher extends StatefulWidget {
 }
 
 class _ScanCatcherState extends State<ScanCatcher> {
-  EditableTextState? _field;
-  TextEditingValue _before = TextEditingValue.empty;
+  /// How to undo the current burst, for each place that got a part of it: the
+  /// focus can move during a scan (the payment step closes after a save).
+  final _undo = <State, VoidCallback>{};
 
   late final _burst = ScanDetector(
-    onStart: () {
-      _field = _focusedField();
-      _before = _field?.textEditingValue ?? TextEditingValue.empty;
-    },
-    onDetected: () {
-      final field = _field;
-      if (field == null || !field.mounted) return;
-      // As an edit, not on the controller, so that onChanged hears of it.
-      field.userUpdateTextEditingValue(_before, SelectionChangedCause.keyboard);
-    },
+    onDetected: () => _undo.forEach((place, undo) {
+      if (place.mounted) undo();
+    }),
     onCode: (code) => widget.onScan(code),
   );
 
-  static EditableTextState? _focusedField() => FocusManager
-      .instance
-      .primaryFocus
-      ?.context
-      ?.findAncestorStateOfType<EditableTextState>();
+  static T? _focused<T extends State>() =>
+      FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<T>();
+
+  static VoidCallback _undoField(EditableTextState field) {
+    final before = field.textEditingValue;
+    // As an edit, not on the controller, so that onChanged hears of it.
+    return () => field.userUpdateTextEditingValue(
+      before,
+      SelectionChangedCause.keyboard,
+    );
+  }
 
   @override
   void initState() {
@@ -222,16 +219,13 @@ class _ScanCatcherState extends State<ScanCatcher> {
     }
   }
 
-  /// The focus is somewhere that takes its own keys.
-  bool _notOurs() {
-    final focus = FocusManager.instance.primaryFocus?.context;
-    if (focus?.findAncestorWidgetOfExactType<PaymentStep>() != null) {
-      return true;
-    }
-    return _focusedField() != null &&
-        focus!.findAncestorStateOfType<_ScanCatcherState>() != this &&
-        focus.findAncestorWidgetOfExactType<ScanThrough>() == null;
-  }
+  /// The focus is in the text field of another form.
+  bool _notOurs() =>
+      _focused<EditableTextState>() != null &&
+      _focused<_ScanCatcherState>() != this &&
+      FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<ScanThrough>() ==
+          null;
 
   KeyEventResult _onKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent || _notOurs() || _pageOnTop()) {
@@ -244,14 +238,26 @@ class _ScanCatcherState extends State<ScanCatcher> {
     }
     final c = typedCharacter(event);
     if (c == null) return KeyEventResult.ignored;
-    final keyboard = _focusedField()?.widget.keyboardType;
-    final into = keyboard == null
-        ? ScanInto.nothing
-        : keyboard.index == TextInputType.number.index
+    final field = _focused<EditableTextState>();
+    final step = _focused<ScanUndo>();
+    final running = _burst.isRunning(event.timeStamp);
+    if (!running) _undo.clear();
+    if (field != null) {
+      _undo.putIfAbsent(field, () => _undoField(field));
+    } else if (step != null) {
+      _undo.putIfAbsent(step, step.undoPoint);
+    }
+    final into =
+        field?.widget.keyboardType.index == TextInputType.number.index ||
+            (field == null && step != null)
         ? ScanInto.number
-        : ScanInto.text;
-    // "handled" keeps the rest of the code out of the field.
-    return _burst.char(c, event.timeStamp, into)
+        : field != null
+        ? ScanInto.text
+        : ScanInto.nothing;
+    // "handled" keeps the rest of the code out of the field, and a space in it
+    // from pressing the focused button.
+    return _burst.char(c, event.timeStamp, into) ||
+            (c == ' ' && running && field == null)
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
   }

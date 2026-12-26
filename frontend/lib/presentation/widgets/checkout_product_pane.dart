@@ -13,6 +13,7 @@ import '../../data/repositories/favorites_repository.dart';
 import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
 import 'checkout_product_card.dart';
+import 'instant_keyboard_inset.dart';
 
 /// The category chip that filters nothing.
 const allCategories = 'ทั้งหมด';
@@ -99,7 +100,9 @@ class CheckoutProductPane extends StatelessWidget {
       key: const Key('checkout-search'),
       controller: search,
       focusNode: searchFocus,
-      autofocus: true,
+      autofocus: !isTouchPlatform,
+      // Or closing a dialog would give it the focus, and the keyboard, back.
+      onTapOutside: isTouchPlatform ? (_) => searchFocus.unfocus() : null,
       style: const TextStyle(fontSize: 18),
       decoration: InputDecoration(
         // agent ร่าง — owner approval

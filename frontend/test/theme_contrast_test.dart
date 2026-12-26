@@ -46,7 +46,6 @@ void main() {
           'secondary': s.secondary,
           'error': s.error,
           'muted': tones.muted,
-          'accent': tones.accent,
           'success': tones.success,
           'warning': tones.warning,
           'danger': tones.danger,

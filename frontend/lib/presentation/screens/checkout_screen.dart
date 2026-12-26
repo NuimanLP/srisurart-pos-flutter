@@ -40,7 +40,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -74,6 +73,7 @@ import '../widgets/checkout_cart_line.dart' show thaiNameFirst;
 import '../widgets/checkout_party_picker.dart';
 import '../widgets/checkout_product_pane.dart';
 import '../widgets/device_role_banner.dart';
+import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/low_stock_alert.dart';
 import '../widgets/payment_step.dart';
 import '../widgets/receipt_view.dart';
@@ -668,7 +668,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (!mounted) return;
       unawaited(_refreshParked());
       _clearSaleState();
-      _warn('⏸ พักบิลแล้ว — กดที่แถบด้านบนเพื่อเรียกคืน', info: true);
+      _warn('⏸ พักบิลแล้ว — กด "บิลที่พัก" เพื่อเรียกคืน', info: true);
     } catch (e) {
       if (!mounted) return;
       _alert('พักบิลไม่สำเร็จ: ${_msg(e)}');
@@ -1206,7 +1206,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // Scanning
   // ─────────────────────────────────────────────────────────────────────────
 
-  /// Every scan ends here: a USB scanner's ([ScanCatcher], PaymentStep) and
+  /// Every scan ends here: a USB scanner's ([ScanCatcher]) and
   /// the camera's. It is never dropped: what cannot be added now is kept until
   /// the dialog over the screen closes, the sale is saved or the products are
   /// loaded. A bill must not change under a question or a save; a question
@@ -1306,19 +1306,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _twoPane ? _searchFocus.requestFocus() : _searchFocus.unfocus();
       _searchCtrl.clear();
       if (text.isNotEmpty) _onScan(text);
-    } else if (_isTouch) {
+    } else if (isTouchPlatform) {
       _searchFocus.unfocus(); // the on-screen keyboard covers the results
     }
   }
 
-  static bool get _isTouch =>
-      defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.android;
-
   /// Back to the search box, where that opens no on-screen keyboard. A scan
   /// does not need it ([ScanCatcher]); typing does.
   void _focusScanField() {
-    if (!_twoPane || _isTouch) return;
+    if (!_twoPane || isTouchPlatform) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_paying) _searchFocus.requestFocus();
     });
@@ -1371,7 +1367,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   }
                 },
               },
-              child: _scaffold(cart, paying),
+              // Keeps the keys coming through here with no field focused, as
+              // on a touch screen.
+              child: FocusScope(
+                autofocus: true,
+                child: _scaffold(cart, paying),
+              ),
             ),
           ),
         ),
@@ -1456,7 +1457,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             selectedAccount: _qrAccount,
             onAccountSelected: (a) => setState(() => _payAccountId = a.id),
             submitting: _submitting,
-            onScan: _onScan,
             onBack: _closePayment,
             // Not for a total that a scan has just changed: the button was
             // still showing the one before it.
@@ -1566,7 +1566,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     },
     onEditPrice: (l) => setState(() => _editingPriceId = l.productId),
     onCommitPrice: (l, v) => _commitPrice(l.productId, v),
-    onResetPrice: (l) => _cart.resetPrice(l.productId),
+    onResetPrice: (l) {
+      _cart.resetPrice(l.productId);
+      _clearWarn();
+    },
     subtotal: _subtotal,
     discount: _discount,
     discountField: CheckoutDiscountField(
@@ -1622,7 +1625,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final p = double.tryParse(value) ?? 0;
     final err = _cart.setPrice(productId, p);
     setState(() => _editingPriceId = null);
-    if (err != null) _warn(err);
+    err != null ? _warn(err) : _clearWarn();
   }
 
   ParkedBill _parkedBill(ParkedSaleRow pk) {

@@ -12,15 +12,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+/// A phone or tablet: its on-screen keyboard covers half the screen, so no
+/// field takes the focus unasked. Flutter web on iPad Safari reports iOS.
+bool get isTouchPlatform =>
+    defaultTargetPlatform == TargetPlatform.iOS ||
+    defaultTargetPlatform == TargetPlatform.android;
+
 /// Alignment for a tall form Dialog: top on touch platforms (iOS/Android —
 /// Flutter web on iPad Safari reports iOS), so a keyboard that reports no
 /// inset (floating/split) still leaves the top of the form visible; null
 /// (the default, centred) elsewhere.
 Alignment? formDialogAlignment() =>
-    defaultTargetPlatform == TargetPlatform.iOS ||
-            defaultTargetPlatform == TargetPlatform.android
-        ? Alignment.topCenter
-        : null;
+    isTouchPlatform ? Alignment.topCenter : null;
 
 class InstantKeyboardInset extends StatelessWidget {
   final Widget child;

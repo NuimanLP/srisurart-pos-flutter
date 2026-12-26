@@ -28,9 +28,8 @@ class AppColors {
   static const Color orangeLight = Color(0xFFFF7A35);
 
   // Next step: the main button's fill (white on it 4.91:1; on [orange] it is
-  // 3.43) and the same idea as text on a light page. Nothing else is orange.
+  // 3.43). Nothing else is orange.
   static const Color action = Color(0xFFC24A0E);
-  static const Color actionText = Color(0xFFA8480C);
 
   // Neutral
   static const Color white = Color(0xFFFFFFFF);

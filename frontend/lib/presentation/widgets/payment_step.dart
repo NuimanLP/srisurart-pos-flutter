@@ -8,10 +8,9 @@
 // leaves the confirm button disabled with the reason written on it.
 //
 // A physical keyboard types into the cash amount too (digits, numpad, ".",
-// Backspace). Enter never confirms, and a barcode scanner, which is a keyboard
-// that types very fast, does not change the amount: its code goes to
-// [PaymentStep.onScan], or without one a notice says it was not counted. F9
-// presses the confirm button.
+// Backspace). Enter never confirms; F9 presses the confirm button. A barcode
+// scanner is a keyboard too: the screen's [ScanCatcher] takes its code and puts
+// the amount back.
 //
 // The confirm button is pinned under a scrolling body, so it is always on
 // screen; at the iPad sizes nothing needs scrolling at all.
@@ -97,7 +96,6 @@ class PaymentStep extends StatefulWidget {
     this.selectedAccount,
     this.onAccountSelected,
     this.submitting = false,
-    this.onScan,
   });
 
   /// What the customer pays, after discount.
@@ -131,15 +129,11 @@ class PaymentStep extends StatefulWidget {
   /// The sale is being saved: nothing can be pressed.
   final bool submitting;
 
-  /// A barcode was scanned, with any method chosen, also while [submitting].
-  /// The caller must add the item or say why not.
-  final ValueChanged<String>? onScan;
-
   @override
   State<PaymentStep> createState() => _PaymentStepState();
 }
 
-class _PaymentStepState extends State<PaymentStep> {
+class _PaymentStepState extends State<PaymentStep> with ScanUndo {
   /// The cash text as of the last press. Presses build on this, not on
   /// `widget.cashText`, which only catches up at the next frame.
   late String _text = widget.cashText;
@@ -186,7 +180,6 @@ class _PaymentStepState extends State<PaymentStep> {
 
   @override
   void dispose() {
-    _burst.reset();
     _focus.dispose();
     super.dispose();
   }
@@ -198,14 +191,8 @@ class _PaymentStepState extends State<PaymentStep> {
   }
 
   void _quick(num v) {
-    _hideScanNotice();
     _replaceOnKey = true;
     _setText(cashAmountText(v));
-  }
-
-  void _tapKey(String key) {
-    _hideScanNotice();
-    _press(key);
   }
 
   void _press(String key) {
@@ -228,45 +215,26 @@ class _PaymentStepState extends State<PaymentStep> {
 
   // ── Physical keyboard ──
   //
-  // A scan puts the amount back to what it was before its first character.
   // What [ScanDetector] lets through as an amount is on screen, and only a press
   // of the confirm button records it.
 
-  String _textBefore = '';
-  bool _replaceBefore = true;
-
-  late final _burst = ScanDetector(
-    onStart: () {
-      _hideScanNotice();
-      _textBefore = _text;
-      _replaceBefore = _replaceOnKey;
-    },
-    onDetected: () {
-      _setText(_textBefore);
-      _replaceOnKey = _replaceBefore;
-      if (widget.onScan == null) setState(() => _scanNotice = true);
-    },
-    onCode: (code) => widget.onScan?.call(code),
-  );
-
-  /// Shown until the next key that counts.
-  bool _scanNotice = false;
-
-  void _hideScanNotice() {
-    _burst.reset();
-    if (_scanNotice) setState(() => _scanNotice = false);
+  @override
+  VoidCallback undoPoint() {
+    final (text, replace) = (_text, _replaceOnKey);
+    return () {
+      _setText(text);
+      _replaceOnKey = replace;
+    };
   }
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
     final down = event is KeyDownEvent;
     // Swallowed here, below the app's shortcuts, so that Enter does not press
-    // a focused button either. Tab still moves the focus, unless it ends a scan.
-    if (isScanTerminator(key)) {
-      final scan = down && _burst.terminator(event.timeStamp);
-      return scan || key != LogicalKeyboardKey.tab
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
+    // a focused button either.
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.f9) {
       if (down && _ready) _submit();
@@ -276,20 +244,13 @@ class _PaymentStepState extends State<PaymentStep> {
     final cash = widget.method == PaymentMethod.cash;
     if (key == LogicalKeyboardKey.backspace) {
       if (!cash) return KeyEventResult.ignored;
-      if (!_locked) _tapKey(cashKeyBackspace);
+      if (!_locked) _press(cashKeyBackspace);
       return KeyEventResult.handled;
     }
     final char = typedCharacter(event);
-    if (char == null) return KeyEventResult.ignored;
-    // On its own a space presses the focused button; inside a scan it does not.
-    if (char == ' ' && !_burst.isRunning(event.timeStamp)) {
-      return KeyEventResult.ignored;
-    }
-    if (down &&
-        !_burst.char(char, event.timeStamp, ScanInto.number) &&
-        cash &&
-        !_locked &&
-        RegExp(r'^[\d.]$').hasMatch(char)) {
+    // A space presses the focused button.
+    if (char == null || char == ' ') return KeyEventResult.ignored;
+    if (down && cash && !_locked && RegExp(r'^[\d.]$').hasMatch(char)) {
       _press(char);
     }
     return KeyEventResult.handled;
@@ -526,7 +487,7 @@ class _PaymentStepState extends State<PaymentStep> {
                               icon: k == cashKeyBackspace
                                   ? Icons.backspace_outlined
                                   : null,
-                              onTap: () => _tapKey(k),
+                              onTap: () => _press(k),
                             ),
                           ),
                         ],
@@ -566,10 +527,6 @@ class _PaymentStepState extends State<PaymentStep> {
         children: [
           _amountRow(
             'รับเงิน',
-            // In place of the label, so the keypad below does not move.
-            notice: _scanNotice
-                ? 'สแกนบาร์โค้ด ไม่นับเป็นเงิน' // agent ร่าง — owner approval
-                : null,
             _grouped(widget.cashText),
             key: const Key('cash-received'),
             color: empty ? tones.muted : scheme.onSurface,
@@ -593,15 +550,14 @@ class _PaymentStepState extends State<PaymentStep> {
     required Key key,
     required Color color,
     required double size,
-    String? notice,
   }) => Row(
     children: [
       Text(
-        notice ?? label,
+        label,
         style: TextStyle(
-          fontSize: notice == null ? 18 : 14,
+          fontSize: 18,
           fontWeight: FontWeight.w600,
-          color: notice == null ? color : AppTones.of(context).danger,
+          color: color,
         ),
       ),
       const SizedBox(width: 12),

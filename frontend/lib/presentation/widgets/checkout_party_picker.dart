@@ -2,7 +2,6 @@
 // over the whole list, so they take no room on the sell screen until needed.
 // Owned by CheckoutScreen.
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_tones.dart';
@@ -38,7 +37,7 @@ Future<MechanicRow?> pickMechanic(
       items: mechanics,
       icon: Icons.build,
       hint: 'ค้นหาช่าง / ชื่อเล่น / เบอร์…',
-      emptyText: 'ไม่พบช่าง — เพิ่มในเมนู "ช่าง"',
+      emptyText: 'ไม่พบช่าง — เพิ่มในเมนู "ลูกค้า·ช่าง"',
       title: (m) => m.nameTH ?? m.name,
       detail: (m) => m.shopName ?? m.phone ?? '',
       searched: (m) => [
@@ -89,9 +88,6 @@ class _PartyPickerState<T> extends State<_PartyPicker<T>> {
   Widget build(BuildContext context) {
     // Not on a touch screen: the list is already there, and the on-screen
     // keyboard would cover half of it.
-    final touch =
-        defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.android;
     return Dialog(
       alignment: formDialogAlignment(),
       insetAnimationDuration: Duration.zero,
@@ -107,7 +103,7 @@ class _PartyPickerState<T> extends State<_PartyPicker<T>> {
                 children: [
                   Expanded(
                     child: TextField(
-                      autofocus: !touch,
+                      autofocus: !isTouchPlatform,
                       style: const TextStyle(fontSize: 16),
                       decoration: InputDecoration(
                         hintText: widget.hint,

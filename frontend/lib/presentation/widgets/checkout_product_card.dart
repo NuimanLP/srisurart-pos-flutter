@@ -178,7 +178,7 @@ class CheckoutProductCard extends StatelessWidget {
                   ),
                 ),
               ),
-            // Favorite star — its own 40 px tap target (never the card's
+            // Favorite star — its own 48 px tap target (never the card's
             // add-to-cart); drawn after the veil so a sold-out item can be
             // starred.
             Positioned(
@@ -195,7 +195,7 @@ class CheckoutProductCard extends StatelessWidget {
             // Preview, only when there is a picture.
             if (previewUrl != null)
               Positioned(
-                top: posCardImageHeight - 40,
+                top: posCardImageHeight - 48,
                 right: 0,
                 child: Tooltip(
                   message: 'ดูรูป', // agent ร่าง
@@ -275,11 +275,11 @@ class CheckoutProductCard extends StatelessWidget {
     required Color disc,
     required VoidCallback onTap,
   }) => SizedBox(
-    width: 40,
-    height: 40,
+    width: 48,
+    height: 48,
     child: InkResponse(
       key: key,
-      radius: 20,
+      radius: 24,
       onTap: onTap,
       child: Center(
         child: DecoratedBox(

@@ -263,9 +263,21 @@ class _PriceField extends StatefulWidget {
 
 class _PriceFieldState extends State<_PriceField> {
   late final _ctrl = TextEditingController(text: widget.price.toString());
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    // Not autofocus: that gives way to a field that already has the focus,
+    // such as the search box.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
 
   @override
   void dispose() {
+    _focus.dispose();
     _ctrl.dispose();
     super.dispose();
   }
@@ -273,7 +285,7 @@ class _PriceFieldState extends State<_PriceField> {
   @override
   Widget build(BuildContext context) => TextField(
     controller: _ctrl,
-    autofocus: true,
+    focusNode: _focus,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     inputFormatters: moneyInputFormatters,
     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),

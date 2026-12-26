@@ -151,6 +151,10 @@ void main() {
       expect(networkUrl(tester, cardImage), '$_base/img/$_tenant/${_key}_t.webp');
 
       final preview = find.byKey(Key('pos-image-preview-${first.id}'));
+      final star = find.byKey(Key('fav-star-${first.id}'));
+      expect(tester.getSize(preview), const Size(48, 48));
+      expect(tester.getSize(star), const Size(48, 48));
+      expect(tester.getRect(star).overlaps(tester.getRect(preview)), isFalse);
       final pr = tester.getRect(preview);
       expect(pr.width, greaterThanOrEqualTo(40));
       expect(pr.height, greaterThanOrEqualTo(40));

@@ -17,6 +17,7 @@ import 'package:srisurart_pos/core/errors/pos_exception.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/core/utils/money.dart';
 import 'package:srisurart_pos/data/db/database.dart';
+import 'package:srisurart_pos/data/repositories/mechanics_repository.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
@@ -792,6 +793,134 @@ void main() {
       await settle(tester);
       expect(find.byType(PaymentStep), findsOneWidget);
       expect(e.sales.inputs, isEmpty);
+    });
+  });
+
+  for (final left in [1, 3, 6, 9]) {
+    testWidgets('a scan whose last $left characters come after the payment '
+        'step has closed is added whole', (tester) async {
+      await run(tester, (e) async {
+        final [a, b, ...] = inStock(e);
+        e.cart.add(a);
+        await settle(tester);
+        await openPayment(tester, PaymentMethod.qr);
+        final slow = e.sales.gate = Completer<void>();
+        await tester.tap(paymentConfirm);
+        await tester.pump();
+        final cut = b.partNo.length - left;
+        await typeKeys(tester, b.partNo.substring(0, cut), gap: scannerGap);
+        // Between two characters: the bill is saved and the step goes.
+        slow.complete();
+        for (
+          var i = 0;
+          i < 40 && find.byType(PaymentStep).evaluate().isNotEmpty;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          await tester.pump();
+        }
+        expect(find.byType(PaymentStep), findsNothing);
+        await typeKeys(tester, '${b.partNo.substring(cut)}\n', gap: scannerGap);
+        await waitFor(tester, find.text('ปิด'));
+        await tester.tap(find.text('ปิด'));
+        await settle(tester);
+        expect(bill(e), [(b.id, 1)]);
+        expect(typed(tester), '');
+      });
+    });
+  }
+
+  // ── iPad: the on-screen keyboard opens only for a box that was tapped ──
+
+  final ipad = TargetPlatformVariant.only(TargetPlatform.iOS);
+  FocusNode searchFocus(WidgetTester tester) =>
+      tester.widget<TextField>(checkoutSearch).focusNode!;
+
+  testWidgets('iPad: no keyboard on opening, nor after a picker', (
+    tester,
+  ) async {
+    await run(tester, (e) async {
+      expect(searchFocus(tester).hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.tap(checkoutSearch);
+      await settle(tester);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.tap(find.byKey(const Key('pick-customer')));
+      await settle(tester);
+      await tester.tap(find.byIcon(Icons.close).last);
+      await settle(tester);
+      expect(find.byType(Dialog), findsNothing);
+      expect(searchFocus(tester).hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+  }, variant: ipad);
+
+  testWidgets(
+    'a mouse and keyboard counter still starts in the search box',
+    (tester) async {
+      await run(tester, (e) async {
+        expect(searchFocus(tester).hasFocus, isTrue);
+      });
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets('iPad: the price box has the keyboard when it opens, also with '
+      'the search box in use', (tester) async {
+    await run(tester, (e) async {
+      final a = inStock(e).first;
+      e.cart.add(a);
+      await settle(tester);
+      // Without a mechanic the price is fixed.
+      final m = (await MechanicsRepository(e.db).getMechanics()).first;
+      await pickBillMechanic(tester, m.nameTH!);
+      searchFocus(tester).requestFocus();
+      await settle(tester);
+      // Not a tap, which would itself take the focus from the search box.
+      tester
+          .widget<OutlinedButton>(find.byKey(Key('cart-price-${a.id}')))
+          .onPressed!();
+      await settle(tester);
+      expect(searchFocus(tester).hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.enterText('${a.price + 1}');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+      expect(e.cart.state.single.price, a.price + 1);
+    });
+  }, variant: ipad);
+
+  testWidgets('the below-cost warning goes with the next valid price', (
+    tester,
+  ) async {
+    await run(tester, (e) async {
+      final a = inStock(e).first;
+      e.cart.add(a);
+      await settle(tester);
+      // Without a mechanic the price is fixed.
+      final m = (await MechanicsRepository(e.db).getMechanics()).first;
+      await pickBillMechanic(tester, m.nameTH!);
+      Future<void> price(double v) async {
+        await tester.tap(find.byKey(Key('cart-price-${a.id}')));
+        await settle(tester);
+        await tester.enterText(
+          find.widgetWithText(TextField, '${e.cart.state.single.price}'),
+          '$v',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await settle(tester);
+      }
+
+      final warning = find.textContaining('ห้ามขายต่ำกว่าทุน');
+      await price(a.cost - 1);
+      expect(warning, findsOneWidget);
+      await price(a.price + 1);
+      expect(warning, findsNothing);
+
+      await price(a.cost - 1);
+      await tester.tap(find.byKey(Key('cart-price-reset-${a.id}')));
+      await settle(tester);
+      expect(warning, findsNothing);
     });
   });
 }

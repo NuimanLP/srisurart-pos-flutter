@@ -247,7 +247,7 @@ void main() {
       await tester.tap(find.text('พักบิล'));
       await settle(tester);
       expect(
-        find.text('⏸ พักบิลแล้ว — กดที่แถบด้านบนเพื่อเรียกคืน'),
+        find.text('⏸ พักบิลแล้ว — กด "บิลที่พัก" เพื่อเรียกคืน'),
         findsOneWidget,
       );
       final box = tester.widget<Container>(

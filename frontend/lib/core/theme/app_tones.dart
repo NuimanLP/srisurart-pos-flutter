@@ -14,7 +14,6 @@ import 'app_colors.dart';
 class AppTones {
   const AppTones._({
     required this.muted,
-    required this.accent,
     required this.success,
     required this.warning,
     required this.danger,
@@ -25,9 +24,6 @@ class AppTones {
 
   /// Secondary text: labels, part numbers, timestamps, hints.
   final Color muted;
-
-  /// A link or text button that leads to the next step.
-  final Color accent;
 
   /// Money done, change, in stock.
   final Color success;
@@ -49,7 +45,6 @@ class AppTones {
 
   static const light = AppTones._(
     muted: AppColors.gray500,
-    accent: AppColors.actionText,
     success: AppColors.forestGreen,
     warning: AppColors.warningText,
     danger: AppColors.error,
@@ -60,7 +55,6 @@ class AppTones {
 
   static const dark = AppTones._(
     muted: AppColors.gray300,
-    accent: Color(0xFFFF9A5C),
     success: Color(0xFF8FD062),
     warning: AppColors.warningTextOnDark,
     danger: AppColors.errorTextOnDark,
