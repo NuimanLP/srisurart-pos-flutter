@@ -939,9 +939,6 @@ class _StockTabState extends State<_StockTab> {
                     ),
                     TextButton.icon(
                       key: const Key('products-clear-filters'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppTones.of(context).accent,
-                      ),
                       onPressed: _clearFilters,
                       icon: const Icon(Icons.filter_alt_off, size: 18),
                       label: const Text('ล้างตัวกรอง'),
@@ -2255,7 +2252,7 @@ Duration photoShrinkTimeout = productPhotoProcessTimeout;
 /// Under a field the photo's answer was unsure of or left blank.
 final _aiUnsureFill = AppColors.warning.withValues(alpha: 0.16);
 TextStyle _aiMarkStyle(BuildContext context) => TextStyle(
-  color: AppTones.of(context).accent,
+  color: AppTones.of(context).warning,
   fontWeight: FontWeight.w700,
 );
 
@@ -3685,8 +3682,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                     OutlinedButton.icon(
                       key: const Key('product-save-next'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTones.of(context).accent,
-                        side: BorderSide(color: AppTones.of(context).accent),
                         minimumSize: const Size(0, 48),
                       ),
                       onPressed: _saving || _photoBusy

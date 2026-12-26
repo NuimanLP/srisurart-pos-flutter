@@ -587,7 +587,6 @@ class _SuppliersTabState extends State<_SuppliersTab> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: const Key('supplier-new'),
-              style: TextButton.styleFrom(foregroundColor: AppTones.of(context).accent),
               onPressed: isDegraded ? null : () => _openAdd(null),
               icon: const Icon(Icons.add, size: 18),
               label: const Text('ซัพพลายเออร์ใหม่'), // agent ร่าง
