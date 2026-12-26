@@ -32,8 +32,8 @@ import '../widgets/thai_format.dart';
 enum _Period {
   today('วันนี้'),
   yesterday('เมื่อวาน'),
-  week('7 วันล่าสุด'),
-  month('30 วันล่าสุด'),
+  week('7 วัน'),
+  month('30 วัน'),
   day('เลือกวัน');
 
   final String label;
@@ -265,7 +265,7 @@ class _BillsScreenState extends State<BillsScreen> {
                 ],
               ),
               Wrap(
-                spacing: 8,
+                spacing: 6,
                 children: [
                   for (final p in _Period.values)
                     ChoiceChip(
@@ -274,7 +274,16 @@ class _BillsScreenState extends State<BillsScreen> {
                           ? const Icon(Icons.calendar_month, size: 18)
                           : null,
                       label: Text(p.label),
+                      labelStyle: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: _period == p
+                            ? theme.colorScheme.onSecondaryContainer
+                            : AppTones.of(context).muted,
+                      ),
                       showCheckmark: false,
+                      // 48 px to touch; Safari on an iPad says it is a Mac.
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      visualDensity: VisualDensity.standard,
                       selected: _period == p,
                       onSelected: (_) => _setPeriod(p),
                     ),

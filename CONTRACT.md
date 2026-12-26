@@ -150,6 +150,7 @@ The other nine are **stubs that `throw UnimplementedError('<name>: pending <agen
 
 | File | Class | Methods |
 |---|---|---|
+| `bills_repository.dart` | `BillsRepository` (API build: `ApiBillsRepository`) | `Future<BillList> getBills({from, to, askServer})` — read-only; from inclusive, to exclusive; Drift build = local bills, API build = `GET /sales` + `GET /returns` (all pages) merged with this device's unsent work, or the local bills with `localOnly: true` when the server does not answer |
 | `movements_repository.dart` | `MovementsRepository` | `Future<List<MovementRow>> getMovements()`; `Future<MovementRow> addMovement({productId,partNo,name,delta,type,note?,stockAfter})` |
 | `suppliers_repository.dart` | `SuppliersRepository` | `getSuppliers()`; `getSuppliersForProduct(productId)`; `addSupplier({productId,name,unitCost,freight=0})`; `updateSupplier(id,{...Value patches})`; `deleteSupplier(id)` |
 | `settings_repository.dart` | `SettingsRepository` | `Future<SettingsRowData> getSettings()`; `Stream<SettingsRowData> watchSettings()`; `Future<void> updateSettings(SettingsRowCompanion patch)` |
@@ -250,6 +251,7 @@ unwired.
 | `QuotesRepository` | `RepositoryProvider<QuotesRepository>` |
 | `ParkedRepository` | `RepositoryProvider<ParkedRepository>` |
 | `FavoritesRepository` | `RepositoryProvider<FavoritesRepository>` |
+| `BillsRepository` | `RepositoryProvider<BillsRepository>` |
 | `MovementsRepository` | `RepositoryProvider<MovementsRepository>` |
 | `SuppliersRepository` | `RepositoryProvider<SuppliersRepository>` |
 | `SettingsRepository` | `RepositoryProvider<SettingsRepository>` |
@@ -301,6 +303,7 @@ never inline in `build`.
 | `vehicle_search_screen.dart` | `VehicleSearchScreen` | `/vehicle-search` (`vehicleSearch`) | — |
 | `customers_screen.dart` | `CustomersScreen` | `/customers` (`customers`) | — |
 | `mechanics_screen.dart` | `MechanicsScreen` | `/mechanics` (`mechanics`) | credit-payment intake, credit statement A4 print (`MechanicStatementA4View`, `widgets/mechanic_statement_a4.dart`; total = `creditBalance`, allocation in `domain/reports/credit_statement.dart`) |
+| `bills_screen.dart` | `BillsScreen` | `/bills` (`bills`) | Read-only list of a day's (or the last 7 / 30 days') bills + bill detail; reprint = `showReceiptDialog(ReceiptData.copy(…))`: stored figures only, marked `สำเนา`, no sale-done banner; cash received, change, cashier and points balance are not stored, so not printed |
 | `returns_screen.dart` | `ReturnsScreen` | `/returns` (`returns`) | credit-note view, `SalePhotoStrip` in the refund detail (`widgets/sale_photo_strip.dart`) |
 | `quotes_screen.dart` | `QuotesScreen` | `/quotes` (`quotes`) | QuotesManager (list/filter/convert/edit/duplicate/CSV/purge), Quote A4 preview |
 | `reports_screen.dart` | `ReportsScreen` | `/reports` (`reports`) | KPIs, top products, by-category, bill sheet (`showSaleBillSheet`: header + `SalePhotoStrip`) |
@@ -319,7 +322,7 @@ the others (in the top bar when the window is under 480 px tall or the on-screen
 | Place | Screens, in switcher order |
 |---|---|
 | ขาย | `/` ขายสินค้า · `/vehicle-search` ค้นหารุ่น |
-| บิล | `/returns` คืนสินค้า · `/quotes` ใบเสนอราคา |
+| บิล | `/bills` บิลทั้งหมด · `/returns` คืนสินค้า · `/quotes` ใบเสนอราคา |
 | สินค้า | `/products` สินค้า/สต็อก · `/purchase-orders` สั่งซื้อ |
 | ลูกค้า·ช่าง | `/mechanics` ช่าง (whoever owes first, largest balance on top) · `/customers` ลูกค้า |
 | ร้านวันนี้ | `/cash-drawer` ลิ้นชัก + the shift state (`ShiftsRepository.watchShiftOpen`; not on a back-office session) · `/reports` รายงาน · `/sales-tax` ภาษีขาย · `/owner-review` รอเจ้าของ; its menu icon carries the `needsOwner` count plus the รอตรวจ count (`ReviewCountCubit`) |
@@ -422,6 +425,7 @@ through `csvSafe` before quote-escaping. ID/doc numbers come ONLY from `ids.dart
 | `AppRoutes.vehicleSearch` | `/vehicle-search` |
 | `AppRoutes.customers` | `/customers` |
 | `AppRoutes.mechanics` | `/mechanics` |
+| `AppRoutes.bills` | `/bills` |
 | `AppRoutes.returns` | `/returns` |
 | `AppRoutes.quotes` | `/quotes` |
 | `AppRoutes.reports` | `/reports` |

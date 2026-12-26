@@ -261,6 +261,8 @@ void main() {
       await pump(
         t,
         size: size,
+        // Safari on an iPad reports a Mac, where chips are small by default.
+        theme: ThemeData(platform: TargetPlatform.macOS),
         _FakeBills([
           BillEntry(
             SaleWithItems(s, [
@@ -270,6 +272,13 @@ void main() {
         ]),
       );
       expect(find.text('฿12,345,678.25'), findsOneWidget);
+      for (final p in ['today', 'yesterday', 'week', 'month', 'day']) {
+        expect(
+          t.getSize(find.byKey(Key('bills-$p'))).height,
+          greaterThanOrEqualTo(44),
+          reason: p,
+        );
+      }
       await t.tap(card('LONG'));
       await t.pumpAndSettle();
       expect(find.byKey(const Key('bill-reprint')), findsOneWidget);

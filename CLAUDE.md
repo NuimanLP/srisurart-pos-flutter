@@ -112,7 +112,7 @@ pnpm test:e2e
 frontend/
   lib/
     core/
-      router/app_router.dart   ← GoRouter + AppRoutes (14 shell routes + /login). ShellRoute → AppShell.
+      router/app_router.dart   ← GoRouter + AppRoutes (15 shell routes + /login). ShellRoute → AppShell.
       theme/                   ← navy/orange brand, Sarabun (Thai) + Barlow type
       utils/                   ← newUuid/newIdempotencyKey/docNo (ids.dart), baht/round2/pointsFor (money.dart),
                                  csvSafe (csv_safe.dart)
@@ -128,12 +128,12 @@ frontend/
                                  (ADR-0010). Opt-in: --dart-define=USE_API_WRITES=true
     domain/models/aggregates.dart  ← SaleWithItems/… read aggregates + input DTOs (SaleInput…)
     presentation/
-      repositories/repository_providers.dart ← flutter_bloc RepositoryProvider tree (25 entries:
-                                 20 repos incl. AuthRepository and PaymentAccountsRepository, +
+      repositories/repository_providers.dart ← flutter_bloc RepositoryProvider tree (26 entries:
+                                 22 repos incl. AuthRepository, PaymentAccountsRepository and BillsRepository, +
                                  ApiClient/BootstrapService/DocCounterSeeder/SyncFacade) — recounted
-                                 2026-10-10; `useApi` swaps in the #56 API repos
+                                 2026-12-26; `useApi` swaps in the #56 API repos
       blocs/                    ← Cubits (ThemeMode, FontScale, UiZoom, PendingQuote, Cart, ReviewCount)
-      screens/                  ← 14 screen files; the menu groups them into 5 places + ตั้งค่า
+      screens/                  ← 15 screen files; the menu groups them into 5 places + ตั้งค่า
                                  (widgets/place_nav.dart, CONTRACT §5)
       widgets/                  ← shared UI kit + AppShell nav + sub-views (receipt, A4 quote,
                                   label printer, closing report)
