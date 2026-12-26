@@ -82,6 +82,12 @@ x-app-env: &app-env
   # Sale photo evidence (10_SALE_PHOTO_EVIDENCE.md §5.3): api writes and reads them
   # (PUT/GET /sales/:saleId/photos…). 🔴 nginx never mounts this volume — the photos are private.
   SALE_PHOTOS_DIR: /app/sale-photos
+  # AI field suggestion for the add-product form (02_API_SCREENS.md §3.2.1). All blank = OFF, which
+  # is what a host that never heard of these keys gets. A bad value also means off + one boot
+  # warning, never a crash. Only the api reads them.
+  AI_OLLAMA_URL: ${AI_OLLAMA_URL:-}
+  AI_OLLAMA_MODEL: ${AI_OLLAMA_MODEL:-}
+  AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-}
 
 # Only api-1 carries `build:`; every other process reuses the image it produced
 # (parallel builds of one tag race on the name).

@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/utils/product_photo.dart';
+import 'package:srisurart_pos/core/utils/unmirrored_jpeg.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api_products_repository.dart';
 import 'package:srisurart_pos/data/repositories/auth_repository.dart';
@@ -288,5 +289,25 @@ void main() {
       // The re-encoded JPEG carries no orientation of its own to apply twice.
       expect(img.decodeJpgExif(out)?.imageIfd.orientation, isNull);
     });
+  });
+
+  testWidgets('unmirroredJpeg: a mirrored webcam photo shrinks the right way round',
+      (tester) async {
+    await tester.runAsync(() async {
+      // Left half red, right half blue, as the web camera stored it.
+      final stored = img.Image(width: 300, height: 100);
+      img.fillRect(stored, x1: 0, y1: 0, x2: 149, y2: 99, color: img.ColorRgb8(255, 0, 0));
+      img.fillRect(stored, x1: 150, y1: 0, x2: 299, y2: 99, color: img.ColorRgb8(0, 0, 255));
+
+      final out = await shrinkProductPhoto(unmirroredJpeg(img.encodeJpg(stored)));
+      final frame = await (await ui.instantiateImageCodec(out)).getNextFrame();
+      expect([frame.image.width, frame.image.height], [300, 100]);
+      final px = (await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      final left = px.getUint32(4 * (50 * 300 + 50));
+      expect((left >> 8) & 0xFF, greaterThan(200)); // blue on the left now
+      expect(left >> 24, lessThan(60));
+    });
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]);
+    expect(unmirroredJpeg(png), png);
   });
 }

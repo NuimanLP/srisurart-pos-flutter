@@ -38,6 +38,10 @@ class SalesRepository {
   /// locally in one transaction and never parks one.
   bool get hasParkedAttempt => false;
 
+  /// True while [saveSale] would refuse every bill because no shift is open.
+  /// The Drift build sells without a shift, so never here.
+  Stream<bool> watchBlockedByNoShift() => Stream.value(false);
+
   /// Transactional. Returns the persisted SaleRow. Throws a Thai 'สต็อกไม่พอ…'
   /// error (and rolls back) on insufficient stock.
   Future<SaleRow> saveSale(SaleInput input) async {
