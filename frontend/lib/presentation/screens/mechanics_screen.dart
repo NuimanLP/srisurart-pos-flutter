@@ -742,6 +742,7 @@ class _MechanicListHeader extends StatelessWidget {
           SizedBox(width: 64, child: Text('รหัส', style: style)),
           cell('ชื่อช่าง', 3),
           cell('อู่ / ร้าน', 2),
+          const SizedBox(width: 6),
           SizedBox(
             width: _MechanicRowTile.phoneWidth,
             child: Text('เบอร์โทร', maxLines: 1, style: style),
@@ -976,6 +977,7 @@ class _MechanicRowTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            const SizedBox(width: 6),
             SizedBox(
               width: phoneWidth,
               child: FittedBox(

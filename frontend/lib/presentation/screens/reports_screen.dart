@@ -1407,6 +1407,7 @@ class _RecentRow extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
+            flex: 3, // the date stays on one line in the narrow iPad column
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -1467,6 +1468,7 @@ class _RecentRow extends StatelessWidget {
           // 390px on a six-figure sale — Flexible + ellipsis lets it shrink
           // instead of forcing the Row to overflow.
           Expanded(
+            flex: 2,
             child: Text(
               baht(s.total),
               textAlign: TextAlign.right,
