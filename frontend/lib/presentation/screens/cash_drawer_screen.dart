@@ -309,11 +309,19 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
       : ServerErrorResolver.resolveCounterError(e);
 
   /// A money box that a barcode scan cannot fill or submit.
-  Widget _moneyBox(TextEditingController controller, Widget field) => ScanGuard(
+  Widget _moneyBox(TextEditingController controller, Widget field) =>
+      // agent ร่าง — owner approval
+      _scanSafe(controller, 'นี่คือบาร์โค้ด ไม่ใช่จำนวนเงิน', field);
+
+  Widget _scanSafe(
+    TextEditingController controller,
+    String notice,
+    Widget field,
+  ) => ScanGuard(
     controller: controller,
     onScan: (_) {
       setState(() {}); // whatever is computed from the amount, back too
-      _toast('นี่คือบาร์โค้ด ไม่ใช่จำนวนเงิน'); // agent ร่าง — owner approval
+      _toast(notice);
     },
     child: field,
   );
@@ -771,13 +779,20 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                         onSubmitted: (_) => _handleAddEntry(d),
                       ),
                     );
-                    final note = TextField(
-                      controller: _noteCtl,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        hintText: 'หมายเหตุ เช่น จ่ายซัพ / เติมทอน / ค่าน้ำมัน',
+                    // A scan ends in Enter, which would save the entry.
+                    final note = _scanSafe(
+                      _noteCtl,
+                      // agent ร่าง — owner approval
+                      'นี่คือบาร์โค้ด ไม่ใช่หมายเหตุ',
+                      TextField(
+                        controller: _noteCtl,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          hintText:
+                              'หมายเหตุ เช่น จ่ายซัพ / เติมทอน / ค่าน้ำมัน',
+                        ),
+                        onSubmitted: (_) => _handleAddEntry(d),
                       ),
-                      onSubmitted: (_) => _handleAddEntry(d),
                     );
                     final add = AppButton.secondary(
                       label: '+ เพิ่ม',

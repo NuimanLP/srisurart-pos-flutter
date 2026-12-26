@@ -20,6 +20,7 @@ import 'support/scan_keys.dart';
 
 const _codes = ['8850999321017', '04465-0K240'];
 const _notice = 'นี่คือบาร์โค้ด ไม่ใช่จำนวนเงิน';
+const _noteHint = 'หมายเหตุ เช่น จ่ายซัพ / เติมทอน / ค่าน้ำมัน';
 
 void main() {
   setUpAll(() {
@@ -117,6 +118,21 @@ void main() {
       });
     });
 
+    testWidgets('scan $code in the note: nothing is saved, the note is kept', (
+      tester,
+    ) async {
+      await run(tester, openShift: true, (db) async {
+        await tester.enterText(box('จำนวนเงิน'), '50');
+        await tester.enterText(box(_noteHint), 'ค่าน้ำ');
+        await settle(tester);
+        await typeKeys(tester, code, 8);
+        await settle(tester);
+        expect(await db.select(db.drawerEntries).get(), isEmpty);
+        expect(textOf(tester, box(_noteHint)), 'ค่าน้ำ');
+        expect(find.text('นี่คือบาร์โค้ด ไม่ใช่หมายเหตุ'), findsOneWidget);
+      });
+    });
+
     testWidgets('scan $code in the counted-cash box: the count is unchanged', (
       tester,
     ) async {
@@ -154,6 +170,19 @@ void main() {
       await typeKeys(tester, '1500', 90);
       await settle(tester);
       expect((await db.select(db.drawerEntries).get()).single.amount, 1500);
+    });
+  });
+
+  testWidgets('a note typed by hand, then Enter, saves the entry', (
+    tester,
+  ) async {
+    await run(tester, openShift: true, (db) async {
+      await tester.enterText(box('จำนวนเงิน'), '50');
+      await tester.enterText(box(_noteHint), '');
+      await typeKeys(tester, 'fuel', 90);
+      await settle(tester);
+      final saved = (await db.select(db.drawerEntries).get()).single;
+      expect((saved.amount, saved.note), (50, 'fuel'));
     });
   });
 

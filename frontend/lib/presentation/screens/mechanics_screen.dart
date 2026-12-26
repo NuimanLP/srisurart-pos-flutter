@@ -54,7 +54,7 @@ class MechanicsScreen extends StatefulWidget {
 
 class _MechanicsScreenState extends State<MechanicsScreen> {
   String _search = '';
-  String _tab = 'all'; // 'all' | 'overdue'
+  String? _tab; // 'all' | 'overdue'; null until one is tapped
   String? _selectedId;
 
   // Created in initState/_refresh — never inline in build.
@@ -187,7 +187,12 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
         .where((m) => m.creditBalance > m.creditLimit && m.creditLimit > 0)
         .length;
     final overdueCount = mechanics.where((m) => m.creditBalance > 0).length;
-    final visible = _tab == 'overdue'
+    // Opens on whoever owes. A search looks through everyone, so a mechanic who
+    // owes nothing is not reported as missing.
+    final tab =
+        _tab ??
+        (overdueCount > 0 && _search.trim().isEmpty ? 'overdue' : 'all');
+    final visible = tab == 'overdue'
         ? filtered.where((m) => m.creditBalance > 0).toList()
         : filtered;
 
@@ -268,12 +273,12 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
               children: [
                 _TabButton(
                   label: 'ทั้งหมด (${mechanics.length})',
-                  active: _tab == 'all',
+                  active: tab == 'all',
                   onTap: () => setState(() => _tab = 'all'),
                 ),
                 _TabButton(
                   label: 'มียอดค้าง ($overdueCount)',
-                  active: _tab == 'overdue',
+                  active: tab == 'overdue',
                   onTap: () => setState(() => _tab = 'overdue'),
                 ),
               ],
@@ -368,7 +373,9 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
       context: context,
       builder: (_) => _MechanicFormDialog(editing: editing, repo: repo),
     );
-    if (saved == true) _refresh();
+    if (saved != true) return;
+    if (editing == null) _tab = 'all'; // a new mechanic owes nothing
+    _refresh();
   }
 
   Future<void> _remove(MechanicRow m) async {
