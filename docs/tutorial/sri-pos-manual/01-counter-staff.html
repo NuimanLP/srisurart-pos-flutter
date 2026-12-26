@@ -58,7 +58,7 @@
   <table class="grid">
     <tr><th>เมนู</th><th>หน้าในหมวด (แถบสลับด้านบน)</th></tr>
     <tr><td><span class="ui ghost">ขาย</span></td><td><span class="ui ghost">ขายสินค้า</span> · <span class="ui ghost">ค้นหารุ่น</span></td></tr>
-    <tr><td><span class="ui ghost">บิล</span></td><td><span class="ui ghost">คืนสินค้า</span> · <span class="ui ghost">ใบเสนอราคา</span></td></tr>
+    <tr><td><span class="ui ghost">บิล</span></td><td><span class="ui ghost">บิลทั้งหมด</span> · <span class="ui ghost">คืนสินค้า</span> · <span class="ui ghost">ใบเสนอราคา</span></td></tr>
     <tr><td><span class="ui ghost">สินค้า</span></td><td><span class="ui ghost">สินค้า/สต็อก</span> · <span class="ui ghost">สั่งซื้อ</span></td></tr>
     <tr><td><span class="ui ghost">ลูกค้า·ช่าง</span></td><td><span class="ui ghost">ช่าง</span> · <span class="ui ghost">ลูกค้า</span></td></tr>
     <tr><td><span class="ui ghost">ร้านวันนี้</span></td><td><span class="ui ghost">ลิ้นชัก</span> · <span class="ui ghost">รายงาน</span> · <span class="ui ghost">ภาษีขาย</span> · <span class="ui ghost">รอเจ้าของ</span> (ตัวเลขแดงบนเมนู = งานที่รอเจ้าของ)</td></tr>
@@ -262,7 +262,7 @@
     <li>ปุ่ม <span class="ui ghost">ถ่ายรูปหลักฐานสินค้า</span> ใต้แถบขายสำเร็จ (API build) — ไม่บังคับ ดูหัวข้อ 4.1</li>
     <li>กด <span class="ui">พิมพ์ใบเสร็จ</span> → หน้าต่างพิมพ์ของเครื่อง หรือ <span class="ui ghost">ปิด</span> เพื่อเริ่มบิลถัดไป</li>
   </ul>
-  <div class="note warn"><span class="nt">พิมพ์ใบเสร็จซ้ำไม่ได้</span>หน้าต่างใบเสร็จขึ้นครั้งเดียวหลังบันทึกบิล — ไม่มีเมนูพิมพ์ใบเสร็จย้อนหลัง ถ้าลูกค้าต้องการใบเสร็จ ให้กด <span class="ui">พิมพ์ใบเสร็จ</span> ก่อนกด <span class="ui ghost">ปิด</span> (เลขบิลยังดูได้ในหน้า <span class="ui ghost">คืนสินค้า</span> และ <span class="ui ghost">รายงาน</span> → รายการล่าสุด)</div>
+  <div class="note"><span class="nt">พิมพ์ใบเสร็จซ้ำ</span>เมนู <span class="ui ghost">บิล</span> → <span class="ui ghost">บิลทั้งหมด</span> → เลือกวันหรือค้นเลขที่บิล / ชื่อลูกค้า / ชื่อช่าง → แตะบิล → <span class="ui">พิมพ์ใบเสร็จซ้ำ</span> บนกระดาษมีคำว่า สำเนา และไม่มียอดรับเงินกับเงินทอน เพราะระบบไม่ได้เก็บสองยอดนี้</div>
   <div class="runfoot"><span>ภาค 01 · พนักงานหน้าร้าน</span><span class="pagenum">5</span></div>
 </section>
 
@@ -482,7 +482,7 @@
     <tr><td><span class="msg">คำขอก่อนหน้ากำลังดำเนินการ กรุณารอสักครู่</span></td><td>บิลเดิมยังบันทึกไม่เสร็จ</td><td>รอ แล้วกดใหม่ — ระบบไม่ขายซ้ำ</td></tr>
     <tr><td><span class="msg">ลิ้นชักปิดแล้ว ไม่สามารถบันทึกรายการเงินเพิ่มได้</span> / <span class="msg">ปิดลิ้นชักแล้ว — ไม่สามารถบันทึกรายการเงินเพิ่มได้</span></td><td>ปิดกะแล้ว</td><td>บันทึกหลังปิดกะไม่ได้ — ถ้าจะขายต่อ ให้เปิดกะใหม่ด้วยการ์ด <span class="msg">เปิดกะใหม่</span> (หัวข้อ 7)</td></tr>
     <tr><td><span class="msg">บิลนี้ไม่ได้อยู่ในกะที่เปิดอยู่ ยกเลิกบิลไม่ได้ กรุณาทำรายการคืนสินค้า (ใบลดหนี้) แทน</span></td><td>ยกเลิกบิลของกะก่อน</td><td>ใช้การคืนสินค้าแทน</td></tr>
-    <tr><td><span class="msg">บิลนี้มีใบลดหนี้แล้ว ไม่สามารถยกเลิกบิลได้</span></td><td>บิลเคยคืนบางส่วนแล้ว</td><td>คืนรายการที่เหลือแทนการยกเลิก</td></tr>
+    <tr><td><span class="msg">บิลนี้มีการคืนสินค้าแล้ว ไม่สามารถยกเลิกได้</span></td><td>บิลเคยคืนบางส่วนแล้ว</td><td>คืนรายการที่เหลือแทนการยกเลิก</td></tr>
     <tr><td><span class="msg">ยังมี {N} รายการติดปัญหา / ค้างส่ง — ต้องส่งเข้าระบบให้หมดก่อนปิดกะ</span></td><td>คิวรอส่งยังไม่ว่าง</td><td>รอออนไลน์ให้ส่งหมด / เจ้าของร้านจัดการที่ <span class="ui ghost">รอเจ้าของ</span></td></tr>
     <tr><td><span class="msg">กรุณาเข้าสู่ระบบ</span> หรือกลับมาหน้าเข้าสู่ระบบเอง</td><td>session หมดอายุ (ทุกวัน 04:00)</td><td>เข้าสู่ระบบใหม่</td></tr>
     <tr><td><span class="msg">เครื่องนี้ยังมีงานของร้านเดิมค้างอยู่ (รายการค้างส่ง ชำระเครดิตค้างส่ง หรือบิลพัก) …</span></td><td>เข้าสู่ระบบด้วยบัญชีของ<strong>อีกร้าน</strong> บนเครื่องที่ยังมีงานของร้านเดิมค้าง</td><td>เข้าสู่ระบบร้านเดิม ส่งหรือยกเลิกรายการค้างให้หมดก่อน — ระบบไม่ล้างข้อมูลร้านเดิมทิ้ง</td></tr>

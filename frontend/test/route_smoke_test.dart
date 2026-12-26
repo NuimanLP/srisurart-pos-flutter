@@ -42,6 +42,7 @@ import 'package:srisurart_pos/presentation/widgets/font_scale_controller.dart';
 import 'package:srisurart_pos/presentation/blocs/ui_zoom_cubit.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 import 'package:srisurart_pos/presentation/widgets/theme_controller.dart';
+import 'package:srisurart_pos/presentation/screens/bills_screen.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/screens/purchase_orders_screen.dart';
@@ -74,6 +75,7 @@ final List<_ScreenCase> _screens = [
   _ScreenCase('mechanics', () => const MechanicsScreen()),
   _ScreenCase('quotes', () => const QuotesScreen()),
   _ScreenCase('reports', () => const ReportsScreen()),
+  _ScreenCase('bills', () => const BillsScreen()),
   _ScreenCase('returns', () => const ReturnsScreen()),
   _ScreenCase('settings', () => const SettingsScreen()),
   _ScreenCase('cash_drawer', () => const CashDrawerScreen()),
