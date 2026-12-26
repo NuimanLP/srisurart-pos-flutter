@@ -38,8 +38,8 @@ class SalesRepository {
   /// locally in one transaction and never parks one.
   bool get hasParkedAttempt => false;
 
-  /// The id of the bill this page sent last, while its result is unknown.
-  String? get unclearSentHere => null;
+  /// Whether the bill [id] was sent and its result is unknown.
+  bool isUnclear(String id) => false;
 
   /// [hasParkedAttempt] as the device has it stored, whichever tab or page put
   /// it there; a read that fails counts as yes.

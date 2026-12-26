@@ -119,10 +119,11 @@ class CartCubit extends Cubit<List<CartLine>> {
   /// What a save has to say that ended after its screen was left.
   ({String text, bool sold})? saveNote;
 
-  /// The id under which this very bill was sent, when its answer was lost
-  /// (`SalesRepository.unclearSale`). The goods alone do not tell it from the
-  /// next customer's. Goes with the lines, like the draft.
-  String? unclearBill;
+  /// The id under which these very lines were last sent ([SaleInput.id]), set
+  /// before they go out: whatever is said later of a bill concerns this cart only
+  /// when it is this one. The goods do not tell: the next customer may buy the
+  /// same. Goes as soon as the lines are others.
+  String? sentAs;
 
   /// Locks the bill; returns its lines, which [endSaving] wants back.
   List<CartLine> startSaving(CheckoutDraft draft) {
@@ -145,7 +146,7 @@ class CartCubit extends Cubit<List<CartLine>> {
 
   void clear() {
     _quoteId = null;
-    unclearBill = null;
+    sentAs = null;
     _draft = null;
     _saving = null;
     emit(const []);
@@ -161,8 +162,13 @@ class CartCubit extends Cubit<List<CartLine>> {
 
   void setLines(List<CartLine> lines, {String? quoteId}) {
     _quoteId = quoteId;
-    unclearBill = null;
+    sentAs = null;
     _draft = null;
+    emit(lines);
+  }
+
+  void _change(List<CartLine> lines) {
+    sentAs = null;
     emit(lines);
   }
 
@@ -175,12 +181,12 @@ class CartCubit extends Cubit<List<CartLine>> {
       return 'สต็อก "${p.name}" เหลือเพียง ${p.stock} ชิ้น';
     }
     if (existing != null) {
-      emit([
+      _change([
         for (final i in state)
           i.productId == p.id ? i.copyWith(qty: newQty) : i,
       ]);
     } else {
-      emit([
+      _change([
         ...state,
         CartLine(
           productId: p.id,
@@ -200,13 +206,13 @@ class CartCubit extends Cubit<List<CartLine>> {
   /// Set qty; qty<=0 removes the line. Returns an error when over stock.
   String? setQty(String productId, int qty, ProductRow? product) {
     if (qty <= 0) {
-      emit(state.where((i) => i.productId != productId).toList());
+      _change(state.where((i) => i.productId != productId).toList());
       return null;
     }
     if (product != null && qty > product.stock) {
       return 'สต็อก "${product.name}" เหลือเพียง ${product.stock} ชิ้น';
     }
-    emit([
+    _change([
       for (final i in state)
         i.productId == productId ? i.copyWith(qty: qty) : i,
     ]);
@@ -220,7 +226,7 @@ class CartCubit extends Cubit<List<CartLine>> {
     if (newPrice < item.cost) {
       return 'ราคา ฿$newPrice ต่ำกว่าทุน ฿${item.cost} — ห้ามขายต่ำกว่าทุน';
     }
-    emit([
+    _change([
       for (final i in state)
         i.productId == productId ? i.copyWith(price: newPrice) : i,
     ]);
@@ -228,7 +234,7 @@ class CartCubit extends Cubit<List<CartLine>> {
   }
 
   void resetPrice(String productId) {
-    emit([
+    _change([
       for (final i in state)
         i.productId == productId ? i.copyWith(price: i.originalPrice) : i,
     ]);

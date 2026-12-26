@@ -21,6 +21,7 @@ import 'package:srisurart_pos/data/repositories/mechanics_repository.dart';
 import 'package:srisurart_pos/data/repositories/parked_repository.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
+import 'package:srisurart_pos/data/repositories/settings_repository.dart';
 import 'package:srisurart_pos/data/repositories/shifts_repository.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
@@ -34,6 +35,15 @@ import 'package:srisurart_pos/presentation/widgets/receipt_view.dart';
 import 'support/checkout_actions.dart';
 import 'support/fake_sales_server.dart';
 
+class _Settings extends SettingsRepository {
+  _Settings(super.db);
+  var broken = false;
+
+  @override
+  Future<SettingsRowData> getSettings() async =>
+      broken ? throw Exception('settings') : super.getSettings();
+}
+
 void main() {
   setUpAll(() {
     SharedPreferences.setMockInitialValues({});
@@ -45,6 +55,8 @@ void main() {
   late CartCubit cart;
   late FakeSalesServer server;
   late DateTime clock;
+  late ApiSalesRepository till;
+  late _Settings settings;
   late ProductRow a, b;
   late ValueNotifier<bool> onSellScreen;
 
@@ -68,21 +80,22 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     cart = CartCubit();
     onSellScreen = ValueNotifier(true);
+    settings = _Settings(db);
+    till = ApiSalesRepository(
+      api: ApiClient(
+        baseUrl: 'http://server.test',
+        httpClient: MockClient(server.handle),
+      ),
+      db: db,
+      drift: SalesRepository(db),
+      now: () => clock,
+    );
     await tester.pumpWidget(
       MultiRepositoryProvider(
         providers: [
           ...repositoryProviders(db),
-          RepositoryProvider<SalesRepository>.value(
-            value: ApiSalesRepository(
-              api: ApiClient(
-                baseUrl: 'http://server.test',
-                httpClient: MockClient(server.handle),
-              ),
-              db: db,
-              drift: SalesRepository(db),
-              now: () => clock,
-            ),
-          ),
+          RepositoryProvider<SalesRepository>.value(value: till),
+          RepositoryProvider<SettingsRepository>.value(value: settings),
         ],
         child: MultiBlocProvider(
           providers: [
@@ -229,6 +242,70 @@ void main() {
       expect(server.sentPairs, hasLength(2));
     });
   });
+
+  // Bill A is put off; offline, a sale of other goods then fails before it is
+  // sent. What is found out about A afterwards does not concern that cart.
+  for (final (why, broken) in <(String, Future<void> Function())>[
+    (
+      'no open shift',
+      () => db
+          .update(db.shifts)
+          .write(const ShiftsCompanion(isActive: Value(false))),
+    ),
+    (
+      'out of stock',
+      () => db
+          .update(db.products)
+          .write(const ProductsCompanion(stock: Value(0))),
+    ),
+    ('no offline numbers', () async {}),
+    ('settings', () async => settings.broken = true),
+  ]) {
+    for (final recorded in [true, false]) {
+      testWidgets('another cart failed ($why), then the first bill is found '
+          '${recorded ? 'recorded' : 'not recorded'}: that cart is untouched', (
+        tester,
+      ) async {
+        await run(tester, () async {
+          late http.Request first;
+          server.nextPost = (req) {
+            first = req;
+            return lost(req);
+          };
+          await sell(tester, a);
+          await press(tester, 'ไว้ทีหลัง');
+          till.isOffline = true;
+          cart.add(b);
+          await wait(tester);
+          await openPayment(tester, PaymentMethod.qr);
+          await broken();
+          await confirmPayment(tester);
+          await wait(tester);
+          expect(dialog, findsNothing); // its own reason, not A's question
+          await press(tester, 'ตกลง');
+          final lines = [...cart.state];
+          expect(bill(), [b.id]);
+          expect(server.posts, hasLength(1));
+
+          till.isOffline = false;
+          settings.broken = false;
+          clock = clock.add(ApiSalesRepository.notRunningAfter);
+          if (recorded) server.post(first);
+          await press(tester, 'ตรวจสอบบิล');
+          if (recorded) {
+            expect(find.byType(ReceiptView), findsOneWidget);
+          } else {
+            expect(
+              find.textContaining('ไว้ใน "บิลที่พัก" แล้ว'),
+              findsOneWidget,
+            );
+          }
+          expect(cart.state, lines);
+          expect(find.byType(PaymentStep), findsOneWidget);
+        });
+      });
+    }
+  }
 
   testWidgets('1c: a credit bill that was recorded: no second question, the '
       'balance is raised once', (tester) async {

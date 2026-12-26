@@ -86,10 +86,6 @@ class ApiSalesRepository implements SalesRepository {
   /// stops the second press after a lost reply from becoming a second bill.
   late final UnclearSaleStore _store = UnclearSaleStore(db);
 
-  /// The entry this very page sent: only then is an identical cart known to be
-  /// the same bill pressed again, and not the next customer's.
-  String? _sentHere;
-
   /// The bill this page is waiting for right now. It has an entry already, but
   /// is not unclear yet.
   String? _sending;
@@ -103,13 +99,14 @@ class ApiSalesRepository implements SalesRepository {
   /// commit. Under 5 minutes; the rest is margin.
   static const notRunningAfter = Duration(minutes: 6);
 
-  bool _hasUnclear = false;
+  /// The stored entry's id, unless it is [_sending]; '' for an unreadable one.
+  String? _unclear;
 
   @override
-  bool get hasParkedAttempt => _hasUnclear;
+  bool get hasParkedAttempt => _unclear != null;
 
   @override
-  String? get unclearSentHere => _hasUnclear ? _sentHere : null;
+  bool isUnclear(String id) => _unclear == id;
 
   @override
   Stream<bool> watchBlockedByNoShift() =>
@@ -262,7 +259,7 @@ class ApiSalesRepository implements SalesRepository {
   /// defeats BOTH of the server's defences at once (`existingSale` keys on the
   /// bill id, `idempotency_keys` on the header), and the customer is charged
   /// twice for goods that left the shop once. So with an entry on the device:
-  ///  - the same cart pressed again on this page is the same request again;
+  ///  - the same bill ([SaleInput.id] and all) is the same request again;
   ///  - anything else is refused with `SALE_UNCLEAR`; the screen settles it
   ///    first ([checkUnclearSale], [resendUnclearSale]).
   Future<(UnclearSaleEntry, UnclearSaleEntry?)> _claim(
@@ -274,7 +271,7 @@ class ApiSalesRepository implements SalesRepository {
       return await db.transaction(() async {
         final open = await _store.read();
         if (open != null) {
-          if (open.id == _sentHere &&
+          if (open.id == input.id &&
               jsonEncode(_saleBody(open.id, input)) == jsonEncode(open.body)) {
             final again = open.sentAgain(now());
             if (!offline) await _store.write(again);
@@ -286,7 +283,7 @@ class ApiSalesRepository implements SalesRepository {
             throw _unclearRefusal;
           }
         }
-        final id = newUuid();
+        final id = input.id ?? newUuid();
         final next = UnclearSaleEntry(
           id: id,
           key: newIdempotencyKey('idem'),
@@ -295,10 +292,7 @@ class ApiSalesRepository implements SalesRepository {
           cart: input.cart,
         );
         // Offline nothing is sent: the bill and its outbox row are one write.
-        if (!offline) {
-          await _store.write(next);
-          _sentHere = id;
-        }
+        if (!offline) await _store.write(next);
         return (next, null);
       });
     } on PosException {
@@ -486,9 +480,14 @@ class ApiSalesRepository implements SalesRepository {
   /// button and the status pill count it as unsent — the same rule
   /// `ApiShiftsRepository.closeShift` refuses on (08 §11).
   Future<void> _publishUnclear() async {
-    final stored = await hasUnclearSale();
-    _hasUnclear = stored && _sending == null;
-    _sync?.setParkedWrites(_hasUnclear ? 1 : 0);
+    String? stored;
+    try {
+      stored = (await _store.read())?.id;
+    } catch (_) {
+      stored = '';
+    }
+    _unclear = stored == _sending ? null : stored;
+    _sync?.setParkedWrites(hasParkedAttempt ? 1 : 0);
   }
 
   /// The inverse of [_saleBody], which `GET /sales/:id` answers in too.

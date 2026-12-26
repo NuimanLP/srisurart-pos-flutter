@@ -210,7 +210,10 @@ void main() {
     String? mechanicId = 'tm1',
     String? mechanicName = 'ช่างเอ',
     String? quoteId,
+    // The bill's own id; pressed again, it is the same one.
+    String? id = '01900000-0000-7000-8000-000000000001',
   }) => SaleInput(
+    id: id,
     subtotal: 200,
     discount: 0,
     total: total,
@@ -892,7 +895,7 @@ void main() {
       });
 
       await expectLater(() => repo.saveSale(input()), throwsA(isA<Exception>()));
-      await repo.saveSale(input());
+      await repo.saveSale(input(id: null)); // the next press
 
       final posts = sent.where((r) => r.url.path == '/api/v1/sales').toList();
       expect(posts, hasLength(2));

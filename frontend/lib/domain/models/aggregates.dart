@@ -92,6 +92,11 @@ class SaleLineInput {
 /// mechanic context and the cart [items]. The service computes pointsGranted,
 /// receiptNo, id and date — they are NOT part of the input.
 class SaleInput {
+  /// The id this bill goes out under, new for every press (API build): whoever
+  /// asks later what became of the attempt has it from the attempt itself. Null
+  /// = the repository makes one.
+  final String? id;
+
   final double subtotal;
   final double discount;
   final double total;
@@ -153,6 +158,7 @@ class SaleInput {
   final Map<String, dynamic>? cart;
 
   const SaleInput({
+    this.id,
     required this.subtotal,
     required this.discount,
     required this.total,

@@ -51,6 +51,7 @@ import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/utils/ids.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/product_image.dart';
 import '../../data/db/database.dart';
@@ -994,6 +995,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
 
       SaleInput buildInput(bool override) => SaleInput(
+        id: _sentAs(cartCubit, cart),
         subtotal: subtotal,
         discount: discount,
         total: total,
@@ -1056,13 +1058,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       var text = _msg(e);
       final roleDialog = mounted && isDeviceRoleRefusal(e);
       // Not for an unclear bill: whether they go on this one is still open.
-      if (cartCubit.isSaving(cart) &&
-          // Then it is another bill that is unclear.
-          !(e is PosException && e.code == 'SALE_UNCLEAR')) {
-        cartCubit.unclearBill = salesRepo.unclearSentHere;
-      }
       if (!roleDialog &&
-          !salesRepo.hasParkedAttempt &&
+          !salesRepo.isUnclear(cartCubit.sentAs ?? '') &&
           cartCubit.isSaving(cart) &&
           cartCubit.heldScans.isNotEmpty) {
         text += '\n\n${_takeNotAdded(cartCubit)}';
@@ -1119,6 +1116,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
+  /// A new id for the bill about to be sent; [bill] remembers it.
+  static String _sentAs(CartCubit cart, List<CartLine> bill) {
+    final id = newUuid();
+    if (cart.isSaving(bill)) cart.sentAs = id; // not signed out meanwhile
+    return id;
+  }
+
   Future<void> _showReceipt(
     SaleRow sale,
     List<ReceiptLine> lines,
@@ -1158,23 +1162,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // A bill whose result is unknown
   // ─────────────────────────────────────────────────────────────────────────
 
-  /// Says [text], a failed sale — or, when that did not say whether the bill
-  /// was recorded, finds out.
+  /// Says [text], why the bill in the cart was not sold — or, when that is not
+  /// known, finds out.
   Future<void> _showFailed(String text) async {
-    if (!await _settleUnclear() && mounted) await _alert(text);
+    final id = _cart.sentAs;
+    if (id != null && await _settleUnclear(id: id)) return;
+    if (mounted) await _alert(text);
   }
 
   /// Finds out about the bill whose result is unknown, when there is one that
-  /// stands in the way of [selling] (null: of anything). True when there was,
-  /// whatever became of it: the caller stops, and the cashier starts again.
-  Future<bool> _settleUnclear({Set<String>? selling}) async {
+  /// stands in the way of [selling] (null: of anything), or that is bill [id]
+  /// (null: any). True when there was, whatever became of it: the caller stops,
+  /// and the cashier starts again.
+  Future<bool> _settleUnclear({String? id, Set<String>? selling}) async {
     if (_settling) return true;
     _settling = true;
     final sales = context.read<SalesRepository>();
     final cartCubit = _cart;
     try {
       final open = await sales.unclearSale(selling: selling);
-      if (open == null || !mounted) return !mounted;
+      if (!mounted) return true;
+      if (open == null || (id != null && open.id != id)) return false;
 
       // The session can end under the dialog and take this screen away. The
       // cart stays, so a bill found recorded leaves it here, not further down.
@@ -1183,7 +1191,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ) async {
         final result = await how();
         final bill = result.recorded;
-        if (bill != null && !mounted && cartCubit.unclearBill == open.id) {
+        if (bill != null && !mounted && cartCubit.sentAs == open.id) {
           cartCubit.clear();
           cartCubit.saveNote = (
             text: 'ขายสำเร็จ ${baht(bill.sale.total)}', // agent ร่าง — owner approval
@@ -1212,7 +1220,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         await _unclearRecorded(open, bill);
       } else if (result != null) {
         await _unclearNotRecorded(open, result.why);
-      } else if (open.input.cart != null && cartCubit.unclearBill == open.id) {
+      } else if (open.input.cart != null && cartCubit.sentAs == open.id) {
         // Put off: kept with the open question, not in the cart, where it could
         // be changed, parked or sold beside it.
         _clearSaleState();
@@ -1235,8 +1243,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final sale = bill.sale;
     // agent ร่าง — owner approval (both notices)
     final done = 'บิล ${sale.receiptNo} ${baht(sale.total)} บันทึกแล้ว';
-    if (_cart.state.isEmpty || _cart.unclearBill == open.id) {
+    if (_cart.sentAs == open.id) {
       _clearSaleState();
+      _warn(done, info: true);
+    } else if (_cart.state.isEmpty) {
       _warn(done, info: true);
     } else {
       _warn('$done\nถ้าของในตะกร้านี้เป็นชุดเดียวกัน อย่าขายซ้ำ');
@@ -1273,7 +1283,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final cart = open.input.cart;
     // agent ร่าง — owner approval (every string here)
     why ??= 'ตรวจสอบแล้ว ระบบไม่ได้บันทึกบิลนี้';
-    if (_cart.unclearBill == open.id) {
+    if (_cart.sentAs == open.id) {
       return _alert('$why\n\nบิล $total ยังอยู่ในตะกร้า ขายใหม่ได้');
     }
     if (cart == null) return _alert('$why\n\nบิล $total');
