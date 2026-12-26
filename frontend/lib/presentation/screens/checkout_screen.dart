@@ -926,12 +926,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     ).showSnackBar(const SnackBar(content: Text('บันทึกใบเสนอราคาแล้ว')));
   }
 
+  /// The pay button and F9. Busy from the first press until everything it
+  /// started is over, the questions included: a second press before the screen
+  /// redraws would otherwise ask again and save the same bill twice.
   Future<void> _handleCheckout() async {
+    if (_submitting || _cart.state.isEmpty) return;
+    setState(() => _submitting = true);
+    try {
+      await _checkout();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  /// Only through [_handleCheckout], which holds [_submitting].
+  Future<void> _checkout() async {
     final salesRepo = context.read<SalesRepository>();
     final settingsRepo = context.read<SettingsRepository>();
     final customersRepo = context.read<CustomersRepository>();
     final cart = _cart.state;
-    if (_submitting || cart.isEmpty) return;
     // #476: a session that is not a `pos` device can neither sell nor open
     // the shift the local pre-check would ask for — say the real reason first.
     if (isNotPosSession(context)) {
@@ -979,7 +992,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
     }
 
-    setState(() => _submitting = true);
     try {
       final mechanicDelta = round2(_cart.mechanicDelta);
       SaleInput buildInput(bool override) => SaleInput(
@@ -1094,8 +1106,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       } else {
         _alert('ขายไม่สำเร็จ: ${_msg(e)}');
       }
-    } finally {
-      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -1136,31 +1146,53 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String _msg(Object e) => ServerErrorResolver.resolveCounterError(e);
 
   /// Cash far above the total ([isImplausibleCash]): a slip or a scanned code.
-  /// 'แก้ไข' has the focus, so a scanner's Enter cannot confirm.
+  /// 'แก้ไข' has the focus, so a stray Enter cannot confirm. A scan cancels the
+  /// question and adds its item.
   Future<bool> _confirmCash(double cash, double total) async {
+    final burst = ScanBurst();
+    String? scanned;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        // agent ร่าง — owner approval (title, text, แก้ไข)
-        title: const Text('ตรวจจำนวนเงินที่รับ'),
-        content: Text(
-          'รับเงิน ${baht(cash)}\n'
-          'ยอดบิล ${baht(total)}\n'
-          'เงินทอน ${baht(cash - total)}',
+      builder: (ctx) => Focus(
+        canRequestFocus: false,
+        onKeyEvent: (_, event) {
+          final code = burst.add(event);
+          if (code == null) return KeyEventResult.ignored;
+          // Already closing: a second pop would take the screen below.
+          if (scanned != null) return KeyEventResult.handled;
+          scanned = code;
+          Navigator.pop(ctx, false);
+          return KeyEventResult.handled;
+        },
+        child: AlertDialog(
+          // agent ร่าง — owner approval (title, text, แก้ไข)
+          title: const Text('ตรวจจำนวนเงินที่รับ'),
+          content: Text(
+            'รับเงิน ${baht(cash)}\n'
+            'ยอดบิล ${baht(total)}\n'
+            'เงินทอน ${baht(cash - total)}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('ยืนยัน'),
+            ),
+            FilledButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('แก้ไข'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('ยืนยัน'),
-          ),
-          FilledButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('แก้ไข'),
-          ),
-        ],
       ),
     );
+    // Another item was scanned: not paid yet, so it goes on the bill.
+    if (scanned != null) {
+      final products = await _productsFuture;
+      if (!mounted) return false;
+      _barcodeCtrl.text = scanned!;
+      _handleBarcode(products);
+    }
     return ok ?? false;
   }
 

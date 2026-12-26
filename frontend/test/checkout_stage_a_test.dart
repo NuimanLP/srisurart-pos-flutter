@@ -259,7 +259,12 @@ void main() {
   /// a real timestamp, which `sendKeyEvent` does not give) up the focus tree,
   /// then the character, or the field's Enter action, into the text box.
   var clock = 0;
-  Future<void> keys(WidgetTester tester, String text, int gap) async {
+  Future<void> keys(
+    WidgetTester tester,
+    String text,
+    int gap, {
+    bool intoField = true,
+  }) async {
     bool handled(LogicalKeyboardKey key, String? char) {
       clock += gap;
       final event = KeyDownEvent(
@@ -278,6 +283,7 @@ void main() {
     clock += 1000; // reaching for the scanner / the keyboard
     for (final c in text.split('')) {
       if (handled(LogicalKeyboardKey(c.codeUnitAt(0)), c)) continue;
+      if (!intoField) continue;
       final v = FocusManager.instance.primaryFocus!.context!
           .findAncestorStateOfType<EditableTextState>()!
           .textEditingValue
@@ -290,7 +296,7 @@ void main() {
       );
       await tester.pump();
     }
-    if (!handled(LogicalKeyboardKey.enter, null)) {
+    if (!handled(LogicalKeyboardKey.enter, null) && intoField) {
       await tester.testTextInput.receiveAction(TextInputAction.done);
     }
     await settle(tester);
@@ -375,6 +381,108 @@ void main() {
       await tester.tap(pay);
       await settle(tester);
       await tester.tap(find.text('ยืนยัน'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await settle(tester);
+      expect(await SalesRepository(db).getSales(), hasLength(1));
+    });
+  });
+
+  testWidgets('a scan while the cash question is open cancels it and adds the '
+      'item', (tester) async {
+    await run(tester, (db, cart, products) async {
+      final other = products[3];
+      cart.add(products.first);
+      await settle(tester);
+      await tester.enterText(cashBox, '5000');
+      await settle(tester);
+      await tester.tap(find.textContaining('ชำระเงิน  ฿'));
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await keys(tester, other.partNo, 10, intoField: false);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(cart.state.map((l) => l.productId), [products.first.id, other.id]);
+      expect(cashField(tester).controller!.text, '5000');
+      expect(await SalesRepository(db).getSales(), isEmpty);
+    });
+  });
+
+  // ── Two presses before the screen redraws: one question, one sale ──
+  Future<void> pressF9Twice(WidgetTester tester) async {
+    await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+    await settle(tester);
+  }
+
+  Future<void> oneQuestionOneSale(
+    WidgetTester tester,
+    AppDatabase db, {
+    required String no,
+  }) async {
+    final sales = SalesRepository(db);
+    await pressF9Twice(tester);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text(no));
+    await settle(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(await sales.getSales(), isEmpty);
+
+    // Cancelled: paying again works, and still saves the bill once.
+    await pressF9Twice(tester);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('ยืนยัน'));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await settle(tester);
+    expect(find.text('ยืนยัน'), findsNothing);
+    expect(await sales.getSales(), hasLength(1));
+  }
+
+  testWidgets('F9 twice in one frame, cash question', (tester) async {
+    await run(tester, (db, cart, products) async {
+      cart.add(products.first);
+      await settle(tester);
+      await tester.enterText(cashBox, '5000');
+      await settle(tester);
+      await oneQuestionOneSale(tester, db, no: 'แก้ไข');
+    });
+  });
+
+  testWidgets('F9 twice in one frame, credit-limit question', (tester) async {
+    await run(
+      tester,
+      setup: (db) => db
+          .update(db.mechanics)
+          .write(const MechanicsCompanion(creditLimit: Value(1))),
+      (db, cart, products) async {
+        final mechanic = (await MechanicsRepository(db).getMechanics()).first;
+        cart.add(products.first);
+        await settle(tester);
+        await tester.enterText(
+          find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
+          mechanic.nameTH!,
+        );
+        await settle(tester);
+        await tester.tap(find.text(mechanic.nameTH!).last);
+        await settle(tester);
+        final credit = find.text('เครดิตช่าง ⚠', skipOffstage: false);
+        await tester.ensureVisible(credit);
+        await settle(tester);
+        await tester.tap(credit);
+        await settle(tester);
+        await oneQuestionOneSale(tester, db, no: 'ยกเลิก');
+      },
+    );
+  });
+
+  // Every early return must free the pay button again.
+  testWidgets('after a short-cash refusal, paying works', (tester) async {
+    await run(tester, (db, cart, products) async {
+      cart.add(products.first);
+      await settle(tester);
+      await pressF9Twice(tester);
+      expect(await SalesRepository(db).getSales(), isEmpty);
+      await tester.enterText(cashBox, '100');
+      await settle(tester);
+      await pressF9Twice(tester);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       await settle(tester);
       expect(await SalesRepository(db).getSales(), hasLength(1));
@@ -500,9 +608,7 @@ void main() {
       expect(payLabel, contains('โอน/QR'));
       expect(find.textContaining(customer.nameTH), findsWidgets);
       expect(find.textContaining(mechanic.nameTH!), findsWidgets);
-      await tester.ensureVisible(
-        find.text('เงินสด', skipOffstage: false),
-      );
+      await tester.ensureVisible(find.text('เงินสด', skipOffstage: false));
       await settle(tester);
       await tester.tap(find.text('เงินสด'));
       await settle(tester);
