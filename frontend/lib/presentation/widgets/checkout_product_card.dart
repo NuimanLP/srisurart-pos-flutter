@@ -1,7 +1,8 @@
 // CheckoutProductCard — one product on the sell screen (owner sample
 // 2026-10-10): the picture on top with the ⭐, the category and the preview
-// button on it; under it the Thai name, the part number, what is left and the
-// price. A tap anywhere else adds the product. Owned by CheckoutScreen.
+// button on it; under it the Thai name, the English one, the part number, what
+// is left and the price. A tap anywhere else adds the product. Owned by
+// CheckoutScreen.
 
 import 'package:flutter/material.dart';
 
@@ -9,7 +10,8 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
-import 'checkout_cart_line.dart' show thaiNameFirst;
+import 'checkout_cart_line.dart'
+    show englishNameUnder, noPriceYet, thaiNameFirst;
 import 'low_stock_alert.dart' show StockLevel, stockLevel;
 import 'product_image.dart';
 
@@ -17,9 +19,9 @@ import 'product_image.dart';
 const posCardImageHeight = 96.0;
 
 /// The card's height at text scale [scale]. The text block under the picture
-/// is about 120 px in Sarabun at 1.0.
+/// is about 122 px in Sarabun at 1.0: one line of Thai name and two of English.
 double posCardExtent(TextScaler scale) =>
-    posCardImageHeight + 24 + scale.scale(104);
+    posCardImageHeight + 24 + scale.scale(108);
 
 class CheckoutProductCard extends StatelessWidget {
   const CheckoutProductCard({
@@ -217,6 +219,7 @@ class CheckoutProductCard extends StatelessWidget {
   Widget _text(BuildContext context) {
     final p = product;
     final tones = AppTones.of(context);
+    final english = englishNameUnder(p.nameTH, p.name);
     final (String stock, Color stockColor) = switch (stockLevel(p)) {
       StockLevel.out => ('หมด', tones.danger),
       StockLevel.low => ('คงเหลือ ${p.stock} · สต็อกต่ำ', tones.warning),
@@ -226,15 +229,32 @@ class CheckoutProductCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: Text(
-            thaiNameFirst(p.nameTH, p.name),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 15,
-              height: 1.3,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                thaiNameFirst(p.nameTH, p.name),
+                maxLines: english == null ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                  height: 1.3,
+                ),
+              ),
+              // Two lines: the grade and the size are at its end.
+              if (english != null)
+                Text(
+                  english,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.3,
+                    color: tones.muted,
+                  ),
+                ),
+            ],
           ),
         ),
         Text(
@@ -254,8 +274,17 @@ class CheckoutProductCard extends StatelessWidget {
             color: stockColor,
           ),
         ),
-        Text(
-          baht(p.price),
+        Text.rich(
+          TextSpan(
+            text: baht(p.price),
+            children: [
+              if (p.price == 0)
+                TextSpan(
+                  text: '  $noPriceYet',
+                  style: TextStyle(fontSize: 13, color: tones.warning),
+                ),
+            ],
+          ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
@@ -333,10 +362,10 @@ void _showImagePreview(BuildContext context, ProductRow p, String url) {
                 ),
               ),
             ),
-            if (thaiNameFirst(p.nameTH, p.name) != p.name)
+            if (englishNameUnder(p.nameTH, p.name) case final english?)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(p.name, style: TextStyle(color: muted)),
+                child: Text(english, style: TextStyle(color: muted)),
               ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
