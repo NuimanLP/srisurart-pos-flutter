@@ -232,6 +232,7 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
         _Disclaimer(),
         const SizedBox(height: 12),
         BillHistoryNotice(
+          period: _month,
           onUpdated: () => setState(() {
             _future = _load();
           }),
@@ -282,7 +283,7 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
                 salesTaxCsvRows(
                   snap.data!.report,
                   snap.data!.settings,
-                  incomplete: billHistoryOf(context)?.upToDate.value == false,
+                  incomplete: billHistoryOf(context)?.upToDate == false,
                 ),
                 'sales-tax-${monthKey(_month)}.csv',
               ),

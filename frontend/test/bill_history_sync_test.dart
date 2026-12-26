@@ -103,9 +103,9 @@ void main() {
     server.giveBack('full', 's1300', ago(1), qty: 2);
     server.voidBill('s1007', ago(1), 'คีย์ผิด');
 
-    expect(history.upToDate.value, isFalse);
+    expect(history.upToDate, isFalse);
     expect(await history.run(), isTrue);
-    expect(history.upToDate.value, isTrue);
+    expect(history.upToDate, isTrue);
 
     final sales = await SalesRepository(db).getSales();
     final returns = await ReturnsRepository(db).getReturns();
@@ -156,8 +156,9 @@ void main() {
     server.requests.clear();
 
     expect(await history.run(), isTrue);
-    expect(server.asked('sales'), hasLength(1));
-    expect(server.asked('returns'), hasLength(1));
+    // The window, and the number of all rows with the newest page.
+    expect(server.asked('sales'), hasLength(2));
+    expect(server.asked('returns'), hasLength(2));
     expect(history.revision, revision);
     expect(await db.select(db.sales).get(), hasLength(450));
     expect(await db.select(db.saleItems).get(), hasLength(450));
@@ -350,7 +351,7 @@ void main() {
 
       server.requests.clear();
       await history.run(); // a known note asks for nothing more
-      expect(server.requests, hasLength(2));
+      expect(server.requests, hasLength(4));
     });
   });
 
@@ -364,7 +365,7 @@ void main() {
         ? http.Response('down', 502)
         : null;
     expect(await history.run(), isFalse);
-    expect(history.upToDate.value, isFalse);
+    expect(history.upToDate, isFalse);
     expect(await ids(), hasLength(400));
     expect(await cursor(BillHistorySync.backfillKey('returns')), 'done');
 
@@ -398,12 +399,113 @@ void main() {
     server.sell('a', today);
     final both = await Future.wait([history.run(), history.run()]);
     expect(both, [true, true]);
-    expect(server.requests, hasLength(2));
+    expect(server.requests, hasLength(4)); // each list, and its number of rows
 
     server.intercept = (_) async => throw http.ClientException('offline');
     expect(await history.run(), isFalse);
-    expect(history.upToDate.value, isFalse);
+    expect(history.upToDate, isFalse);
     expect(await ids(), ['a']);
+  });
+
+  group('the server and the device do not have the same bills', () {
+    Iterable<Uri> wholeRead() => server.requests.where(
+      (u) => u.queryParameters['page'] == '2' && !u.query.contains('from'),
+    );
+
+    setUp(() async {
+      for (var i = 0; i < 300; i++) {
+        server.sell('s${1000 + i}', ago(i ~/ 5, i % 5));
+      }
+      server.giveBack('cn', 's1001', ago(0));
+      await history.run();
+      server.requests.clear();
+    });
+
+    test('a bill that came late is fetched, once', () async {
+      server.sell('late', ago(50));
+      expect(await history.run(), isTrue);
+      expect(await ids(), contains('late'));
+      expect(wholeRead(), hasLength(1));
+
+      server.requests.clear();
+      expect(await history.run(), isTrue);
+      expect(wholeRead(), isEmpty);
+
+      server.sell('later', ago(55)); // and a second one
+      expect(await history.run(), isTrue);
+      expect(await ids(), contains('later'));
+    });
+
+    test('a late credit note comes with the void of its bill', () async {
+      server.giveBack('late', 's1200', ago(30));
+      expect(await history.run(), isTrue);
+      expect((await bill('s1200')).voided, isTrue);
+      expect(await SalesRepository(db).getRefundedQty('s1200'), {'p1': 1});
+    });
+
+    test('data replaced by an import elsewhere: never called complete', () async {
+      server.sales.clear();
+      server.returns.clear();
+      for (var i = 0; i < 20; i++) {
+        server.sell('import$i', ago(i));
+      }
+      expect(await history.run(), isFalse);
+      expect(history.upToDate, isFalse);
+      expect(history.failed, isFalse);
+      expect(wholeRead(), isEmpty);
+      expect((await ids()).where((id) => id.startsWith('s1')), hasLength(300));
+    });
+
+    test('what cannot be mended is read again once, not at every run', () async {
+      server.intercept = (req) async {
+        // One more in the number than the list ever shows.
+        if (req.url.path != '/api/v1/sales') return null;
+        final res = await server.answer(req);
+        final body = jsonDecode(res.body) as Map<String, dynamic>;
+        (body['meta'] as Map)['total'] += 1;
+        return FakeHistoryServer.json(200, body);
+      };
+      expect(await history.run(), isFalse);
+      expect(wholeRead(), hasLength(1));
+      expect(await history.run(), isFalse);
+      expect(wholeRead(), hasLength(1));
+    });
+
+    test('sales made during the run are no difference', () async {
+      var n = 0;
+      server.intercept = (req) async {
+        if (req.url.path != '/api/v1/sales') return null;
+        // Rung up here, on both sides, just before the server counts and just
+        // after; and one by another device.
+        n++;
+        server.sell('before$n', today, shiftId: 'x');
+        await local('before$n', today);
+        server.sell('other$n', today);
+        final res = await server.answer(req);
+        server.sell('after$n', today);
+        await local('after$n', today);
+        return res;
+      };
+      expect(await history.run(), isTrue);
+      expect(wholeRead(), isEmpty);
+      server.intercept = null;
+      expect(await history.run(), isTrue);
+      expect(await ids(), hasLength(server.sales.length));
+    });
+
+    test('unsent and unclear bills are no difference, sent or not', () async {
+      await local('unsent', today);
+      await local('lost answer', today);
+      await queue('sale.create', ['sale:unsent', 'sale:lost answer']);
+      server.sell('lost answer', today);
+      await UnclearSaleStore(db).write(
+        const UnclearSaleEntry(id: 'unclear', key: 'k', body: {}),
+      );
+      expect(await history.run(), isTrue);
+      server.sell('unclear', today);
+      expect(await history.run(), isTrue);
+      expect(wholeRead(), isEmpty);
+    });
   });
 
   test('another shop sees none of the first shop\'s bills', () async {
@@ -436,6 +538,6 @@ void main() {
     answer.complete();
     expect(await first, isFalse);
     expect(await ids(), ['b1']);
-    expect(history.upToDate.value, isTrue);
+    expect(history.upToDate, isTrue);
   });
 }

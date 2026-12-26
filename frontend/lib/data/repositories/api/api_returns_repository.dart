@@ -110,6 +110,21 @@ class ApiReturnsRepository implements ReturnsRepository {
       // credit note is money leaving the drawer; a second one is a second
       // refund for goods that came back once.
       final attempt = _pending.of(_refundKey(input));
+      // An earlier press got no verdict, and [BillHistorySync] has shown since
+      // that its note was made. This press may be the same refund again, or a
+      // second one by a cashier who saw that note; replaying it would let cash
+      // out for the second with no note. So it is told, and the next press is new.
+      final known = await _noteHere(attempt.id);
+      if (known != null) {
+        _pending.close(attempt);
+        await docNumberService?.commitServerIssued(known.cnNo);
+        throw PosException(
+          'RETURN_ALREADY_RECORDED',
+          // agent ร่าง — owner approval
+          'การคืนครั้งก่อนบันทึกแล้ว เลขที่ ${known.cnNo} ไม่ต้องคืนเงินซ้ำ '
+              'ถ้าลูกค้าคืนสินค้าเพิ่มอีก ให้กดคืนอีกครั้ง',
+        );
+      }
       final body = _returnBody(attempt.id, input);
 
       if (_isDegraded) {

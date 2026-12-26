@@ -192,6 +192,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             }),
           ),
           BillHistoryNotice(
+            period: _range,
             onUpdated: () => setState(() {
               _dataFuture = _loadData(_range);
             }),

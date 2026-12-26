@@ -317,7 +317,8 @@ class OwnerImportRepository {
       }
       await _db.resetAfterServerImport();
       await pull?.call();
-      if (!await _history.run()) throw StateError('bill history incomplete');
+      await _history.run();
+      if (_history.failed) throw StateError('bill history incomplete');
       await seedDocCounters?.call();
       await _clearPending();
       return true;

@@ -1,8 +1,13 @@
 // BillHistoryNotice — one line over figures that are counted from this device's
-// bills, for as long as it does not have all of the shop's (`BillHistorySync`).
-// Nothing on the Drift build, whose bills are all made here.
+// bills, for as long as they are not the shop's (`BillHistorySync`). Nothing on
+// the Drift build, whose bills are all made here.
 //
-// Opening the screen fetches what is new; [onUpdated] then reloads it.
+// It also keeps the screen it is on fresh: it fetches what is new when the screen
+// opens, when it shows another [period] and when the app comes back to the front,
+// and after a failure again every [BillHistoryNotice.retryAfter]. [onUpdated] then
+// reloads the screen. All of it ends with the screen.
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -12,10 +17,15 @@ import '../repositories/repository_providers.dart';
 
 const billHistoryIncomplete =
     // agent ร่าง — owner approval
-    'บิลและยอดอาจยังไม่ครบ เครื่องนี้ยังรับบิลของร้านจากระบบไม่หมด';
+    'บิลในเครื่องนี้ยังไม่ตรงกับในระบบ ยอดที่เห็นอาจไม่ครบหรือไม่ถูกต้อง';
 
 class BillHistoryNotice extends StatefulWidget {
-  const BillHistoryNotice({super.key, required this.onUpdated});
+  const BillHistoryNotice({super.key, this.period, required this.onUpdated});
+
+  static const retryAfter = Duration(seconds: 30);
+
+  /// What the screen shows the bills of; asking for another one asks for new bills.
+  final Object? period;
 
   /// Bills have come in since the screen read them.
   final VoidCallback onUpdated;
@@ -26,26 +36,43 @@ class BillHistoryNotice extends StatefulWidget {
 
 class _BillHistoryNoticeState extends State<BillHistoryNotice> {
   late final BillHistorySync? _history = billHistoryOf(context);
+  late final AppLifecycleListener _app = AppLifecycleListener(
+    onResume: () => _history?.run(),
+  );
   int _seen = 0;
+  Timer? _retry;
 
   @override
   void initState() {
     super.initState();
+    _app;
     _seen = _history?.revision ?? 0;
-    _history?.upToDate.addListener(_reload);
-    _history?.run().then((_) => _reload());
+    _history?.changes.addListener(_onChange);
+    _history?.run();
+  }
+
+  @override
+  void didUpdateWidget(BillHistoryNotice old) {
+    super.didUpdateWidget(old);
+    if (old.period != widget.period) _history?.run();
   }
 
   @override
   void dispose() {
-    _history?.upToDate.removeListener(_reload);
+    _retry?.cancel();
+    _app.dispose();
+    _history?.changes.removeListener(_onChange);
     super.dispose();
   }
 
-  void _reload() {
-    final now = _history!.revision;
-    if (!mounted || now == _seen) return;
-    _seen = now;
+  void _onChange() {
+    final history = _history!;
+    _retry?.cancel();
+    if (history.failed) {
+      _retry = Timer(BillHistoryNotice.retryAfter, history.run);
+    }
+    if (history.revision == _seen) return;
+    _seen = history.revision;
     widget.onUpdated();
   }
 
@@ -54,9 +81,9 @@ class _BillHistoryNoticeState extends State<BillHistoryNotice> {
     final history = _history;
     if (history == null) return const SizedBox.shrink();
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return ValueListenableBuilder<bool>(
-      valueListenable: history.upToDate,
-      builder: (_, upToDate, _) => upToDate
+    return ListenableBuilder(
+      listenable: history.changes,
+      builder: (_, _) => history.upToDate
           ? const SizedBox.shrink()
           : Container(
               width: double.infinity,

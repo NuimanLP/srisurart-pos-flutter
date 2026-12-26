@@ -773,6 +773,49 @@ void main() {
         expect(await stock(), 77);
       });
 
+      // Two of the same goods come back in turn; the first press reads 502 but
+      // was recorded, and the pull shows it before the second press.
+      for (final offline in [false, true]) {
+        test('a 5xx, then the note is seen: the next press says so, the one after '
+            'is a new note${offline ? ' (offline)' : ''}', () async {
+          var recorded = false;
+          final repo = offlineRepo((_) async {
+            if (!recorded) return http.Response(_err('BAD_GATEWAY', 'x'), 502);
+            return http.Response(
+              _ok(creditNote()
+                ..['id'] = (jsonDecode(sent.last.body) as Map)['id']
+                ..['cnNo'] = 'CN-00008'
+                ..['movements'] = <Object>[]),
+              201,
+              headers: {'content-type': 'application/json'},
+            );
+          });
+          await seedDevice();
+          await openShift();
+          await expectLater(repo.createReturn(oneBack), throwsA(isA<PosException>()));
+          await pulled();
+          recorded = true;
+          if (offline) sync.recordNonVerdictWrite();
+
+          await expectLater(
+            repo.createReturn(oneBack),
+            throwsA(
+              isA<PosException>()
+                  .having((e) => e.code, 'code', 'RETURN_ALREADY_RECORDED')
+                  .having((e) => '$e', 'text', contains('CN-00007')),
+            ),
+          );
+          expect(sent, hasLength(1));
+          expect(await ops(), isEmpty);
+
+          final second = await repo.createReturn(oneBack);
+          expect(second.id, isNot(id));
+          expect(await db.select(db.returns).get(), hasLength(2));
+          expect(sent, hasLength(offline ? 1 : 2));
+          expect(await ops(), hasLength(offline ? 1 : 0));
+        });
+      }
+
       test('the answer is lost: it is not refunded again offline', () async {
         final repo = offlineRepo((_) async {
           await pulled();

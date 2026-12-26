@@ -27,8 +27,10 @@
   a void, never while an outbox op names the bill; an unclear bill (`UnclearSaleStore`) is not written. State is in
   `sync_cursors` (`bills`, `bills:returns`, `bills:sales`), so every cache reset clears it with the bills. 🔴 The server
   filters by a bill's `date`, not by change: each run re-reads the last 7 days, and a bill older than that again when a
-  new credit note names it. **A server change that can alter an older bill in another way needs its own signal here.**
-  A screen that counts from local bills shows `BillHistoryNotice` (one shared line, and the reload when bills came in).
+  new credit note names it; it ends by comparing `meta.total` with the rows here, and reads the whole history once more
+  when some are missing. **A server change that can alter an older bill in another way needs its own signal here.**
+  A screen that counts from local bills shows `BillHistoryNotice` with its `period` (one shared line; it also starts the
+  runs: on opening, another period, app resume, and a retry after a failure).
 - **Customer/mechanic pull keeps local totals under unsent money ops** (`outbox_ledger_refs.dart`): rows referenced by `sale.create`/`sale.void_offline`/`return.create`/`credit_payment.create` (any status) or a queued credit payment keep `points`/`totalSpend` / `creditBalance`/`totalSales`/`totalDiscount`/`totalMarkup`; the guard is recomputed per page inside the write txn and the saved cursor never passes a protected row. A new money-op type must be added to `_moneyOps`.
 
 ## Web DB assets (from the migration-status section)

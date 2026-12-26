@@ -14,7 +14,7 @@
 // one thing a recorded bill can still do on the server is become voided, so that
 // is the one change taken over, and never undone: a page read just before a void
 // here must not revive the bill. Left out:
-//  • a bill that `outbox_ops` still names keeps its local state ([saleIdsInOutbox]);
+//  • a bill that `outbox_ops` still names keeps its local state ([idsInOutbox]);
 //  • a bill whose answer was lost (`UnclearSaleStore`) is not written until that
 //    is settled: "it is in the cache" is how the sell screen settles one.
 //
@@ -25,9 +25,12 @@
 //    known. An older bill can only change by a credit note (the server voids by
 //    hand only within the open shift), and a note is found by its OWN, new date:
 //    its bill is then read again by id.
-// Limit: a bill that reaches the server more than [overlap] after its date (a till
-// offline that long; its PIN lasts 3 days), or an owner import made on another
-// device, is not seen by a device that has already finished its backfill.
+//  • check — a row that came late lies outside that window, so each run ends by
+//    comparing the server's number of rows with the number here ([_gap]). Fewer
+//    here: the backfill is done over, once. Still not equal, or more here (the
+//    shop's data was replaced by an import from another device): not [upToDate].
+// Limits: a late offline void of an older bill, or an import that leaves exactly
+// as many rows as before, does not change a count and is not seen.
 
 import 'dart:async';
 
@@ -52,8 +55,9 @@ class BillHistorySync {
   final AppDatabase db;
   final ApiClient api;
 
-  /// Between two requests: at most 4 a second, under the API's 300 a minute per
-  /// route and nginx's 30 a second, with room for the till's own.
+  /// Between two pages: at most 240 a minute. The API allows 300 a minute for
+  /// each route PER SHOP, all its devices together, so two devices on their first
+  /// run can meet a 429: the run then stops and is tried again.
   final Duration pace;
 
   /// The server's largest page.
@@ -73,9 +77,18 @@ class BillHistorySync {
   /// there are few of them, so today's net figures are right early.
   static const _feeds = ['returns', 'sales'];
 
-  /// Whether the last run brought everything. False until the first one has:
-  /// what the screens show may then be incomplete (`BillHistoryNotice`).
-  final ValueNotifier<bool> upToDate = ValueNotifier(false);
+  /// Whether the last run ended with the server's bills all here, and no others.
+  /// Until then what the screens show may be wrong (`BillHistoryNotice`).
+  bool get upToDate => _upToDate;
+  bool _upToDate = false;
+
+  /// Whether the last run was cut short: worth trying again soon, unlike a
+  /// difference that a run has looked into and could not mend.
+  bool get failed => _failed;
+  bool _failed = false;
+
+  /// Goes up when a run ends, or when one finds that bills are missing.
+  final ValueNotifier<int> changes = ValueNotifier(0);
 
   /// Goes up with every page that changed something.
   int get revision => _revision;
@@ -84,47 +97,56 @@ class BillHistorySync {
   Future<bool>? _running;
   int? _generation;
 
+  /// Per feed, the [_gap] that a second backfill left: it is not done a third
+  /// time for the same one.
+  final _left = <String, int>{};
+
   /// Brings what is missing; true when all of it is here. Never throws. One run at
   /// a time: a second caller waits for the same one — unless the cache was reset
   /// since, which has already stopped it ([AppDatabase.writeCacheIfCurrent]).
   Future<bool> run() {
     final gen = db.cacheGeneration;
     if (_generation == gen && _running != null) return _running!;
-    if (_generation != gen) upToDate.value = false;
+    if (_generation != gen) {
+      _left.clear();
+      _upToDate = false; // told at the end: this may be called while building
+    }
     _generation = gen;
     return _running = _run(gen);
   }
 
+  void _set({required bool upToDate, bool failed = false}) {
+    _upToDate = upToDate;
+    _failed = failed;
+    changes.value++;
+  }
+
   Future<bool> _run(int gen) async {
-    var ok = false;
+    var ok = false, failed = false;
     try {
-      await _pull(gen);
-      ok = true;
+      ok = await _pull(gen);
     } catch (e) {
+      failed = true;
       debugPrint('bill history: stopped ($e), the next run goes on from there');
     }
     if (_generation == gen) {
       _running = null;
-      upToDate.value = ok;
+      _set(upToDate: ok, failed: failed);
     }
     return ok;
   }
 
-  Future<void> _pull(int gen) async {
+  Future<bool> _pull(int gen) async {
     final newest = await _cursor(newestKey);
+    final from = newest == null
+        ? null
+        : DateTime.parse(newest).subtract(overlap);
     var seen = newest;
-    if (newest != null) {
-      final from = DateTime.parse(newest).subtract(overlap);
+    if (from != null) {
       for (final feed in _feeds) {
         await _pages(feed, {'from': from.toIso8601String()}, (rows, _) async {
           seen = _later(seen, rows);
-          final older = feed == 'returns'
-              ? await _billsOfNewNotes(rows, from)
-              : const <Map<String, dynamic>>[];
-          await _write(gen, () async {
-            await _add(feed, rows);
-            await _add('sales', older);
-          });
+          await _take(gen, feed, rows, from);
         });
       }
       await _write(gen, () => _save(newestKey, seen!));
@@ -132,24 +154,96 @@ class BillHistorySync {
     for (final feed in _feeds) {
       // No newest date = nothing was ever read here (or the shop has no bill).
       final reached = newest == null ? null : await _cursor(backfillKey(feed));
-      if (reached == _done) continue;
-      await _pages(
-        feed,
-        // Inclusive, and the server's dates have microseconds.
-        {if (reached != null) 'to': reached.replaceFirst('Z', '999Z')},
-        (rows, last) async {
-          if (newest == null) seen = _later(seen, rows);
-          await _write(gen, () async {
-            await _add(feed, rows);
-            await _save(
-              backfillKey(feed),
-              last ? _done : rows.last['date'] as String,
-            );
-            if (newest == null && seen != null) await _save(newestKey, seen!);
-          });
-        },
-      );
+      if (reached != _done) await _backfill(gen, feed, reached, from);
     }
+    var ok = true;
+    for (final feed in _feeds) {
+      var gap = await _gap(gen, feed, from);
+      if (gap > 0 && gap != _left[feed]) {
+        if (_upToDate) _set(upToDate: false);
+        await _backfill(gen, feed, null, from);
+        gap = _left[feed] = await _gap(gen, feed, from);
+      }
+      if (gap != 0) {
+        ok = false;
+        debugPrint('bill history: $feed on the server less those here: $gap');
+      }
+    }
+    return ok;
+  }
+
+  /// Reads the whole feed down from [reached], or from the top.
+  Future<void> _backfill(
+    int gen,
+    String feed,
+    String? reached,
+    DateTime? from,
+  ) async {
+    var newest = await _cursor(newestKey);
+    await _pages(
+      feed,
+      // Inclusive, and the server's dates have microseconds.
+      {if (reached != null) 'to': reached.replaceFirst('Z', '999Z')},
+      (rows, last) => _take(gen, feed, rows, from, () async {
+        await _save(
+          backfillKey(feed),
+          last ? _done : rows.last['date'] as String,
+        );
+        // Until the first run has set it; after that the refresh does.
+        if (from == null) {
+          newest = _later(newest, rows);
+          if (newest != null) await _save(newestKey, newest!);
+        }
+      }),
+    );
+  }
+
+  /// How many more rows the server has than this device, less than zero when it
+  /// has fewer. Rows the server may not have yet (unsent, unclear) can go either
+  /// way. The newest page is read with the number, and counts as here: a sale made
+  /// meanwhile, by any device, is on it if it is in the number.
+  Future<int> _gap(int gen, String feed, DateTime? from) async {
+    final ids = feed == 'sales'
+        ? await (db.selectOnly(
+            db.sales,
+          )..addColumns([db.sales.id])).map((r) => r.read(db.sales.id)!).get()
+        : await (db.selectOnly(db.returns)..addColumns([db.returns.id]))
+              .map((r) => r.read(db.returns.id)!)
+              .get();
+    final unsure = feed == 'sales'
+        ? {
+            ...await idsInOutbox(db, 'sale'),
+            ...await UnclearSaleStore(db).ids(),
+          }
+        : await idsInOutbox(db, 'return');
+    final res = await _page(feed, const {}, 1);
+    await _take(gen, feed, res.rows, from);
+    final sure = {
+      ...ids,
+      for (final r in res.rows) r['id'] as String,
+    }.difference(unsure).length;
+    final gap = res.total - sure;
+    return gap >= 0 && gap <= unsure.length ? 0 : gap;
+  }
+
+  /// Writes a page, and [also] with it.
+  Future<void> _take(
+    int gen,
+    String feed,
+    List<Map<String, dynamic>> rows,
+    DateTime? from, [
+    Future<void> Function()? also,
+  ]) async {
+    // Before the bills themselves have been read, the backfill will read them.
+    final bills =
+        feed == 'returns' && await _cursor(backfillKey('sales')) != null
+        ? await _billsOfNewNotes(rows, from)
+        : const <Map<String, dynamic>>[];
+    await _write(gen, () async {
+      if (feed == 'returns') await _addNotes(rows);
+      await _addBills(feed == 'sales' ? rows : bills);
+      await also?.call();
+    });
   }
 
   /// Hands every page of a list to [take], newest first. A bill sold meanwhile
@@ -160,24 +254,35 @@ class BillHistorySync {
     Future<void> Function(List<Map<String, dynamic>> rows, bool last) take,
   ) async {
     for (var page = 1; ; page++) {
-      final res = await api.getPaginated(
-        '/api/v1/$feed',
-        queryParameters: {...query, 'page': page, 'limit': pageSize},
-      );
-      final rows = res.data.cast<Map<String, dynamic>>();
-      // An answer without a total is not a list; it must not end the backfill.
-      final last = page * pageSize >= (res.meta['total'] as num);
-      await take(rows, last);
+      final res = await _page(feed, query, page);
+      final last = page * pageSize >= res.total;
+      await take(res.rows, last);
       if (last) return;
       await Future<void>.delayed(pace);
     }
+  }
+
+  Future<({List<Map<String, dynamic>> rows, int total})> _page(
+    String feed,
+    Map<String, String> query,
+    int page,
+  ) async {
+    final res = await api.getPaginated(
+      '/api/v1/$feed',
+      queryParameters: {...query, 'page': page, 'limit': pageSize},
+    );
+    return (
+      rows: res.data.cast<Map<String, dynamic>>(),
+      // An answer without a total is not a list; it must not end the backfill.
+      total: (res.meta['total'] as num).toInt(),
+    );
   }
 
   /// The bills that [notes] new to this device were made on, read again when
   /// they are older than the refresh reads anyway: a full return voids its bill.
   Future<List<Map<String, dynamic>>> _billsOfNewNotes(
     List<Map<String, dynamic>> notes,
-    DateTime from,
+    DateTime? from,
   ) async {
     final known = {for (final r in await _notesHere(notes)) r.id};
     final saleIds = {
@@ -189,7 +294,7 @@ class BillHistorySync {
       for (final s in await (db.select(
         db.sales,
       )..where((t) => t.id.isIn(saleIds))).get())
-        if (!s.date.isBefore(from)) s.id,
+        if (from != null && !s.date.isBefore(from)) s.id,
     };
     final bills = <Map<String, dynamic>>[];
     for (final id in saleIds.difference(recent)) {
@@ -211,12 +316,8 @@ class BillHistorySync {
           ))
           .get();
 
-  Future<void> _add(String feed, List<Map<String, dynamic>> rows) async {
-    if (rows.isEmpty) return;
-    feed == 'sales' ? await _addBills(rows) : await _addNotes(rows);
-  }
-
   Future<void> _addBills(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return;
     final bills = [for (final r in rows) billFromWire(r)];
     final here = {
       for (final s in await (db.select(
@@ -224,7 +325,7 @@ class BillHistorySync {
       )..where((t) => t.id.isIn([for (final b in bills) b.sale.id]))).get())
         s.id: s,
     };
-    final unsent = await saleIdsInOutbox(db);
+    final unsent = await idsInOutbox(db, 'sale');
     final unclear = await UnclearSaleStore(db).ids();
     await db.batch((b) {
       for (final SaleWithItems(:sale, :items) in bills) {

@@ -105,7 +105,10 @@ class FakeHistoryServer {
   Future<http.Response> handle(http.Request req) async {
     requests.add(req.url);
     final other = await intercept?.call(req);
-    if (other != null) return other;
+    return other ?? answer(req);
+  }
+
+  Future<http.Response> answer(http.Request req) async {
     final [_, _, feed, ...rest] = req.url.pathSegments;
     final all = feed == 'sales' ? sales : returns;
     if (rest case [final id]) {

@@ -1,6 +1,8 @@
 // BillHistoryNotice: the reports and the returns search say that figures may be
 // incomplete until the shop's bills are all here, then show the right ones.
 
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -160,13 +162,85 @@ void main() {
     server.intercept = (req) async => req.url.path.endsWith('returns')
         ? http.Response('down', 502)
         : null;
-    await history.run(); // now the notice is up, and its next run brings the bill
+    unawaited(history.run()); // now the notice is up, and its next run brings the bill
+    await settle(tester);
+    expect(find.text(billHistoryIncomplete), findsOneWidget);
     server.intercept = null;
-    await history.run();
+    unawaited(history.run());
     await settle(tester);
     expect(find.text('RC-two one'), findsOneWidget);
     expect(tester.widget<TextField>(search).controller!.text, 'one');
     expect(find.textContaining('Pad').evaluate().first, same(line));
+  });
+
+  testWidgets('another period, or coming back to the app, brings new bills', (
+    tester,
+  ) async {
+    answers = true;
+    await show(tester, const ReportsScreen());
+    expect(find.text('฿1,234'), findsWidgets);
+
+    server.sell('while open', DateTime.now(), price: 1000);
+    await tester.tap(find.text('เดือนนี้'));
+    await settle(tester);
+    expect(find.text('฿2,234'), findsWidgets);
+
+    server.sell('while asleep', DateTime.now(), price: 1000);
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await settle(tester);
+    expect(find.text('฿3,234'), findsWidgets);
+  });
+
+  testWidgets('VAT report: another month brings new bills', (tester) async {
+    answers = true;
+    await show(
+      tester,
+      SingleChildScrollView(
+        child: SalesTaxReportSection(onDownloadCsv: (_, _) async {}),
+      ),
+    );
+    server.sell('while open', DateTime.now(), price: 1070);
+    await tester.tap(find.byTooltip('เดือนถัดไป'));
+    await settle(tester);
+    expect(find.textContaining('2 บิล'), findsWidgets);
+  });
+
+  testWidgets('a failed run is tried again while the notice is on screen', (
+    tester,
+  ) async {
+    server.intercept = (_) async => http.Response('', 429);
+    await show(tester, const ReportsScreen());
+    final asked = server.requests.length;
+    await tester.pump(BillHistoryNotice.retryAfter);
+    await settle(tester);
+    expect(server.requests.length, greaterThan(asked)); // and it fails again
+
+    server.intercept = null;
+    await tester.pump(BillHistoryNotice.retryAfter);
+    await settle(tester);
+    expect(find.text(billHistoryIncomplete), findsNothing);
+    expect(find.text('฿1,234'), findsWidgets);
+
+    // Up to date: nothing more is asked.
+    server.requests.clear();
+    await tester.pump(BillHistoryNotice.retryAfter * 3);
+    expect(server.requests, isEmpty);
+  });
+
+  testWidgets('no notice on screen: no more tries', (tester) async {
+    server.intercept = (_) async => http.Response('', 429);
+    await show(tester, const ReportsScreen());
+    await show(tester, const SizedBox());
+    server.requests.clear();
+    await tester.pump(BillHistoryNotice.retryAfter * 3);
+    expect(server.requests, isEmpty);
   });
 
   testWidgets('a back-office device does not queue an offline void', (
