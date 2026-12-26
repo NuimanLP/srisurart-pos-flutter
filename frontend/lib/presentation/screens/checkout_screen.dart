@@ -1251,6 +1251,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         // parked it there if it was not recorded.
         _clearSaleState();
         unawaited(_refreshParked());
+        _focusScanField(); // ready for the next customer
       }
       return true;
     } catch (e) {
