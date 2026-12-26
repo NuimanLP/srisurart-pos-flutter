@@ -154,7 +154,7 @@ void main() {
       );
       await Future<void>.delayed(const Duration(milliseconds: 50));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      expect(find.text('สร้างใบสั่งซื้อใหม่ · New Purchase Order'), findsOneWidget);
+      expect(find.text('สร้างใบสั่งซื้อใหม่'), findsOneWidget);
       final last = await _focusLastFieldThenKeyboard(tester);
       _expectVisible(tester, last, 'บันทึกใบสั่งซื้อ');
       await db.close();

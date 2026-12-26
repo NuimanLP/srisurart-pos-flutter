@@ -623,7 +623,7 @@ void main() {
           await tester.tap(find.text('ดูรายการ'));
           await settle(tester);
           expect(tester.takeException(), isNull);
-          expect(find.text('🛒 ไปหน้าสั่งซื้อ'), findsOneWidget);
+          expect(find.text('ไปหน้าสั่งซื้อ'), findsOneWidget);
           await tester.tap(find.text('ย่อ'));
           await settle(tester);
           expect(tester.takeException(), isNull);

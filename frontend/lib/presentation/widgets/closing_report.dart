@@ -17,7 +17,6 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
@@ -348,7 +347,7 @@ class _ClosingReportState extends State<ClosingReport> {
     );
 
     final diffLabel = diff == 0
-        ? '✓ ตรงยอด'
+        ? 'ตรงยอด'
         : diff > 0
         ? 'เงินเกิน +${baht(diff.abs())}'
         : 'เงินขาด −${baht(diff.abs())}';
@@ -428,11 +427,11 @@ class _ClosingReportState extends State<ClosingReport> {
               ),
             divider(),
             sectionTitle('แบ่งตามวิธีชำระเงิน'),
-            row('💵 เงินสด (${cash.bills} บิล)', baht(cash.net)),
-            row('📱 โอน/QR (${qr.bills} บิล)', baht(qr.net)),
+            row('เงินสด (${cash.bills} บิล)', baht(cash.net)),
+            row('โอน/QR (${qr.bills} บิล)', baht(qr.net)),
             for (final a in d.qrAccounts)
               row('    · ${a.label} (${a.bills} บิล)', baht(a.net)),
-            row('🔧 เครดิตช่าง (${credit.bills} บิล)', baht(credit.net)),
+            row('เครดิตช่าง (${credit.bills} บิล)', baht(credit.net)),
             row('รวมทั้งหมด', baht(totalRevenue), big: true),
             divider(),
             sectionTitle('ตรวจนับเงินสดในลิ้นชัก'),
@@ -536,7 +535,7 @@ class _ClosingReportState extends State<ClosingReport> {
     return Column(
       children: [
         _Header(
-          title: '📊 สรุปยอดปิดร้าน · Daily Closing Report',
+          title: 'สรุปยอดปิดร้าน',
           subtitle: '${_thaiDateLong(now)} · ปิดเวลา ${_hhmm(now)} น.',
           onClose: () => Navigator.of(context).pop(),
         ),
@@ -576,12 +575,12 @@ class _ClosingReportState extends State<ClosingReport> {
     final cashActual = _cashActual();
     final diff = cashActual - cashExpected;
     final statColor = diff == 0
-        ? AppColors.successLight
+        ? AppTones.of(context).success
         : diff > 0
-        ? AppColors.warning
-        : AppColors.error;
+        ? AppTones.of(context).warning
+        : AppTones.of(context).danger;
     final statLabel = diff == 0
-        ? '✓ ตรงยอด'
+        ? 'ตรงยอด'
         : diff > 0
         ? 'เงินเกิน +${baht(diff.abs())}'
         : 'เงินขาด −${baht(diff.abs())}';
@@ -596,10 +595,10 @@ class _ClosingReportState extends State<ClosingReport> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _kpiGrid([
-          _Kpi('รายได้รวม', baht(totalRevenue), AppColors.orange),
+          _Kpi('รายได้รวม', baht(totalRevenue), null),
           _Kpi('จำนวนบิล', '${d.net.billCount} บิล', null),
           _Kpi('เฉลี่ย/บิล', baht(d.net.avgPerBill.round()), null),
-          _Kpi('กำไรประมาณ', baht(grossProfit.round()), AppColors.successLight),
+          _Kpi('กำไรประมาณ', baht(grossProfit.round()), AppTones.of(context).success),
         ]),
         if (profitDisclosure.isNotEmpty)
           Padding(
@@ -607,14 +606,14 @@ class _ClosingReportState extends State<ClosingReport> {
             child: Text(
               profitDisclosure.join('\n'),
               style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.warning,
+                color: AppTones.of(context).warning,
               ),
             ),
           ),
         const SizedBox(height: 20),
         _SectionTitle('วิธีชำระเงิน'),
-        _payRow('💵 เงินสด', cash.bills, cash.net, AppColors.orange),
-        _payRow('📱 โอน/QR', qr.bills, qr.net, AppTones.of(context).muted),
+        _payRow('เงินสด', cash.bills, cash.net),
+        _payRow('โอน/QR', qr.bills, qr.net),
         for (final a in d.qrAccounts) _qrAccountRow(a),
         // Pain point 1a: the bills behind these rows, to tick against the bank
         // app (any day — so shown even with no โอน/QR today). `agent ร่าง`.
@@ -626,7 +625,7 @@ class _ClosingReportState extends State<ClosingReport> {
             label: const Text('พิมพ์รายการ โอน/QR'),
           ),
         ),
-        _payRow('🔧 เครดิตช่าง', credit.bills, credit.net, AppColors.warning),
+        _payRow('เครดิตช่าง', credit.bills, credit.net),
         Container(
           decoration: BoxDecoration(
             border: Border(
@@ -648,7 +647,6 @@ class _ClosingReportState extends State<ClosingReport> {
                 baht(totalRevenue),
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w800,
-                  color: AppColors.orange,
                 ),
               ),
             ],
@@ -684,7 +682,7 @@ class _ClosingReportState extends State<ClosingReport> {
                           '#${i + 1}',
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w800,
-                            color: AppColors.orange,
+                            color: AppTones.of(context).muted,
                           ),
                         ),
                       ),
@@ -699,7 +697,7 @@ class _ClosingReportState extends State<ClosingReport> {
                       baht(topItems[i].revenue),
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
-                        color: AppColors.successLight,
+                        color: AppTones.of(context).success,
                       ),
                     ),
                     Text(
@@ -734,31 +732,31 @@ class _ClosingReportState extends State<ClosingReport> {
             _miniRow(
               '+ ยอดขายเงินสด',
               '+${baht(d.drawerCashSales)}',
-              AppColors.successLight,
+              AppTones.of(context).success,
             ),
           if (d.cashCreditPaymentsToday > 0)
             _miniRow(
               '+ รับชำระเครดิต (เงินสด)',
               '+${baht(d.cashCreditPaymentsToday)}',
-              AppColors.successLight,
+              AppTones.of(context).success,
             ),
           if (d.cashRefundsToday > 0)
             _miniRow(
               '− คืนเงินสด',
               '−${baht(d.cashRefundsToday)}',
-              AppColors.error,
+              AppTones.of(context).danger,
             ),
           if (d.drawerIn > 0)
             _miniRow(
               '+ เงินเพิ่มระหว่างวัน',
               '+${baht(d.drawerIn)}',
-              AppColors.successLight,
+              AppTones.of(context).success,
             ),
           if (d.drawerOut > 0)
             _miniRow(
               '− เงินออกระหว่างวัน',
               '−${baht(d.drawerOut)}',
-              AppColors.error,
+              AppTones.of(context).danger,
             ),
           const SizedBox(height: 8),
         ] else
@@ -862,7 +860,8 @@ class _ClosingReportState extends State<ClosingReport> {
         ),
         const SizedBox(height: 16),
         AppButton(
-          label: '🖨 พิมพ์รายงานปิดร้าน',
+          label: 'พิมพ์รายงานปิดร้าน',
+          icon: Icons.print_outlined,
           busy: _busy,
           fullWidth: true,
           onPressed: () => _print(d),
@@ -871,10 +870,10 @@ class _ClosingReportState extends State<ClosingReport> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              '✓ ส่งรายงานไปยังหน้าต่างพิมพ์แล้ว',
+              'ส่งรายงานไปยังหน้าต่างพิมพ์แล้ว',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: AppColors.successLight,
+                color: AppTones.of(context).success,
               ),
             ),
           ),
@@ -979,7 +978,7 @@ class _ClosingReportState extends State<ClosingReport> {
     );
   }
 
-  Widget _payRow(String label, int count, double value, Color color) {
+  Widget _payRow(String label, int count, double value) {
     return Builder(
       builder: (context) {
         final theme = Theme.of(context);
@@ -1014,7 +1013,6 @@ class _ClosingReportState extends State<ClosingReport> {
                 baht(value),
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: color,
                 ),
               ),
             ],
@@ -1042,7 +1040,7 @@ class _ClosingReportState extends State<ClosingReport> {
                         text: '(${a.bills} บิล)',
                         style: TextStyle(
                           color: AppTones.of(context).muted,
-                          fontSize: 12,
+                          fontSize: 13,
                         ),
                       ),
                     ],

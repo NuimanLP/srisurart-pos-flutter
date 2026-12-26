@@ -567,7 +567,7 @@ void main() {
           pos: pos);
       await Future<void>.delayed(const Duration(milliseconds: 50));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      final search = _field('เพิ่มสินค้า · Add Items');
+      final search = _field('เพิ่มสินค้า');
       await tester.enterText(search, p2.partNo);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));

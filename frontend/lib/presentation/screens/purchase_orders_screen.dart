@@ -162,7 +162,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
         builder: (ctx) => AlertDialog(
           title: const Text('รับสินค้าแล้ว'),
           content: Text(
-            '⚠ รับสินค้าแล้ว แต่ไม่พบรหัสสินค้าต่อไปนี้ในระบบ (สต็อกไม่ถูกอัปเดต):\n'
+            'รับสินค้าแล้ว แต่ไม่พบรหัสสินค้าต่อไปนี้ในระบบ (สต็อกไม่ถูกอัปเดต):\n'
             '${unmatched.join('\n')}',
           ),
           actions: [
@@ -370,7 +370,7 @@ class _PoListView extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Flexible(
+              Expanded(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -385,13 +385,13 @@ class _PoListView extends StatelessWidget {
                       child: _Stat(
                         value: '$pendingCount',
                         label: 'รอรับสินค้า',
-                        color: AppColors.warning,
+                        color: AppTones.of(context).warning,
                       ),
                     ),
                   ],
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 12),
               AppButton(
                 label: 'สร้างใบสั่งซื้อ',
                 icon: Icons.add,
@@ -528,11 +528,11 @@ class _PoCard extends StatelessWidget {
                       children: [
                         Text(
                           po.poNo,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.orange,
+                            color: AppTones.of(context).muted,
                           ),
                         ),
                         const SizedBox(height: 4),
@@ -586,9 +586,9 @@ class _PoCard extends StatelessWidget {
                   if (po.status == 'received')
                     Text(
                       'รับแล้ว ${po.receivedAt != null ? thaiDate(po.receivedAt!) : ''}',
-                      style: const TextStyle(
-                        color: AppColors.successLight,
-                        fontSize: 12,
+                      style: TextStyle(
+                        color: AppTones.of(context).success,
+                        fontSize: 13,
                       ),
                     ),
                   if (po.status == 'cancelled')
@@ -596,7 +596,7 @@ class _PoCard extends StatelessWidget {
                       'ยกเลิก ${po.cancelledAt != null ? thaiDate(po.cancelledAt!) : ''}',
                       style: TextStyle(
                         color: AppTones.of(context).muted,
-                        fontSize: 12,
+                        fontSize: 13,
                       ),
                     ),
                   // Open + received print; a cancelled PO is not sent to a
@@ -615,7 +615,7 @@ class _PoCard extends StatelessWidget {
                       tooltip: 'ลบถาวร',
                       onPressed: isDegraded ? null : onDelete,
                       icon: const Icon(Icons.delete_outline),
-                      color: AppColors.error,
+                      color: AppTones.of(context).danger,
                       visualDensity: VisualDensity.compact,
                       constraints: const BoxConstraints(
                         minWidth: 48,
@@ -672,10 +672,10 @@ class _PoItemsList extends StatelessWidget {
                         Text(i.name, style: theme.textTheme.bodyMedium),
                         Text(
                           i.partNo,
-                          style: const TextStyle(
-                            color: AppColors.orange,
+                          style: TextStyle(
+                            color: AppTones.of(context).muted,
                             fontFamily: 'monospace',
-                            fontSize: 12,
+                            fontSize: 13,
                           ),
                         ),
                       ],
@@ -994,8 +994,10 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                         ? 'คงเหลือ ${p.stock} · สต็อกต่ำ'
                         : 'คงเหลือ ${p.stock}',
                     style: TextStyle(
-                      fontSize: 12,
-                      color: low ? AppColors.warning : AppTones.of(context).muted,
+                      fontSize: 13,
+                      color: low
+                          ? AppTones.of(context).warning
+                          : AppTones.of(context).muted,
                       fontWeight: low ? FontWeight.w700 : null,
                     ),
                   ),
@@ -1011,14 +1013,14 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                     p.partNo,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.orange,
+                    style: TextStyle(
+                      color: AppTones.of(context).muted,
                       fontFamily: 'monospace',
-                      fontSize: 11,
+                      fontSize: 13,
                     ),
                   ),
                   if (cost != null)
-                    Text(baht(cost), style: const TextStyle(fontSize: 12)),
+                    Text(baht(cost), style: const TextStyle(fontSize: 13)),
                 ],
               ),
             ),
@@ -1039,7 +1041,7 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
         Focus(
           onFocusChange: (f) => setState(() => _supplierFocused = f),
           child: AppTextField(
-            label: 'ซัพพลายเออร์ · Supplier',
+            label: 'ซัพพลายเออร์',
             hint: 'ชื่อบริษัทซัพพลายเออร์…',
             controller: _supplierCtrl,
             onChanged: _setSupplier,
@@ -1106,7 +1108,7 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'สร้างใบสั่งซื้อใหม่ · New Purchase Order',
+                'สร้างใบสั่งซื้อใหม่',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(
@@ -1133,7 +1135,7 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                       ],
                       const SizedBox(height: 14),
                       AppTextField(
-                        label: 'เพิ่มสินค้า · Add Items',
+                        label: 'เพิ่มสินค้า',
                         hint: 'ค้นหาด้วยชื่อหรือรหัสสินค้า…',
                         controller: _searchCtrl,
                         onChanged: (v) => setState(() => _partSearch = v),
@@ -1216,8 +1218,8 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                     style: TextStyle(
                       color: _linesFilled
                           ? AppTones.of(context).muted
-                          : AppColors.error,
-                      fontSize: 12,
+                          : AppTones.of(context).danger,
+                      fontSize: 13,
                     ),
                   ),
                 ),
@@ -1275,10 +1277,10 @@ class _DraftItemRow extends StatelessWidget {
         ),
         Text(
           item.partNo,
-          style: const TextStyle(
-            color: AppColors.orange,
+          style: TextStyle(
+            color: AppTones.of(context).muted,
             fontFamily: 'monospace',
-            fontSize: 10,
+            fontSize: 13,
           ),
         ),
       ],
@@ -1310,7 +1312,6 @@ class _DraftItemRow extends StatelessWidget {
           maxLines: 1,
           softWrap: false,
           style: const TextStyle(
-            color: AppColors.orange,
             fontWeight: FontWeight.w700,
             fontSize: 15,
           ),
@@ -1404,7 +1405,7 @@ class _MiniNum extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             softWrap: false,
-            style: TextStyle(color: AppTones.of(context).muted, fontSize: 12),
+            style: TextStyle(color: AppTones.of(context).muted, fontSize: 13),
           ),
         ),
         const SizedBox(width: 6),
