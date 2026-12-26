@@ -49,6 +49,7 @@ lib/
   core/
     router/app_router.dart        ← GoRouter + AppRoutes constants (Contract — frozen)
     theme/app_theme.dart          ← AppTheme.light / AppTheme.dark (Schema)
+    theme/app_tones.dart          ← AppTones.of(context): text colours ≥ 4.5:1 in either theme; fills of the "next step" (orange, the only filled orange) and disabled buttons
     theme/app_colors.dart         ← brand colors (Schema)
     utils/ids.dart                ← newUuid() (UUIDv7), docNo(prefix) (Schema); `newIdempotencyKey(prefix)` (idempotency keys only; was `newId`, #620)
     utils/money.dart              ← baht(), round2(), pointsFor() (Schema)
@@ -63,7 +64,7 @@ lib/
     models/aggregates.dart        ← read aggregates + input DTOs (Contract — frozen)
   presentation/
     repositories/repository_providers.dart ← flutter_bloc RepositoryProvider tree (Contract — frozen)
-    blocs/                        ← Cubits (ThemeMode, FontScale, UiZoom, PendingQuote, Cart)
+    blocs/                        ← Cubits (ThemeMode, FontScale, UiZoom, PendingQuote, Cart, ReviewCount)
     screens/                      ← one stub file per screen (screen agents fill in)
     widgets/app_shell.dart        ← nav frame (Contract; screen agents may extend)
   app.dart                        ← SrisurartApp (Contract)
@@ -272,6 +273,7 @@ alongside their persistence helpers), wired via `MultiBlocProvider` in
 | `UiZoomCubit` | `double` | whole-screen zoom (1/1.5/2/2.5/3x, capped per screen), persisted `sa_pos_ui_zoom`; applied via `UiZoom` in `MaterialApp.builder` |
 | `PendingQuoteCubit` | `QuoteWithItems?` | QuotesScreen → CheckoutScreen quote hand-off |
 | `CartCubit` | `List<CartLine>` | checkout cart (add/setQty/setPrice/clear) |
+| `ReviewCountCubit` | `int` | items pending in รอเจ้าของ → รอตรวจ, for the menu's owner count (`refresh`/`reviewedOne`; no polling) |
 
 Screen agents may add their own Cubit **inside their own screen file or a new
 file under `lib/presentation/blocs/`** — do not add repositories to
@@ -308,6 +310,22 @@ never inline in `build`.
 `lib/presentation/widgets/app_shell.dart` (`AppShell`) is the persistent nav
 frame (NavigationRail on wide, Drawer on narrow). Contract-owned; a screen agent
 may extend nav affordances only by coordinating.
+
+**Menu (UX stage D, 2026-12-26): five places + ตั้งค่า.** `lib/presentation/widgets/place_nav.dart`
+(`navPlaces`, `navSettings`, `PlaceSwitcher`) groups the routes; the screens and their paths did not
+change. The menu opens a place on its first screen, and a switcher at the top of the place reaches
+the others (in the top bar when the window is under 480 px tall or the on-screen keyboard is open). Tapping the place you are in does nothing.
+
+| Place | Screens, in switcher order |
+|---|---|
+| ขาย | `/` ขายสินค้า · `/vehicle-search` ค้นหารุ่น |
+| บิล | `/returns` คืนสินค้า · `/quotes` ใบเสนอราคา |
+| สินค้า | `/products` สินค้า/สต็อก · `/purchase-orders` สั่งซื้อ |
+| ลูกค้า·ช่าง | `/mechanics` ช่าง (whoever owes first, largest balance on top) · `/customers` ลูกค้า |
+| ร้านวันนี้ | `/cash-drawer` ลิ้นชัก + the shift state (`ShiftsRepository.watchShiftOpen`; not on a back-office session) · `/reports` รายงาน · `/sales-tax` ภาษีขาย · `/owner-review` รอเจ้าของ; its menu icon carries the `needsOwner` count plus the รอตรวจ count (`ReviewCountCubit`) |
+| ตั้งค่า (bottom, apart) | `/settings`; `/devices` is opened from inside it and highlights nothing |
+
+A new screen goes into a place in `navPlaces`, never as a new menu item.
 
 **Sub-views need no stub now** — the owning screen agent creates them. They are
 the Flutter equivalents of these JSX files:
@@ -409,6 +427,9 @@ through `csvSafe` before quote-escaping. ID/doc numbers come ONLY from `ids.dart
 | `AppRoutes.reports` | `/reports` |
 | `AppRoutes.settings` | `/settings` |
 | `AppRoutes.cashDrawer` | `/cash-drawer` |
+| `AppRoutes.ownerReview` | `/owner-review` |
+| `AppRoutes.devices` | `/devices` |
+| `AppRoutes.salesTax` | `/sales-tax` (`SalesTaxScreen` in `settings_screen.dart`: the export tab's `SalesTaxReportSection` on its own page; still in the export tab too) |
 
 All wrapped in a `ShellRoute` → `AppShell(child: …)`. Navigate with
 `context.go(AppRoutes.x)`.
@@ -417,7 +438,7 @@ All wrapped in a `ShellRoute` → `AppShell(child: …)`. Navigate with
 `ShellRoute`, registered only when `USE_API_WRITES` is on (`buildAppRouter(auth: …)`). There, every
 route but `/login` redirects to `/login?from=<requested>` unless `AuthCubit` is `Authenticated`, and a
 signed-in session on `/login` returns to `from` (in-app paths only). With the flag off the router is
-the 11 routes above, unchanged.
+the shell routes above, unchanged.
 
 **#443 PR3 amendment.** No new route. A login with a temporary owner password puts `AuthCubit` in
 `AuthPasswordChangeRequired` (not `Authenticated`), so the redirect above keeps it on `/login`, where
@@ -449,7 +470,8 @@ confirmations through `showConfirm`, never `showDialog` ad-hoc for yes/no.
 | `app_button.dart` | `AppButton({required String label, required VoidCallback? onPressed, AppButtonVariant variant = primary, IconData? icon, bool busy=false, bool fullWidth=false})`; named ctors `AppButton.secondary(...)`, `AppButton.danger(...)`; enum `AppButtonVariant { primary, secondary, danger }` | `AppButton(label: 'บันทึก', onPressed: _save, icon: Icons.save)` |
 | `app_card.dart` | `AppCard({String? title, Widget? trailing, required Widget child, EdgeInsetsGeometry padding = EdgeInsets.all(16)})` | `AppCard(title: 'สรุป', child: ...)` |
 | `app_text_field.dart` | `AppTextField({String? label, hint, TextEditingController? controller, String? initialValue, ValueChanged<String>? onChanged, VoidCallback? onSubmitted, bool numeric=false, autofocus=false, enabled=true, String? errorText, Widget? suffix, TextInputAction? textInputAction, int? maxLines=1})`; named ctor `AppTextField.numeric(...)` (decimal keyboard, digit/`.` filter) | `AppTextField.numeric(label: 'ราคา', controller: _price)` |
-| `money_text.dart` | `MoneyText(num value, {bool emphasis=false, TextStyle? style, Color? color})` — uses `baht()`; `emphasis` = large orange bold price | `MoneyText(total, emphasis: true)` |
+| `payment_step.dart` | `PaymentStep({total, method, onMethodChanged, cashText, onCashChanged, onConfirm, onBack, mechanic, accounts, selectedAccount, onAccountSelected, submitting})` — values in, callbacks out; `onConfirm` is `Future<void> Function()?` and further presses are ignored until it completes; takes the physical keyboard for cash (Enter never confirms, scanner bursts are refused); also `PaymentMethod`, `cashChange()`, `quickCashAmounts()` | checkout's payment step |
+| `money_text.dart` | `MoneyText(num value, {bool emphasis=false, TextStyle? style, Color? color})` — uses `baht()`; `emphasis` = large bold price | `MoneyText(total, emphasis: true)` |
 | `confirm_dialog.dart` | `Future<bool> showConfirm(BuildContext context, String title, String message, {bool danger=false, String confirmLabel='ตกลง', String cancelLabel='ยกเลิก'})` — replaces JS `window.confirm` | `if (await showConfirm(context, 'ลบ', 'ยืนยัน?', danger: true)) ...` |
 | `empty_state.dart` | `EmptyState({IconData icon=Icons.inbox_outlined, required String message, String? hint, Widget? action})` | `const EmptyState(message: 'ยังไม่มีรายการ')` |
 | `loading_view.dart` | `LoadingView({String? message})` | `loading: () => const LoadingView()` |
@@ -459,7 +481,7 @@ confirmations through `showConfirm`, never `showDialog` ad-hoc for yes/no.
 | `thai_format.dart` | top-level fns: `String thaiInt(num)`; `String thaiDate(DateTime)` (พ.ศ.); `String thaiDateTime(DateTime)`; `String thaiTime(DateTime)`; `String thaiDateSlash(DateTime)` (numeric "23/06/2569", CSV/receipt shape); `String thaiDateTimeSlash(DateTime)` — dates only; money stays in `baht()` | `Text(thaiDate(sale.date))` |
 | `theme_controller.dart` | `ThemeModeCubit extends Cubit<ThemeMode> { Future<void> toggle(); Future<void> set(ThemeMode) }`; persists to shared_preferences key `sa_pos_theme` | `context.read<ThemeModeCubit>().toggle()` |
 | `ui_zoom.dart` | `UiZoom({required double zoom, required Widget child})` — whole-screen zoom wrapper (scales text, buttons, spacing); wrapped around the app in `MaterialApp.builder` (`lib/app.dart`); `zoom` is `effectiveUiZoom(...)` of `UiZoomCubit` | `builder: (context, child) => UiZoom(zoom: z, child: child!)` |
-| `app_shell.dart` | `AppShell({required Widget child})` — Contract+UIKit owned nav frame; topbar (shop name, signed-in user (else cashier name), sync pill, date; the light/dark toggle is in ตั้งค่า → ธีม since 2026-11-30) + NavigationRail(>=1000px)/Drawer; do not edit | router `ShellRoute → AppShell(child: ...)` |
+| `app_shell.dart` | `AppShell({required Widget child})` — Contract+UIKit owned nav frame; topbar (shop name, signed-in user (else cashier name), sync pill, date; the light/dark toggle is in ตั้งค่า → ธีม since 2026-11-30) + NavigationRail(>=760px)/Drawer with the five places of `place_nav.dart` (§5); do not edit | router `ShellRoute → AppShell(child: ...)` |
 
 **Coordination note (theme toggle):** ตั้งค่า → ธีม sets
 `ThemeModeCubit` (`set()`; the topbar toggle was removed 2026-11-30, so

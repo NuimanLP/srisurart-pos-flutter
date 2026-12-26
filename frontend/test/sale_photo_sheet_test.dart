@@ -829,4 +829,49 @@ void main() {
       expect(find.byType(Text), findsNothing);
     });
   });
+
+  // UX overhaul C: the theme's default spinner is navy, the viewer is black.
+  testWidgets('the viewer shows a white spinner while a photo loads', (
+    tester,
+  ) async {
+    final photo = SalePhoto(
+      id: 'p0',
+      saleId: _sale,
+      sortOrder: 0,
+      width: 1,
+      height: 1,
+      takenAt: DateTime(2026, 12, 26),
+      createdAt: DateTime(2026, 12, 26),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showSalePhotoViewer(
+              context,
+              repo: _NeverLoads(),
+              photos: [photo],
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final spinner = tester.widget<CircularProgressIndicator>(
+      find.byType(CircularProgressIndicator),
+    );
+    expect(spinner.color, Colors.white);
+  });
+}
+
+class _NeverLoads extends FakeSalePhotosRepository {
+  @override
+  Future<Uint8List> bytes(
+    String saleId,
+    String photoId,
+    SalePhotoVariant variant,
+  ) => Completer<Uint8List>().future;
 }

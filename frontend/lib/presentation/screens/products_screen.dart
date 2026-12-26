@@ -2077,10 +2077,14 @@ const _aiPhotoHint =
     'สแกนหรือพิมพ์รหัสก่อน แล้วถ่ายรูป — AI เติมชื่อ แบรนด์ และประเภทให้ตรวจ';
 // agent ร่าง — owner approval
 const _aiCameraHint = 'ถ่ายด้านหน้าให้เห็นชื่อและยี่ห้อ';
+// The server does not say whose AI it is (Google Gemini or an Ollama PC): true for both.
+// agent ร่าง — owner approval
+const _aiPhotoPrivacyNote =
+    'รูปจะถูกส่งให้ AI นอกแอปอ่าน — ถ่ายเฉพาะสินค้า ห้ามถ่ายใบเสร็จ ข้อมูลลูกค้า หรือคน';
 // agent ร่าง — owner approval
 const _aiReadingNote = 'AI กำลังอ่านรูป… กรอกช่องอื่นต่อได้เลย';
 // agent ร่าง — owner approval
-const _aiSlowNote = 'รูปแรกหลังพักนานอาจรอเกิน 20 วินาที';
+const _aiSlowNote = 'ปกติไม่กี่วินาที บางครั้งอาจรอถึง 25 วินาที';
 // agent ร่าง — owner approval
 const _aiStoppedNote = 'หยุดอ่านรูปแล้ว กรอกเองได้เลย';
 // agent ร่าง — owner approval
@@ -3749,6 +3753,11 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         ),
       ],
     ),
+    if (_aiOn)
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(_aiPhotoPrivacyNote, style: theme.textTheme.bodySmall),
+      ),
     if (_aiReading)
       Padding(
         key: const Key('ai-photo-reading'),

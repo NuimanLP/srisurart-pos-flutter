@@ -1,15 +1,18 @@
 // Screen for owner review: Outbox ops needing owner attention + Review items.
 // Defined in docs/Backend_design/08_PHASE2_SPEC.md §14 and 09_PHASE2_LANES.md §3, §4.2, §6.
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../data/repositories/review_items_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../../domain/models/review_item.dart';
+import '../blocs/review_count_cubit.dart';
 import '../widgets/instant_keyboard_inset.dart';
 
 class OwnerReviewScreen extends StatefulWidget {
@@ -424,11 +427,11 @@ class _RejectedAndStuckTab extends StatelessWidget {
                   child: ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: EdgeInsets.zero,
-                    title: const Text(
+                    title: Text(
                       'ดูข้อมูล payload',
                       style: TextStyle(
                         fontSize: 13,
-                        color: AppColors.steelBlue,
+                        color: AppTones.of(context).muted,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -510,6 +513,15 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
     _loadItems();
   }
 
+  /// Null in screen tests that do not provide it.
+  ReviewCountCubit? get _reviewCount {
+    try {
+      return context.read<ReviewCountCubit>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   Future<void> _loadItems() async {
     setState(() {
       _loading = true;
@@ -518,6 +530,7 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
 
     try {
       final repo = context.read<ReviewItemsRepository>();
+      unawaited(_reviewCount?.refresh());
       final items = await repo.listPending();
       if (mounted) {
         setState(() {
@@ -538,7 +551,9 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
   Future<void> _handleMarkReviewed(ReviewItem item) async {
     try {
       final repo = context.read<ReviewItemsRepository>();
+      final count = _reviewCount;
       await repo.markReviewed(item.id);
+      count?.reviewedOne();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -571,7 +586,7 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
       case ReviewItemKind.shiftUncounted:
         return AppColors.warning;
       case ReviewItemKind.dateFlag:
-        return AppColors.steelBlue;
+        return AppTones.of(context).muted;
       case ReviewItemKind.deviceForceRetired:
         return Colors.purple;
       case ReviewItemKind.receiptRenumbered:
@@ -828,7 +843,7 @@ class _ActionHint extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.touch_app_outlined, size: 20, color: AppColors.steelBlue),
+          Icon(Icons.touch_app_outlined, size: 20, color: AppTones.of(context).muted),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

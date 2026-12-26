@@ -323,7 +323,8 @@ class _ReportBody extends StatelessWidget {
         Text(s.shopName, style: const TextStyle(fontWeight: FontWeight.w700)),
         Text(
           taxId.isEmpty
-              ? 'ยังไม่ได้กรอกเลขประจำตัวผู้เสียภาษี — กรอกได้ที่แท็บ ทั่วไป'
+              // agent ร่าง — owner approval
+              ? 'ยังไม่ได้กรอกเลขประจำตัวผู้เสียภาษี — กรอกได้ที่ ตั้งค่า → ทั่วไป'
               : 'เลขประจำตัวผู้เสียภาษี ${formatTaxId(taxId)}',
           style: taxId.isEmpty
               ? const TextStyle(

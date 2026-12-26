@@ -22,6 +22,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
@@ -112,11 +113,13 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // A zoomed laptop leaves ~260 px here: the title gives way to the search.
+    final short = MediaQuery.sizeOf(context).height < 360;
     return Scaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _header(context),
+          if (!short) _header(context),
           _searchArea(context),
           _quickRow(context),
           Expanded(
@@ -163,7 +166,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
           const SizedBox(height: 3),
           Text(
             'พิมพ์รุ่นรถเพื่อดูอะไหล่ที่ใช้ได้ทั้งหมด',
-            style: TextStyle(fontSize: 14, color: AppColors.steelBlue),
+            style: TextStyle(fontSize: 14, color: AppTones.of(context).muted),
           ),
         ],
       ),
@@ -211,7 +214,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
         style: TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 13,
-          color: AppColors.steelBlue,
+          color: AppTones.of(context).muted,
         ),
       ),
     );
@@ -285,7 +288,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 14,
-                color: active ? AppColors.orange : AppColors.steelBlue,
+                color: active ? AppColors.orange : AppTones.of(context).muted,
               ),
             ),
           ),
@@ -344,7 +347,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
               child: RichText(
                 textScaler: MediaQuery.textScalerOf(context),
                 text: TextSpan(
-                  style: TextStyle(fontSize: 14, color: AppColors.steelBlue),
+                  style: TextStyle(fontSize: 14, color: AppTones.of(context).muted),
                   children: [
                     const TextSpan(text: 'พบ '),
                     TextSpan(
@@ -423,7 +426,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                           p.nameTH,
                           style: TextStyle(
                             fontSize: 13,
-                            color: AppColors.steelBlue,
+                            color: AppTones.of(context).muted,
                           ),
                         ),
                       ),
@@ -521,7 +524,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
               Expanded(
                 child: Text(
                   p.brand,
-                  style: TextStyle(fontSize: 13, color: AppColors.steelBlue),
+                  style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
                 ),
               ),
               OutlinedButton(
@@ -535,7 +538,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                   side: BorderSide(
                     color: AppColors.gray200.withValues(alpha: 0.6),
                   ),
-                  foregroundColor: AppColors.steelBlue,
+                  foregroundColor: AppTones.of(context).muted,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(6),
                   ),
@@ -558,7 +561,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
     final baseStyle = TextStyle(
       fontSize: 13,
       height: 1.5,
-      color: AppColors.steelBlue,
+      color: AppTones.of(context).muted,
     );
     if (q.isEmpty || text.isEmpty) {
       return Text(text, style: baseStyle);
@@ -623,7 +626,7 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
             Text(
               sub,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.steelBlue),
+              style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
             ),
           ],
         ),

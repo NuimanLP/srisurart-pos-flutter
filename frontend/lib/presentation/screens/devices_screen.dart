@@ -302,8 +302,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ),
               )
             else if (_notEnrolled)
-              SliverFillRemaining(
-                hasScrollBody: false,
+              // Not SliverFillRemaining: it measures the text at the full width,
+              // not the panel's 560 px, and overflows where little height is left.
+              SliverToBoxAdapter(
                 child: _NotEnrolledPanel(
                   hasDeviceToken: currentDeviceToken != null && currentDeviceToken.isNotEmpty,
                 ),
@@ -1233,7 +1234,10 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
           child: const Text('ยกเลิก'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
           onPressed: _busy ? null : _submit,
           child: Text(_busy ? 'กำลังปลดเครื่อง...' : 'ยืนยันปลดระวางเครื่อง'),
         ),

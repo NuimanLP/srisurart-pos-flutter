@@ -31,6 +31,7 @@ import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/backup_file.dart';
 import '../../core/utils/backup_pick_options.dart';
 import '../../core/utils/csv_safe.dart';
@@ -114,6 +115,79 @@ Future<void> _showSavedFileDialog(
       ],
     ),
   );
+}
+
+// ── CSV builder (BOM + csvSafe + quote-escape) — matches downloadCSV ──
+String _buildCsv(List<List<dynamic>> rows) {
+  const bom = '﻿';
+  final body = rows
+      .map((r) {
+        return r
+            .map((cell) {
+              final str = csvSafe(cell);
+              if (str.contains(',') ||
+                  str.contains('"') ||
+                  str.contains('\n')) {
+                return '"${str.replaceAll('"', '""')}"';
+              }
+              return str;
+            })
+            .join(',');
+      })
+      .join('\r\n');
+  return bom + body;
+}
+
+/// Saves [rows] as a CSV file and says where it went; an error goes to a
+/// snackbar.
+Future<void> _downloadCsv(
+  BuildContext context,
+  List<List<dynamic>> rows,
+  String filename, {
+  VoidCallback? onSaved,
+}) async {
+  try {
+    final csv = _buildCsv(rows);
+    final path = await exportTextFile(filename: filename, content: csv);
+    if (!context.mounted) return;
+    onSaved?.call();
+    await _showSavedFileDialog(
+      context,
+      title: 'ดาวน์โหลดสำเร็จ',
+      path: path,
+      filename: filename,
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('เกิดข้อผิดพลาด: $e')));
+  }
+}
+
+/// `/sales-tax` — the export tab's [SalesTaxReportSection] on its own page.
+class SalesTaxScreen extends StatelessWidget {
+  const SalesTaxScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: AppCard(
+              child: SalesTaxReportSection(
+                onDownloadCsv: (rows, filename) =>
+                    _downloadCsv(context, rows, filename),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class SettingsScreen extends StatefulWidget {
@@ -662,7 +736,12 @@ class _AccountTab extends StatelessWidget {
                                   ),
                                   FilledButton(
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: AppColors.error,
+                                      backgroundColor: Theme.of(
+                                        ctx,
+                                      ).colorScheme.error,
+                                      foregroundColor: Theme.of(
+                                        ctx,
+                                      ).colorScheme.onError,
                                     ),
                                     onPressed: () =>
                                         Navigator.of(ctx).pop(true),
@@ -2342,7 +2421,7 @@ class _InfoBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = danger ? AppColors.error : AppColors.steelBlue;
+    final color = danger ? AppColors.error : AppTones.of(context).muted;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
@@ -2564,50 +2643,16 @@ class _ExportTabState extends State<_ExportTab> {
     }).toList();
   }
 
-  // ── CSV builder (BOM + csvSafe + quote-escape) — matches downloadCSV ──
-  String _buildCsv(List<List<dynamic>> rows) {
-    const bom = '﻿';
-    final body = rows
-        .map((r) {
-          return r
-              .map((cell) {
-                final str = csvSafe(cell);
-                if (str.contains(',') ||
-                    str.contains('"') ||
-                    str.contains('\n')) {
-                  return '"${str.replaceAll('"', '""')}"';
-                }
-                return str;
-              })
-              .join(',');
-        })
-        .join('\r\n');
-    return bom + body;
-  }
-
   Future<void> _download(
     List<List<dynamic>> rows,
     String filename,
     String exportedKey,
-  ) async {
-    try {
-      final csv = _buildCsv(rows);
-      final path = await exportTextFile(filename: filename, content: csv);
-      if (!mounted) return;
-      setState(() => _exported = exportedKey);
-      await _showSavedFileDialog(
-        context,
-        title: 'ดาวน์โหลดสำเร็จ',
-        path: path,
-        filename: filename,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('เกิดข้อผิดพลาด: $e')));
-    }
-  }
+  ) => _downloadCsv(
+    context,
+    rows,
+    filename,
+    onSaved: () => setState(() => _exported = exportedKey),
+  );
 
   // ── exportSalesSummary (one row per bill) ──
   Future<void> _exportSummary() async {
@@ -2884,7 +2929,7 @@ class _ExportTabState extends State<_ExportTab> {
                 title: '🗂 สต็อกปัจจุบัน',
                 desc: 'ไม่ขึ้นกับช่วงวันที่ · รหัส, ราคา, สต็อก, ซัพพลายเออร์',
                 meta: '${_products.length} รายการ',
-                color: AppColors.steelBlue,
+                color: AppTones.of(context).muted,
                 onTap: _exportInventory,
               ),
               if (_exported != null) ...[
