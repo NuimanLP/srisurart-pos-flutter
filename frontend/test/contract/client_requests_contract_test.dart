@@ -274,6 +274,9 @@ ApiSalesRepository _sales(_World w) => ApiSalesRepository(
       drift: SalesRepository(w.db),
     );
 
+/// The bare reply is no bill, so the app then asks what became of it.
+const _saleRoutes = ['POST /api/v1/sales', 'POST /api/v1/sales/:id/settle'];
+
 /// One online write, as a caller would make it.
 class _Scenario {
   const _Scenario(this.name, this.caller, this.routes, this.run);
@@ -479,7 +482,7 @@ final _scenarios = <_Scenario>[
   }),
 
   // ── sales / returns ──────────────────────────────────────────────────────
-  _Scenario('sales.create-cash', 'ApiSalesRepository.saveSale', ['POST /api/v1/sales'], (w) async {
+  _Scenario('sales.create-cash', 'ApiSalesRepository.saveSale', _saleRoutes, (w) async {
     await _sales(w).saveSale(SaleInput(
       subtotal: 200,
       discount: 0,
@@ -490,7 +493,7 @@ final _scenarios = <_Scenario>[
       items: [SaleLineInput(productId: _product, name: 'Contract part', qty: 2, price: 100, partNo: 'CT-001')],
     ));
   }),
-  _Scenario('sales.create-mechanic-credit', 'ApiSalesRepository.saveSale', ['POST /api/v1/sales'], (w) async {
+  _Scenario('sales.create-mechanic-credit', 'ApiSalesRepository.saveSale', _saleRoutes, (w) async {
     await _sales(w).saveSale(SaleInput(
       subtotal: 200,
       discount: 10,
@@ -503,7 +506,7 @@ final _scenarios = <_Scenario>[
       items: [SaleLineInput(productId: _product, name: 'Contract part', qty: 2, price: 100, partNo: 'CT-001')],
     ));
   }),
-  _Scenario('sales.create-from-quote', 'ApiSalesRepository.saveSale', ['POST /api/v1/sales'], (w) async {
+  _Scenario('sales.create-from-quote', 'ApiSalesRepository.saveSale', _saleRoutes, (w) async {
     // #27: a quote is converted only by the bill sold from it.
     await _sales(w).saveSale(SaleInput(
       subtotal: 100,
@@ -514,7 +517,7 @@ final _scenarios = <_Scenario>[
       items: [SaleLineInput(productId: _product, name: 'Contract part', qty: 1, price: 100)],
     ));
   }),
-  _Scenario('sales.create-qr-account', 'ApiSalesRepository.saveSale', ['POST /api/v1/sales'], (w) async {
+  _Scenario('sales.create-qr-account', 'ApiSalesRepository.saveSale', _saleRoutes, (w) async {
     // QR accounts (owner 2026-10-10): a โอน/QR bill names the account it was paid into.
     await _sales(w).saveSale(SaleInput(
       subtotal: 100,
@@ -642,14 +645,13 @@ final _scenarios = <_Scenario>[
 
 // ── normalisation: what may differ between two runs ─────────────────────────
 
-final _mintedId = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+final _mintedId = RegExp(r'\b[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b');
 final _isoDateTime = RegExp(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z?$');
 
 Object? _normalise(Object? v) {
   if (v is String) {
-    if (_mintedId.hasMatch(v)) return '<minted-id>';
     if (_isoDateTime.hasMatch(v)) return '<timestamp>';
-    return v;
+    return v.replaceAll(_mintedId, '<minted-id>'); // also inside a path
   }
   if (v is List) return [for (final e in v) _normalise(e)];
   if (v is Map) return {for (final e in v.entries) e.key as String: _normalise(e.value)};

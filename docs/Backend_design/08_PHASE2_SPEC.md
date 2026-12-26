@@ -289,6 +289,9 @@ stateDiagram-v2
 > พิสูจน์ด้วย e2e ครบทั้ง 7 type ที่ replay by id ได้ (key หมดอายุ + body ที่ parser ไม่รับ, `sync-push.e2e-spec.ts`):
 > `sale.create` `return.create` `credit_payment.create` `drawer.entry` `shift.open` `customer.create` `sale.void_offline`
 > (`customer.create`/`sale.void_offline` ไม่มีฟิลด์ที่เทียบ → ไม่มีกรณี `CLIENT_ID_REUSED`) · `sync.dto.spec.ts` ยังเช็ค probe ตรงกับ parser ทุก fixture
+>
+> **2026-12-26:** `sale.create` ที่ key ถูก `POST /sales/:id/settle` ของ**บิลเดียวกัน**ใช้ไป (ตอบ "ไม่ได้บันทึก" แต่คำตอบหาย) รับ key ต่อแล้วทำขั้น 2–4
+> ตามปกติ — ไม่ใช่ `IDEMPOTENCY_KEY_REUSED` (02 §3.1)
 
 - `runTx` ของตัวเองต่อ op ต่อกันทีละตัว — ห้าม `Promise.all` (#162), ห้ามรวมทั้ง batch
 - `IN_FLIGHT`, `CommitCeilingExceededError`, 5xx → `retry` แล้ว**หยุด**
