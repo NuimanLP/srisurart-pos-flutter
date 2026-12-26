@@ -765,7 +765,7 @@ class _SaleCardState extends State<_SaleCard> {
                           const SizedBox(height: 2),
                           Text(
                             '${sale.items.length} รายการ · ${s.paymentMethod}'
-                            '${s.mechanicName != null ? ' · ช่าง ${s.mechanicName}' : ''}',
+                            '${s.mechanicName != null ? ' · ${_mechanicLabel(s.mechanicName!)}' : ''}',
                             style: theme.textTheme.bodySmall,
                           ),
                         ],
@@ -889,7 +889,7 @@ class _HistoryTab extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           '${rw.items.length} รายการ · ${r.refundMethod}'
-                          '${r.mechanicName != null ? ' · ช่าง ${r.mechanicName}' : ''}',
+                          '${r.mechanicName != null ? ' · ${_mechanicLabel(r.mechanicName!)}' : ''}',
                           style: theme.textTheme.bodySmall,
                         ),
                         if (r.reason.isNotEmpty)
@@ -1072,7 +1072,7 @@ class _RefundDetailState extends State<_RefundDetail> {
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
-                        'ช่าง ${s.mechanicName}',
+                        _mechanicLabel(s.mechanicName!),
                         style: TextStyle(
                           color: AppTones.of(context).warning,
                           fontWeight: FontWeight.w700,
@@ -2232,3 +2232,7 @@ Future<void> _printCreditNote(
 
   await Printing.layoutPdf(onLayout: (format) async => doc.save());
 }
+
+/// Many mechanics are saved with ช่าง in the name already.
+String _mechanicLabel(String name) =>
+    name.startsWith('ช่าง') ? name : 'ช่าง $name';

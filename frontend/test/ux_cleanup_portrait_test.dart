@@ -1,6 +1,7 @@
 // iPad portrait (834x1194) and dark mode, UX stage E: controls that ran off
 // the edge and text that vanished on the dark page.
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +25,7 @@ Future<void> _pump(
   ThemeData? theme,
   Size size = _portrait,
   double textScale = 1,
+  Future<void> Function(AppDatabase db)? seed,
 }) async {
   tester.view.physicalSize = size;
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -32,6 +34,7 @@ Future<void> _pump(
   addTearDown(tester.view.reset);
   final db = AppDatabase(NativeDatabase.memory());
   addTearDown(db.close);
+  await seed?.call(db);
   await tester.pumpWidget(
     MultiRepositoryProvider(
       providers: repositoryProviders(
@@ -65,6 +68,26 @@ void main() {
     final phone = find.text('081-555-1111');
     expect(phone, findsOneWidget);
     expect(tester.getSize(phone).height, lessThan(26));
+  });
+
+  testWidgets('ช่าง: a six-figure debt over the limit stays in its column', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const MechanicsScreen(),
+      seed: (db) => db
+          .update(db.mechanics)
+          .write(
+            const MechanicsCompanion(
+              totalSales: Value(125430.75),
+              creditBalance: Value(125000.75),
+              creditLimit: Value(100000),
+            ),
+          ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsWidgets);
   });
 
   // iPad landscape, 1.25x text, both banners up and the keyboard open leaves

@@ -994,7 +994,7 @@ class _MechanicRowTile extends StatelessWidget {
               flex: 2,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: MoneyText(m.totalSales),
+                child: MoneyText(m.totalSales, scaleDown: true),
               ),
             ),
             // ยอดค้าง.
@@ -1006,10 +1006,15 @@ class _MechanicRowTile extends StatelessWidget {
                     ? Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          MoneyText(
-                            bal,
-                            color: _credit(context),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          Flexible(
+                            child: MoneyText(
+                              bal,
+                              scaleDown: true,
+                              color: _credit(context),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                           if (overLimit)
                             Padding(
