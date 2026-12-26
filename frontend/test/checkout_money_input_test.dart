@@ -17,6 +17,10 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
+
+import 'support/checkout_actions.dart';
+import 'support/key_typing.dart';
 
 void main() {
   setUpAll(() {
@@ -57,28 +61,46 @@ void main() {
       cart.add(products.firstWhere((x) => x.stock > 0));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-      for (final field in [
-        find.widgetWithText(TextField, 'รับเงิน ฿…'),
-        find.widgetWithText(TextField, '0'),
-      ]) {
-        expect(field, findsOneWidget);
-        String text() => tester.widget<TextField>(field).controller!.text;
-        Future<void> type(String v) async {
-          await tester.enterText(field, v);
-          await tester.pump();
-        }
-
-        await type('a40');
-        expect(text(), '40');
-        await type('1.2');
-        expect(text(), '1.2');
-        await type('1.2.3');
-        expect(text(), '1.2');
-        await type('1.23');
-        expect(text(), '1.23');
-        await type('1.234');
-        expect(text(), '1.23');
+      final field = find.widgetWithText(TextField, '0');
+      expect(field, findsOneWidget);
+      String text() => tester.widget<TextField>(field).controller!.text;
+      Future<void> type(String v) async {
+        await tester.enterText(field, v);
+        await tester.pump();
       }
+
+      await type('a40');
+      expect(text(), '40');
+      await type('1.2');
+      expect(text(), '1.2');
+      await type('1.2.3');
+      expect(text(), '1.2');
+      await type('1.23');
+      expect(text(), '1.23');
+      await type('1.234');
+      expect(text(), '1.23');
+      await type('');
+
+      // The cash box is the payment step's, typed key by key.
+      await openPayment(tester);
+      String cash() => tester.widget<PaymentStep>(find.byType(PaymentStep)).cashText;
+      Future<void> keys(String v) async {
+        await typeKeys(tester, '<' * 9 + v);
+        await tester.pump();
+      }
+
+      await keys('a');
+      await keyPause(tester, 300); // with no pause it would be a scan
+      await keys('40');
+      expect(cash(), '40');
+      await keys('1.2');
+      expect(cash(), '1.2');
+      await keys('1.2.');
+      expect(cash(), '1.2');
+      await keys('1.23');
+      expect(cash(), '1.23');
+      await keys('1.234');
+      expect(cash(), '1.23');
       tester.takeException(); // pre-existing product-grid overflow
     });
   });

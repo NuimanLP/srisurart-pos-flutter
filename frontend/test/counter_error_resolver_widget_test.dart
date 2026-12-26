@@ -32,6 +32,9 @@ import 'package:srisurart_pos/presentation/screens/cash_drawer_screen.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/screens/mechanics_screen.dart';
 import 'package:srisurart_pos/presentation/screens/returns_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
+
+import 'support/checkout_actions.dart';
 
 class _StubSalesRepo extends SalesRepository {
   _StubSalesRepo(super.db);
@@ -162,14 +165,10 @@ void main() {
         await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
         // Switch to QR transfer so cash entry is not needed
-        await tester.tap(find.text('โอน/QR'));
-        await tester.pumpAndSettle();
+        await openPayment(tester, PaymentMethod.qr);
 
         // Tap checkout button
-        await tester.tap(
-          find.byWidgetPredicate((w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  ')),
-        );
-        await tester.pumpAndSettle();
+        await confirmPayment(tester);
 
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(
@@ -223,13 +222,9 @@ void main() {
         );
         await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
-        await tester.tap(find.text('โอน/QR'));
-        await tester.pumpAndSettle();
+        await openPayment(tester, PaymentMethod.qr);
 
-        await tester.tap(
-          find.byWidgetPredicate((w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  ')),
-        );
-        await tester.pumpAndSettle();
+        await confirmPayment(tester);
 
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(find.text('ขายไม่สำเร็จ: สต็อกไม่พอ'), findsOneWidget);
@@ -276,13 +271,9 @@ void main() {
         );
         await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
-        await tester.tap(find.text('โอน/QR'));
-        await tester.pumpAndSettle();
+        await openPayment(tester, PaymentMethod.qr);
 
-        await tester.tap(
-          find.byWidgetPredicate((w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  ')),
-        );
-        await tester.pumpAndSettle();
+        await confirmPayment(tester);
 
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(
@@ -336,13 +327,9 @@ void main() {
         );
         await tester.pumpAndSettle(const Duration(milliseconds: 200));
 
-        await tester.tap(find.text('โอน/QR'));
-        await tester.pumpAndSettle();
+        await openPayment(tester, PaymentMethod.qr);
 
-        await tester.tap(
-          find.byWidgetPredicate((w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  ')),
-        );
-        await tester.pumpAndSettle();
+        await confirmPayment(tester);
 
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(

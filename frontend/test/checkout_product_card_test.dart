@@ -25,6 +25,7 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/checkout_product_card.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 
 const _tenant = '0199c3a0-1111-7abc-8def-0123456789ab';
@@ -150,6 +151,10 @@ void main() {
       expect(networkUrl(tester, cardImage), '$_base/img/$_tenant/${_key}_t.webp');
 
       final preview = find.byKey(Key('pos-image-preview-${first.id}'));
+      final star = find.byKey(Key('fav-star-${first.id}'));
+      expect(tester.getSize(preview), const Size(48, 48));
+      expect(tester.getSize(star), const Size(48, 48));
+      expect(tester.getRect(star).overlaps(tester.getRect(preview)), isFalse);
       final pr = tester.getRect(preview);
       expect(pr.width, greaterThanOrEqualTo(40));
       expect(pr.height, greaterThanOrEqualTo(40));
@@ -179,7 +184,7 @@ void main() {
       expect(cart.state, isEmpty);
 
       // The card body still adds to the cart.
-      await tester.tap(find.text(first.name).first);
+      await tester.tap(find.text(first.nameTH).first);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       expect(cart.state.map((l) => l.productId), [first.id]);
     });
@@ -232,7 +237,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       expect(await FavoritesRepository(db).getFavorites(), {first.id});
       expect(cart.state, isEmpty);
-      await tester.tap(find.text(first.name).first, warnIfMissed: false);
+      await tester.tap(find.text(first.nameTH).first, warnIfMissed: false);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       expect(cart.state, isEmpty);
     });

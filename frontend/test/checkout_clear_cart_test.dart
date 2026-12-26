@@ -15,6 +15,8 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 
+import 'support/checkout_actions.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -79,9 +81,10 @@ void main() {
     testWidgets('hidden when empty, shown with items ($tag)', (tester) async {
       await run(tester, size, (cart, products) async {
         await openCart(tester);
-        expect(clearBtn, findsNothing);
+        expect(find.byKey(const Key('bill-more')), findsNothing);
         cart.add(products.firstWhere((x) => x.stock > 0));
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
+        await openBillMenu(tester);
         expect(clearBtn, findsOneWidget);
         // Fits on screen (phone width included).
         expect(tester.getRect(clearBtn).right, lessThanOrEqualTo(size.width));
@@ -93,7 +96,7 @@ void main() {
       await run(tester, size, (cart, products) async {
         cart.add(products.firstWhere((x) => x.stock > 0));
         await openCart(tester);
-        await tester.ensureVisible(clearBtn);
+        await openBillMenu(tester);
         await tester.tap(clearBtn);
         await tester.pumpAndSettle();
         expect(find.text('ล้างรายการสินค้าทั้งหมด?'), findsOneWidget);
@@ -106,7 +109,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(cart.state, isEmpty);
-        expect(clearBtn, findsNothing);
+        expect(find.byKey(const Key('bill-more')), findsNothing);
       });
     });
 
@@ -114,12 +117,13 @@ void main() {
       await run(tester, size, (cart, products) async {
         cart.add(products.firstWhere((x) => x.stock > 0));
         await openCart(tester);
-        await tester.ensureVisible(clearBtn);
+        await openBillMenu(tester);
         await tester.tap(clearBtn);
         await tester.pumpAndSettle();
         await tester.tap(find.text('ยกเลิก'));
         await tester.pumpAndSettle();
         expect(cart.state, hasLength(1));
+        await openBillMenu(tester);
         expect(clearBtn, findsOneWidget);
       });
     });
@@ -134,14 +138,13 @@ void main() {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       final mech = (await db.select(db.mechanics).get()).first;
-      await tester.enterText(
-        find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
-        mech.nameTH ?? mech.name,
+      await pickBillMechanic(tester, mech.nameTH ?? mech.name);
+      // With a mechanic the price is a button.
+      expect(
+        find.byKey(Key('cart-price-${cart.state.single.productId}')),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(mech.nameTH ?? mech.name).last);
-      await tester.pumpAndSettle();
-      expect(find.text('คลิกราคาเพื่อปรับ'), findsOneWidget);
+      await openBillMenu(tester);
       expect(clearBtn, findsOneWidget);
       expect(tester.getRect(clearBtn).right, lessThanOrEqualTo(390));
     });
