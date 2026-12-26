@@ -146,6 +146,7 @@ void main() {
   final file = find.byKey(const Key('ai-photo-file'));
   final paste = find.byKey(const Key('ai-paste-open'));
   final reading = find.byKey(const Key('ai-photo-reading'));
+  final notice = find.textContaining('ห้ามถ่ายใบเสร็จ ข้อมูลลูกค้า หรือคน');
   final cancel = find.byKey(const Key('ai-photo-cancel'));
   final error = find.byKey(const Key('ai-photo-error'));
   final retry = find.byKey(const Key('ai-photo-retry'));
@@ -311,6 +312,7 @@ void main() {
       expect(shoot, findsNothing);
       expect(file, findsNothing);
       expect(find.textContaining('ถ่ายรูป'), findsNothing);
+      expect(notice, findsNothing);
       expect(paste, findsOneWidget, reason: 'the paste button stays');
     }
 
@@ -497,9 +499,11 @@ void main() {
       server: _Server()..answers = [() => gate.future, () => _ok(_answer)],
       body: (db, server) async {
         scans = ['NEW-1'];
+        expect(notice, findsOneWidget, reason: 'before the first photo');
         await photo(tester, () => reading.evaluate().isNotEmpty);
         await tap(tester, cancel);
         expect(reading, findsNothing);
+        expect(notice, findsOneWidget, reason: 'and before the next one');
         gate.complete(_ok(_answer));
         await settle(tester);
         expect(nameEn(tester), '');
@@ -513,11 +517,11 @@ void main() {
   });
 
   for (final (name, reply, text) in [
-    ('AI off', () => _refuse(503, 'AI_UNAVAILABLE'), 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง'),
+    ('AI off', () => _refuse(503, 'AI_UNAVAILABLE'), 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง'),
     ('slow', () => _refuse(504, 'AI_TIMEOUT'), 'AI ตอบช้าเกินไป กรุณากรอกเอง หรือลองใหม่'),
     ('busy', () => _refuse(503, 'AI_BUSY'), 'AI กำลังอ่านรูปอื่นอยู่ กรุณารอสักครู่'),
-    ('nginx page', () => http.Response('<html>', 504), 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง'),
-    ('not the contract\'s shape', () => _ok('?'), 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง'),
+    ('nginx page', () => http.Response('<html>', 504), 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง'),
+    ('not the contract\'s shape', () => _ok('?'), 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง'),
     (
       'no reply at all',
       () => throw ApiTimeoutException(const Duration(seconds: 30), Uri()),

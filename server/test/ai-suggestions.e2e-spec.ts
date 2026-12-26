@@ -22,7 +22,11 @@ describe('AI product suggestions (e2e)', () => {
   let hold = false;
   let held = 0;
   let hungUp = 0;
-  const saved = { url: process.env.AI_OLLAMA_URL, model: process.env.AI_OLLAMA_MODEL };
+  const saved = {
+    key: process.env.AI_GEMINI_API_KEY,
+    url: process.env.AI_OLLAMA_URL,
+    model: process.env.AI_OLLAMA_MODEL,
+  };
   const restore = (name: string, value: string | undefined) => {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -57,6 +61,8 @@ describe('AI product suggestions (e2e)', () => {
       });
     });
     await new Promise<void>((r) => ollama.listen(0, '127.0.0.1', r));
+    // With a key set, these tests would send their photos to Google.
+    delete process.env.AI_GEMINI_API_KEY;
     delete process.env.AI_OLLAMA_URL;
     off = (await createTestApp()).app;
     process.env.AI_OLLAMA_URL = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}/`;
@@ -72,6 +78,7 @@ describe('AI product suggestions (e2e)', () => {
   });
 
   afterAll(async () => {
+    restore('AI_GEMINI_API_KEY', saved.key);
     restore('AI_OLLAMA_URL', saved.url);
     restore('AI_OLLAMA_MODEL', saved.model);
     await resetTenant(admin, TENANT);

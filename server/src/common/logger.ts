@@ -26,6 +26,7 @@ const SECRET_FIELDS = [
   'refreshToken',
   'deviceToken',
   'enrolCode',
+  'apiKey',
 ] as const;
 
 export const REDACT_PATHS: readonly string[] = [
@@ -35,6 +36,7 @@ export const REDACT_PATHS: readonly string[] = [
   ...SECRET_FIELDS.map((f) => `req.body.${f}`),
   'req.body.code',
   ...SECRET_FIELDS.map((f) => `*.${f}`),
+  '*.ai.apiKey', // AppConfig, one level deeper than the wildcards above reach
 ];
 
 export function createLogger(opts: {
