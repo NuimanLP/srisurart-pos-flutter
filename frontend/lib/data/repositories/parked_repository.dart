@@ -32,6 +32,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../core/errors/pos_exception.dart';
 import '../../core/utils/ids.dart';
 import '../../domain/models/aggregates.dart';
 import '../db/database.dart';
@@ -109,8 +110,18 @@ class ParkedRepository {
   }) async {
     try {
       await db.transaction(() async {
+        final taken = await (db.delete(
+          db.parkedSales,
+        )..where((t) => t.id.equals(id))).go();
+        if (taken == 0) {
+          // Recalled a second time it could be sold a second time.
+          throw const PosException(
+            'PARKED_BILL_GONE',
+            // agent ร่าง — owner approval
+            'บิลนี้ถูกเรียกคืนไปแล้วหรือถูกลบไปแล้ว',
+          );
+        }
         if (current != null) await parkSale(current);
-        await deleteParked(id);
         if (!go()) throw const _Undo();
       });
       return true;

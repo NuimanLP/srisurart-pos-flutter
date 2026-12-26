@@ -791,6 +791,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
     } catch (e) {
       if (!mounted) return;
+      unawaited(_refreshParked());
       unawaited(_alert('เรียกคืนบิลไม่สำเร็จ: ${_msg(e)}'));
     } finally {
       _parkedDone();
@@ -1178,20 +1179,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (_settling) return true;
     _settling = true;
     final sales = context.read<SalesRepository>();
+    final parkedRepo = context.read<ParkedRepository>();
     final cartCubit = _cart;
     try {
       final open = await sales.unclearSale(selling: selling);
       if (!mounted) return true;
       if (open == null || (id != null && open.id != id)) return false;
 
-      // The session can end under the dialog and take this screen away. The
-      // cart stays, so a bill found recorded leaves it here, not further down.
+      // The session can end under the dialog and take this screen away. What is
+      // found out then is acted on here, not further down.
       Future<UnclearSaleResult> ask(
         Future<UnclearSaleResult> Function() how,
       ) async {
         final result = await how();
+        if (mounted) return result;
         final bill = result.recorded;
-        if (bill != null && !mounted && cartCubit.sentAs == open.id) {
+        if (bill == null) {
+          cartCubit.saveNote = (
+            text: await _giveBack(open, result.why, cartCubit, parkedRepo),
+            sold: false,
+          );
+        } else if (cartCubit.sentAs == open.id) {
           cartCubit.clear();
           cartCubit.saveNote = (
             text: 'ขายสำเร็จ ${baht(bill.sale.total)}', // agent ร่าง — owner approval
@@ -1219,7 +1227,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (bill != null) {
         await _unclearRecorded(open, bill);
       } else if (result != null) {
-        await _unclearNotRecorded(open, result.why);
+        final text = await _giveBack(open, result.why, cartCubit, parkedRepo);
+        if (!mounted) return true;
+        unawaited(_refreshParked());
+        await _alert(text);
       } else if (open.input.cart != null && cartCubit.sentAs == open.id) {
         // Put off: kept with the open question, not in the cart, where it could
         // be changed, parked or sold beside it.
@@ -1278,25 +1289,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Future<void> _unclearNotRecorded(UnclearSale open, String? why) async {
+  /// The bill [open] was not recorded: it stays in the cart when it is the one
+  /// there, else it becomes a parked bill, to sell or delete. Says so.
+  Future<String> _giveBack(
+    UnclearSale open,
+    String? why,
+    CartCubit cartCubit,
+    ParkedRepository parkedRepo,
+  ) async {
     final total = baht(open.input.total);
     final cart = open.input.cart;
     // agent ร่าง — owner approval (every string here)
     why ??= 'ตรวจสอบแล้ว ระบบไม่ได้บันทึกบิลนี้';
-    if (_cart.sentAs == open.id) {
-      return _alert('$why\n\nบิล $total ยังอยู่ในตะกร้า ขายใหม่ได้');
+    if (cartCubit.sentAs == open.id) {
+      return '$why\n\nบิล $total ยังอยู่ในตะกร้า ขายใหม่ได้';
     }
-    if (cart == null) return _alert('$why\n\nบิล $total');
-    // Not in the cart any more: given back as a parked bill, to sell or delete.
+    if (cart == null) return '$why\n\nบิล $total';
     try {
-      await context.read<ParkedRepository>().parkPayload(cart);
+      await parkedRepo.parkPayload(cart);
+      return '$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" แล้ว';
     } catch (e) {
-      if (!mounted) return;
-      return _alert('$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" ไม่ได้: ${_msg(e)}');
+      return '$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" ไม่ได้: ${_msg(e)}';
     }
-    unawaited(_refreshParked());
-    if (!mounted) return;
-    await _alert('$why\n\nเก็บบิล $total ไว้ใน "บิลที่พัก" แล้ว');
   }
 
   /// Shown while a bill's result is unknown and nobody is asking about it.

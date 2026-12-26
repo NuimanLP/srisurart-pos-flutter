@@ -740,4 +740,19 @@ void main() {
       expect(cart.state, isEmpty);
     });
   });
+
+  testWidgets('a parked bill that another tab has recalled is not recalled '
+      'again', (tester) async {
+    await run(tester, () async {
+      final row = await parkOne(tester, a);
+      await parked.deleteParked(row.id); // the other tab has it
+      cart.add(b);
+      await settle(tester);
+      recall(tester, row);
+      await wait(tester);
+      expect(bill(), [b.id]);
+      expect(await parked.getParked(), isEmpty);
+      expect(find.textContaining('เรียกคืนไปแล้ว'), findsOneWidget);
+    });
+  });
 }

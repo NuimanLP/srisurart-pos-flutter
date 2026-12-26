@@ -85,6 +85,7 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
       child: AlertDialog(
         key: const Key('unclear-sale'),
         title: Text('ยังไม่รู้ว่าบิล ${baht(input.total)} บันทึกแล้วหรือยัง'),
+        constraints: const BoxConstraints(minWidth: 280, maxWidth: 560),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

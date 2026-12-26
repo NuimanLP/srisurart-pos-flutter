@@ -439,6 +439,30 @@ void main() {
     });
   });
 
+  testWidgets('the screen goes away while a put-off bill is asked about, and it '
+      'was not recorded: it is given back, and said', (tester) async {
+    await run(tester, () async {
+      server.nextPost = lost;
+      await sell(tester, a);
+      await press(tester, 'ไว้ทีหลัง');
+      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      final answer = Completer<void>();
+      server.onGet = (_) async {
+        await answer.future;
+        return FakeSalesServer.error(404, 'SALE_NOT_FOUND');
+      };
+      await press(tester, 'ตรวจสอบบิล');
+      onSellScreen.value = false;
+      await wait(tester);
+      answer.complete();
+      await wait(tester);
+      expect(await ParkedRepository(db).getParked(), hasLength(1));
+      onSellScreen.value = true;
+      await wait(tester);
+      expect(find.textContaining('ไว้ใน "บิลที่พัก" แล้ว'), findsOneWidget);
+    });
+  });
+
   testWidgets('the screen goes away while it is asked, and the bill is found: '
       'it does not stay in the cart', (tester) async {
     await run(tester, () async {

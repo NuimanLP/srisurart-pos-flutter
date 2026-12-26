@@ -13,6 +13,7 @@ import 'package:http/testing.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/network/api_exception.dart';
 import 'package:srisurart_pos/data/db/database.dart';
+import 'package:srisurart_pos/data/repositories/api/unclear_sale_store.dart';
 import 'package:srisurart_pos/data/repositories/api_products_repository.dart';
 import 'package:srisurart_pos/data/repositories/api_settings_repository.dart';
 import 'package:srisurart_pos/data/repositories/auth_repository.dart';
@@ -132,6 +133,14 @@ final _unsentWork = <String, Future<void> Function(AppDatabase)>{
           amount: '100.00',
           paymentMethod: 'เงินสด',
           createdAt: DateTime(2026, 9, 30),
+        ),
+      ),
+  'sale without an answer': (db) => UnclearSaleStore(db).write(
+        UnclearSaleEntry(
+          id: 's1',
+          key: 'k1',
+          body: const {},
+          sentAt: DateTime(2026, 9, 30),
         ),
       ),
   'parked bill': (db) => db.into(db.parkedSales).insert(
