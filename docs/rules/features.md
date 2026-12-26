@@ -88,7 +88,12 @@
   for `PendingWrites`). Owner question open: supplier routes have no role check (any role can edit costs).
 
 - **AI field suggestion + owner review of staff products (2026-12-25, server only; contract `02 §3.2.1`):** `server/src/ai/` sends one
-  photo to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`/`AI_TIMEOUT_MS`; blank = off, a bad value = off + a boot warning).
+  photo to Google Gemini when `AI_GEMINI_API_KEY` is set, else to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`), never both
+  and no fallback; `AI_TIMEOUT_MS` is for both; blank = off, a bad value = off + a boot warning.
+  🔴 With Gemini the photo **leaves the shop**: on Google's free tier it may be used to improve Google's products and be seen by human
+  reviewers, so staff must not photograph receipts or people. 🔴 The key goes in the `x-goog-api-key` header only, never in a URL, log,
+  error or fixture; Google's host is fixed in `config.ts`. Google's 429 = 503 `AI_BUSY` (no alert), a refused key = a warn log that
+  names `AI_GEMINI_API_KEY`.
   🔴 Never return a part number or barcode: `part_no`/`barcode` are asked of the model only so `parseSuggestion` can remove them from
   the names. 🔴 Never store or log the photo or the model's text. The model's answer is untrusted; `category` must be one of the shop's
   own. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row

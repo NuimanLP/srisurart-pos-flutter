@@ -26,6 +26,7 @@ const SECRET_FIELDS = [
   'refreshToken',
   'deviceToken',
   'enrolCode',
+  'apiKey',
 ] as const;
 
 export const REDACT_PATHS: readonly string[] = [

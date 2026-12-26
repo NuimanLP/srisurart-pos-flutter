@@ -85,6 +85,8 @@ x-app-env: &app-env
   # AI field suggestion for the add-product form (02_API_SCREENS.md §3.2.1). All blank = OFF, which
   # is what a host that never heard of these keys gets. A bad value also means off + one boot
   # warning, never a crash. Only the api reads them.
+  # AI_GEMINI_API_KEY is a secret, and when set it is used instead of Ollama.
+  AI_GEMINI_API_KEY: ${AI_GEMINI_API_KEY:-}
   AI_OLLAMA_URL: ${AI_OLLAMA_URL:-}
   AI_OLLAMA_MODEL: ${AI_OLLAMA_MODEL:-}
   AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-}

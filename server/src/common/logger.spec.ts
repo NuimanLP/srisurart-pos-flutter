@@ -29,6 +29,7 @@ describe('logger redaction', () => {
       tempPassword: 'pw-secret-5',
       passwordChangeToken: 'pw-secret-6',
       enrolCode: 'ABCD1234',
+      apiKey: 'fake-key-1',
     };
     logger.info({ req: { body: { ...secrets, code: 'EF567890', username: 'owner' } } });
     logger.info({ dto: secrets });

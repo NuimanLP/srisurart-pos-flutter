@@ -14,6 +14,7 @@ import {
   processAiPhoto,
 } from '../product-images/image-pipeline.js';
 import { CategoriesService } from '../products/categories.service.js';
+import { askGemini, readGemini } from './gemini.js';
 import {
   parseSuggestion,
   promptCategories,
@@ -25,6 +26,8 @@ import {
 /** Photos one api process has at the model (or on the way there) at a time. */
 export const AI_MAX_IN_FLIGHT = 2;
 const AI_BUSY_RETRY_AFTER_SECONDS = 5;
+/** Google's shortest limit is per minute; it documents no `Retry-After`. */
+const QUOTA_RETRY_AFTER_SECONDS = 60;
 /** `num_predict` 400 is ~2 KB; anything near this is not the answer we asked for. */
 const MAX_RESPONSE_BYTES = 64 * 1024;
 /** Holds the model in GPU memory between the photos of one stock-entry session. */
@@ -55,6 +58,14 @@ const aiBusy = () =>
     'AI กำลังอ่านรูปอื่นอยู่ กรุณารอสักครู่',
     AI_BUSY_RETRY_AFTER_SECONDS,
   );
+/** Same code as `aiBusy`. Starts with Thai, so the client shows it and not its own "another photo". */
+const aiQuota = () =>
+  refusal(
+    HttpStatus.SERVICE_UNAVAILABLE,
+    'AI_BUSY',
+    'ใช้ AI ครบโควตาแล้ว กรุณารอสักครู่แล้วลองใหม่ หรือกรอกเอง', // agent ร่าง — owner approval
+    QUOTA_RETRY_AFTER_SECONDS,
+  );
 const aiUnavailable = () =>
   refusal(HttpStatus.SERVICE_UNAVAILABLE, 'AI_UNAVAILABLE', 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง');
 const aiTimeout = () =>
@@ -65,8 +76,8 @@ const requestClosed = () =>
   new HttpException({ code: 'CLIENT_CLOSED_REQUEST', message: 'Client closed request' }, 499);
 
 /**
- * Asks the configured Ollama server what a product photo shows. The photo lives in memory only:
- * no file, no row, and no log line carries it or the text the model read from it.
+ * Asks the configured Ollama server, or Google Gemini, what a product photo shows. Here the photo
+ * lives in memory only: no file, no row, and no log line carries it or the text the model read.
  */
 @Injectable()
 export class ProductSuggestionService implements OnModuleInit, OnModuleDestroy {
@@ -121,7 +132,9 @@ export class ProductSuggestionService implements OnModuleInit, OnModuleDestroy {
       // connection is held across the call.
       const { categories } = await until(stop.signal, this.categories.listCached());
       const offered = promptCategories(categories.map((c) => c.name));
-      const answer = await this.ask(ai, jpeg, offered, stop.signal);
+      const answer = ai.apiKey
+        ? await this.askGoogle(ai, jpeg, offered, stop.signal)
+        : await this.ask(ai, jpeg, offered, stop.signal);
       const suggestion = parseSuggestion(answer, offered);
       if (!suggestion) throw this.unavailable('answer is not the JSON asked for');
       return suggestion;
@@ -181,6 +194,30 @@ export class ProductSuggestionService implements OnModuleInit, OnModuleDestroy {
     } catch {
       return '';
     }
+  }
+
+  /** The same question to Google; returns the model's text. */
+  private async askGoogle(
+    ai: AiConfig,
+    jpeg: Buffer,
+    categories: string[],
+    signal: AbortSignal,
+  ): Promise<string> {
+    let status: number;
+    let body: string;
+    try {
+      const res = await askGemini(ai, jpeg, categories, signal);
+      status = res.status;
+      body = await readBounded(res);
+    } catch (err) {
+      if (signal.aborted) throw signal.reason;
+      const cause = (err as { cause?: { code?: unknown } }).cause?.code;
+      throw this.unavailable(typeof cause === 'string' ? cause : (err as Error).name);
+    }
+    const answer = readGemini(status, body);
+    if ('text' in answer) return answer.text;
+    const failed = this.unavailable(answer.reason);
+    throw status === 429 ? aiQuota() : failed;
   }
 
   /**
