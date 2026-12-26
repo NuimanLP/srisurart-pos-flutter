@@ -239,7 +239,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                           border: Border(
                             left: BorderSide(
                               color: active
-                                  ? AppColors.orange
+                                  ? Theme.of(context).colorScheme.primary
                                   : Colors.transparent,
                               width: 3,
                             ),
@@ -261,15 +261,15 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                             ),
                             Text(
                               p.partNo,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.orange,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppTones.of(context).muted,
                               ),
                             ),
                             Text(
                               '$count ซัพฯ',
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 13,
                                 color: theme.colorScheme.secondary,
                               ),
                             ),
@@ -318,8 +318,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                                 ),
                                 Text(
                                   selected.partNo,
-                                  style: const TextStyle(
-                                    color: AppColors.orange,
+                                  style: TextStyle(
+                                    color: AppTones.of(context).muted,
                                     fontSize: 13,
                                   ),
                                 ),
@@ -328,8 +328,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                           ),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.orange,
-                              foregroundColor: AppColors.white,
+                              backgroundColor: AppTones.of(context).action,
+                              foregroundColor: AppTones.of(context).onAction,
                             ),
                             onPressed: isDegraded
                                 ? null
@@ -378,8 +378,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
           key: const Key('suppliers-mode'),
           showSelectedIcon: false,
           style: SegmentedButton.styleFrom(
-            selectedBackgroundColor: AppColors.navy,
-            selectedForegroundColor: AppColors.white,
+            selectedBackgroundColor: Theme.of(context).colorScheme.primary,
+            selectedForegroundColor: Theme.of(context).colorScheme.onPrimary,
             visualDensity: VisualDensity.compact,
           ),
           segments: const [
@@ -587,7 +587,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               key: const Key('supplier-new'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.orange),
+              style: TextButton.styleFrom(foregroundColor: AppTones.of(context).accent),
               onPressed: isDegraded ? null : () => _openAdd(null),
               icon: const Icon(Icons.add, size: 18),
               label: const Text('ซัพพลายเออร์ใหม่'), // agent ร่าง
@@ -641,7 +641,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
               border: Border(
                 left: BorderSide(
                   color: g.key == _selKey
-                      ? AppColors.orange
+                      ? Theme.of(context).colorScheme.primary
                       : Colors.transparent,
                   width: 3,
                 ),
@@ -667,7 +667,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                       Text(
                         '${g.productCount} สินค้า', // agent ร่าง
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           color: theme.colorScheme.secondary,
                         ),
                       ),
@@ -708,8 +708,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
           const SizedBox(height: 12),
           FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.orange,
-              foregroundColor: AppColors.white,
+              backgroundColor: AppTones.of(context).action,
+              foregroundColor: AppTones.of(context).onAction,
             ),
             onPressed: isDegraded ? null : () => _openAdd(null),
             icon: const Icon(Icons.add, size: 18),
@@ -753,8 +753,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
           if (g.reorderCount > 0)
             Text(
               'ต้องสั่ง ${g.reorderCount}', // agent ร่าง
-              style: const TextStyle(
-                color: AppColors.orange,
+              style: TextStyle(
+                color: AppTones.of(context).warning,
                 fontWeight: FontWeight.w700,
                 fontSize: 14,
               ),
@@ -769,8 +769,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
           FilledButton.icon(
             key: const Key('supplier-create-po'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.orange,
-              foregroundColor: AppColors.white,
+              backgroundColor: AppTones.of(context).action,
+              foregroundColor: AppTones.of(context).onAction,
             ),
             onPressed: isDegraded ? null : () => _createPo(g),
             icon: const Icon(Icons.receipt_long, size: 18),
@@ -830,8 +830,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
   };
 
   Color? _levelTint(SupplierQuote q) => switch (q.level) {
-    StockLevel.out => AppColors.error.withValues(alpha: 0.06),
-    StockLevel.low => AppColors.warning.withValues(alpha: 0.08),
+    StockLevel.out => AppTones.of(context).danger.withValues(alpha: 0.06),
+    StockLevel.low => AppTones.of(context).warning.withValues(alpha: 0.08),
     StockLevel.ok => null,
   };
 
@@ -854,7 +854,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
               ),
               Text(
                 q.product.partNo,
-                style: const TextStyle(fontSize: 12, color: AppColors.orange),
+                style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
               ),
             ],
           ),
@@ -874,7 +874,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
           style: TextStyle(
             fontWeight: q.cheapest ? FontWeight.w900 : FontWeight.w700,
             fontSize: 16,
-            color: q.cheapest ? AppColors.successLight : null,
+            color: q.cheapest ? AppTones.of(context).success : null,
           ),
         ),
         if (q.cheapest)
@@ -889,7 +889,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               color: Theme.of(context).colorScheme.secondary,
             ),
           ),
@@ -904,13 +904,13 @@ class _SuppliersTabState extends State<_SuppliersTab> {
         IconButton(
           tooltip: 'แก้ราคา', // agent ร่าง
           icon: const Icon(Icons.edit_outlined, size: 20),
-          color: AppColors.navy,
+          color: Theme.of(context).colorScheme.primary,
           onPressed: isDegraded ? null : () => _openEdit(g, q),
         ),
         IconButton(
           tooltip: 'ลบ',
           icon: const Icon(Icons.delete_outline, size: 20),
-          color: AppColors.error,
+          color: AppTones.of(context).danger,
           onPressed: isDegraded || _busy ? null : () => _delete(q.row),
         ),
       ],
@@ -1001,8 +1001,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
     final theme = Theme.of(context);
     final muted = TextStyle(color: theme.colorScheme.secondary, fontSize: 13);
     final stripe = switch (q.level) {
-      StockLevel.out => AppColors.error,
-      StockLevel.low => AppColors.warning,
+      StockLevel.out => AppTones.of(context).danger,
+      StockLevel.low => AppTones.of(context).warning,
       StockLevel.ok => theme.dividerColor.withValues(alpha: 0.4),
     };
     final edge = BorderSide(color: theme.dividerColor.withValues(alpha: 0.3));
@@ -1145,10 +1145,10 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: const Text(
-                                    '✓ ราคาถูกสุด',
+                                    'ราคาถูกสุด',
                                     style: TextStyle(
                                       color: Colors.white,
-                                      fontSize: 11,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -1185,7 +1185,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                                 : FontWeight.w700,
                             fontSize: isMin ? 20 : 15,
                             color: isMin
-                                ? AppColors.successLight
+                                ? AppTones.of(context).success
                                 : theme.colorScheme.onSurface,
                           ),
                         ),
@@ -1196,9 +1196,9 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                           child: IconButton(
                             tooltip: 'ลบ',
                             icon: const Icon(Icons.delete_outline, size: 20),
-                            color: AppColors.error,
+                            color: AppTones.of(context).danger,
                             style: IconButton.styleFrom(
-                              backgroundColor: AppColors.error.withValues(
+                              backgroundColor: AppTones.of(context).danger.withValues(
                                 alpha: 0.1,
                               ),
                               shape: RoundedRectangleBorder(
@@ -1238,10 +1238,10 @@ class _CheapestPill extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
       ),
       child: const Text(
-        '✓ ราคาถูกสุด',
+        'ราคาถูกสุด',
         style: TextStyle(
           color: Colors.white,
-          fontSize: 11,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -1296,20 +1296,20 @@ Widget _dialogField(
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: AppColors.orange, width: 2),
+        borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2),
       ),
     ),
   );
 }
 
-Widget _dialogError(String? error) => error == null
+Widget _dialogError(BuildContext context, String? error) => error == null
     ? const SizedBox.shrink()
     : Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Text(
           error,
-          style: const TextStyle(
-            color: AppColors.error,
+          style: TextStyle(
+            color: AppTones.of(context).danger,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -1401,7 +1401,7 @@ class _EditQuoteDialogState extends State<_EditQuoteDialog> {
                 ),
                 Text(
                   widget.quote.product.partNo,
-                  style: const TextStyle(fontSize: 12, color: AppColors.orange),
+                  style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
                 ),
                 const SizedBox(height: 16),
                 _dialogField(
@@ -1422,7 +1422,7 @@ class _EditQuoteDialogState extends State<_EditQuoteDialog> {
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _save(),
                 ),
-                _dialogError(_error),
+                _dialogError(context, _error),
               ],
             ),
           ),
@@ -1435,8 +1435,8 @@ class _EditQuoteDialogState extends State<_EditQuoteDialog> {
           FilledButton(
             key: const Key('edit-quote-save'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.orange,
-              foregroundColor: AppColors.white,
+              backgroundColor: AppTones.of(context).action,
+              foregroundColor: AppTones.of(context).onAction,
             ),
             onPressed: _busy || !valid || isDegraded ? null : _save,
             child: const Text('บันทึก'),
@@ -1638,7 +1638,7 @@ class _AddQuoteDialogState extends State<_AddQuoteDialog> {
                       ),
                       subtitle: Text(
                         p.partNo,
-                        style: const TextStyle(color: AppColors.orange),
+                        style: TextStyle(color: AppTones.of(context).muted),
                       ),
                       trailing: Text(baht(p.cost)),
                       onTap: () => _pick(p),
@@ -1674,9 +1674,9 @@ class _AddQuoteDialogState extends State<_AddQuoteDialog> {
                               ),
                               Text(
                                 _picked!.partNo,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.orange,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppTones.of(context).muted,
                                 ),
                               ),
                             ],
@@ -1694,12 +1694,12 @@ class _AddQuoteDialogState extends State<_AddQuoteDialog> {
                     ),
                   ),
                 if (_duplicate)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text(
                       // agent ร่าง
                       'ซัพฯ นี้มีราคาสินค้านี้แล้ว — แก้ราคาในรายการแทน',
-                      style: TextStyle(color: AppColors.error),
+                      style: TextStyle(color: AppTones.of(context).danger),
                     ),
                   ),
                 const SizedBox(height: 12),
@@ -1721,7 +1721,7 @@ class _AddQuoteDialogState extends State<_AddQuoteDialog> {
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _save(),
                 ),
-                _dialogError(_error),
+                _dialogError(context, _error),
               ],
             ),
           ),
@@ -1734,8 +1734,8 @@ class _AddQuoteDialogState extends State<_AddQuoteDialog> {
           FilledButton(
             key: const Key('add-quote-save'),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.orange,
-              foregroundColor: AppColors.white,
+              backgroundColor: AppTones.of(context).action,
+              foregroundColor: AppTones.of(context).onAction,
             ),
             onPressed: _busy || !_valid || isDegraded ? null : _save,
             child: const Text('บันทึก'),

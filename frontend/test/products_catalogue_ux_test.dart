@@ -155,7 +155,7 @@ void main() {
       Object? caught;
       await tester.runAsync(() async {
         await pumpScreen(tester, db, zoom: zoom);
-        final tab = find.text('ซัพพลายเออร์ · Suppliers');
+        final tab = find.text('ซัพพลายเออร์');
         await tester.ensureVisible(tab);
         await tester.pumpAndSettle();
         await tester.tap(tab);

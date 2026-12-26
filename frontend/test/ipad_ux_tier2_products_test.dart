@@ -378,7 +378,7 @@ void main() {
           await _settle(tester);
           await tester.tap(adjust);
           await _settle(tester);
-          expect(find.text('ปรับสต็อก · Adjust Stock'), findsOneWidget);
+          expect(find.widgetWithText(Dialog, 'ปรับสต็อก'), findsOneWidget);
           expect(find.text('แก้ไขสินค้า'), findsNothing);
           await tester.tap(find.text('ยกเลิก').last);
           await _settle(tester);

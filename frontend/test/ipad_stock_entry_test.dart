@@ -193,7 +193,7 @@ Future<void> _openAdjust(WidgetTester tester) async {
   await tester.pumpAndSettle();
   await tester.tap(target);
   await tester.pumpAndSettle(const Duration(milliseconds: 100));
-  expect(find.text('ปรับสต็อก · Adjust Stock'), findsOneWidget);
+  expect(find.widgetWithText(Dialog, 'ปรับสต็อก'), findsOneWidget);
 }
 
 String _text(WidgetTester tester, Finder f) =>
@@ -443,7 +443,7 @@ void main() {
       await tester.tap(_saveButton);
       await Future<void>.delayed(const Duration(milliseconds: 50));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      expect(find.text('ปรับสต็อก · Adjust Stock'), findsOneWidget);
+      expect(find.widgetWithText(Dialog, 'ปรับสต็อก'), findsOneWidget);
       expect(
         find.descendant(of: find.byType(Dialog), matching: find.text(msg)),
         findsOneWidget,
