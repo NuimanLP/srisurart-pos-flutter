@@ -327,14 +327,22 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     final repo = context.read<ReturnsRepository>();
     setState(() => _busy = true);
     try {
-      final cn = await repo.createReturn(
+      Future<ReturnRow> create({String? onTopOf}) => repo.createReturn(
         ReturnInput(
           saleId: s.sale.id,
           items: items,
           refundMethod: _refundMethod,
           reason: reasonOverride ?? _reason,
+          onTopOf: onTopOf,
         ),
       );
+      ReturnRow cn;
+      try {
+        cn = await create();
+      } on ReturnAlreadyRecorded catch (e) {
+        if (!mounted) return;
+        cn = await _moreGivenBack(e.note) ? await create(onTopOf: e.note.id) : e.note;
+      }
       if (!mounted) return;
       setState(() {
         _selected = null;
@@ -349,6 +357,40 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// The refund pressed again is [note], which was made without an answer. True only
+  /// when the cashier says that the customer gives back more; every other way out
+  /// opens the note.
+  Future<bool> _moreGivenBack(ReturnRow note) async {
+    final more = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        // agent ร่าง — owner approval
+        title: const Text('รายการคืนนี้บันทึกแล้ว'),
+        content: Text(
+          // agent ร่าง — owner approval
+          'ใบลดหนี้เลขที่ ${note.cnNo}\n'
+          'ยอดคืน ${baht(note.refundTotal)} (${note.refundMethod})\n\n'
+          'ถ้ายังไม่ได้คืนเงินให้ลูกค้า ให้คืนตามใบลดหนี้นี้',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            // agent ร่าง — owner approval
+            child: const Text('ลูกค้าคืนเพิ่มอีก'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            // agent ร่าง — owner approval
+            child: const Text('เปิดใบลดหนี้'),
+          ),
+        ],
+      ),
+    );
+    return more ?? false;
   }
 
   String _msg(Object e) => ServerErrorResolver.resolveCounterError(e);

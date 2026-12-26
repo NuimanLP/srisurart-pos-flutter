@@ -26,6 +26,15 @@ import '../db/database.dart';
 import '../db/product_stamp.dart';
 import 'return_plan.dart';
 
+/// [ReturnsRepository.createReturn] was asked for a refund whose first attempt got
+/// no answer (API build), and [note] is that attempt: nothing was done now. Only
+/// [ReturnInput.onTopOf] makes a second note of it.
+class ReturnAlreadyRecorded implements Exception {
+  const ReturnAlreadyRecorded(this.note);
+
+  final ReturnRow note;
+}
+
 class ReturnsRepository {
   final AppDatabase db;
   ReturnsRepository(this.db);

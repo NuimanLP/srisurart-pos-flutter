@@ -773,11 +773,11 @@ void main() {
         expect(await stock(), 77);
       });
 
-      // Two of the same goods come back in turn; the first press reads 502 but
-      // was recorded, and the pull shows it before the second press.
+      // The first press reads 502 but was recorded, and the pull shows its note
+      // before the next press.
       for (final offline in [false, true]) {
-        test('a 5xx, then the note is seen: the next press says so, the one after '
-            'is a new note${offline ? ' (offline)' : ''}', () async {
+        test('a 5xx, then the note is here: pressing again makes no second note, '
+            'saying "more goods" makes one${offline ? ' (offline)' : ''}', () async {
           var recorded = false;
           final repo = offlineRepo((_) async {
             if (!recorded) return http.Response(_err('BAD_GATEWAY', 'x'), 502);
@@ -797,22 +797,37 @@ void main() {
           recorded = true;
           if (offline) sync.recordNonVerdictWrite();
 
-          await expectLater(
-            repo.createReturn(oneBack),
-            throwsA(
-              isA<PosException>()
-                  .having((e) => e.code, 'code', 'RETURN_ALREADY_RECORDED')
-                  .having((e) => '$e', 'text', contains('CN-00007')),
-            ),
-          );
+          for (var press = 0; press < 3; press++) {
+            await expectLater(
+              repo.createReturn(oneBack),
+              throwsA(
+                isA<ReturnAlreadyRecorded>().having((e) => e.note.id, 'note', id),
+              ),
+            );
+          }
           expect(sent, hasLength(1));
           expect(await ops(), isEmpty);
+          expect(await db.select(db.returns).get(), hasLength(1));
 
-          final second = await repo.createReturn(oneBack);
+          final second = await repo.createReturn(
+            ReturnInput(
+              saleId: oneBack.saleId,
+              refundMethod: oneBack.refundMethod,
+              reason: oneBack.reason,
+              items: oneBack.items,
+              onTopOf: id,
+            ),
+          );
           expect(second.id, isNot(id));
           expect(await db.select(db.returns).get(), hasLength(2));
           expect(sent, hasLength(offline ? 1 : 2));
           expect(await ops(), hasLength(offline ? 1 : 0));
+          if (!offline) {
+            expect(
+              sent.first.headers['Idempotency-Key'],
+              isNot(sent.last.headers['Idempotency-Key']),
+            );
+          }
         });
       }
 
