@@ -63,11 +63,11 @@ const aiQuota = () =>
   refusal(
     HttpStatus.SERVICE_UNAVAILABLE,
     'AI_BUSY',
-    'ใช้ AI ครบโควตาแล้ว กรุณารอสักครู่แล้วลองใหม่ หรือกรอกเอง', // agent ร่าง — owner approval
+    'ใช้ AI ครบโควตาแล้ว กรุณารอสักครู่แล้วลองใหม่ ถ้ายังไม่ได้ให้กรอกเอง', // agent ร่าง — owner approval
     QUOTA_RETRY_AFTER_SECONDS,
   );
 const aiUnavailable = () =>
-  refusal(HttpStatus.SERVICE_UNAVAILABLE, 'AI_UNAVAILABLE', 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง');
+  refusal(HttpStatus.SERVICE_UNAVAILABLE, 'AI_UNAVAILABLE', 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง');
 const aiTimeout = () =>
   refusal(HttpStatus.GATEWAY_TIMEOUT, 'AI_TIMEOUT', 'AI ตอบช้าเกินไป กรุณากรอกเอง หรือลองใหม่');
 

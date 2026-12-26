@@ -88,7 +88,7 @@ describe('Gemini provider', () => {
     // 503 is the status the shop's alerts expect from this route.
     expect(r).toMatchObject({ status: 503, code: 'AI_BUSY', retryAfter: 60 });
     // The client shows the server's sentence only when it starts with a Thai letter.
-    expect(r.message).toMatch(/^[ก-ฮเ-ไ].*รอ.*กรอกเอง/);
+    expect(r.message).toMatch(/^[ก-ฮเ-ไ].*รอ.*ถ้ายังไม่ได้.*กรอกเอง/);
     expect(warn).toHaveBeenCalledExactlyOnceWith({ reason: 'Gemini HTTP 429 RESOURCE_EXHAUSTED' }, expect.any(String));
   });
 

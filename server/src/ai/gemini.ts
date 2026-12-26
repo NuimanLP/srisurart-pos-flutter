@@ -2,8 +2,8 @@ import type { AiConfig } from '../config/config.js';
 import { suggestionPrompt, suggestionSchema } from './product-suggestion.js';
 
 /**
- * One `generateContent` call to Google. The request was checked against the real API on 2026-12-26
- * (nine product photos), except `store`, which is from the reference:
+ * One `generateContent` call to Google. This exact request was checked against the real API on
+ * 2026-12-26, with no category up to the maximum of 60. Reference:
  * https://aistudio.google.com/api-reference/generate-content
  */
 export function askGemini(

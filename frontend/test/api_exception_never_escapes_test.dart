@@ -209,9 +209,9 @@ const _loginOverrides = {
   // A 5xx that is not one of the route's own codes = the AI is unreachable
   // (02 §3.2.1).
   'ApiProductsRepository.suggestFromPhoto': {
-    500: 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง',
-    502: 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง',
-    503: 'ติดต่อเครื่อง AI ไม่ได้ กรุณากรอกเอง',
+    500: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
+    502: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
+    503: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
   },
 };
 
