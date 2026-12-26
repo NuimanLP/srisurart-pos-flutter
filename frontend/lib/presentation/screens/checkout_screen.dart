@@ -1181,12 +1181,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// A dialog, menu or sheet over this screen, or null.
   Route<Object?>? _overlay() {
     for (final root in [false, true]) {
-      Route<Object?>? top;
-      // Only looks: the predicate stops it before anything is popped.
-      Navigator.of(context, rootNavigator: root).popUntil((r) {
-        top = r;
-        return true;
-      });
+      final top = topRoute(Navigator.of(context, rootNavigator: root));
       if (top is PopupRoute) return top;
     }
     return null;

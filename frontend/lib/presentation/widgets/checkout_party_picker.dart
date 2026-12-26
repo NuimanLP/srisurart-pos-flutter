@@ -8,20 +8,23 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_tones.dart';
 import '../../data/db/database.dart';
 import 'instant_keyboard_inset.dart';
+import 'scan_keys.dart';
 
 Future<CustomerRow?> pickCustomer(
   BuildContext context,
   Future<List<CustomerRow>> customers,
 ) => showDialog<CustomerRow>(
   context: context,
-  builder: (_) => _PartyPicker<CustomerRow>(
-    items: customers,
-    icon: Icons.person_search,
-    hint: 'ค้นหาลูกค้า / เบอร์โทร…',
-    emptyText: 'ไม่พบลูกค้า',
-    title: (c) => c.nameTH,
-    detail: (c) => c.phone ?? '',
-    searched: (c) => [c.name, c.nameTH, c.phone, c.code],
+  builder: (_) => ScanThrough(
+    child: _PartyPicker<CustomerRow>(
+      items: customers,
+      icon: Icons.person_search,
+      hint: 'ค้นหาลูกค้า / เบอร์โทร…',
+      emptyText: 'ไม่พบลูกค้า',
+      title: (c) => c.nameTH,
+      detail: (c) => c.phone ?? '',
+      searched: (c) => [c.name, c.nameTH, c.phone, c.code],
+    ),
   ),
 );
 
@@ -30,21 +33,23 @@ Future<MechanicRow?> pickMechanic(
   Future<List<MechanicRow>> mechanics,
 ) => showDialog<MechanicRow>(
   context: context,
-  builder: (_) => _PartyPicker<MechanicRow>(
-    items: mechanics,
-    icon: Icons.build,
-    hint: 'ค้นหาช่าง / ชื่อเล่น / เบอร์…',
-    emptyText: 'ไม่พบช่าง — เพิ่มในเมนู "ช่าง"',
-    title: (m) => m.nameTH ?? m.name,
-    detail: (m) => m.shopName ?? m.phone ?? '',
-    searched: (m) => [
-      m.name,
-      m.nameTH,
-      m.nickname,
-      m.phone,
-      m.code,
-      m.shopName,
-    ],
+  builder: (_) => ScanThrough(
+    child: _PartyPicker<MechanicRow>(
+      items: mechanics,
+      icon: Icons.build,
+      hint: 'ค้นหาช่าง / ชื่อเล่น / เบอร์…',
+      emptyText: 'ไม่พบช่าง — เพิ่มในเมนู "ช่าง"',
+      title: (m) => m.nameTH ?? m.name,
+      detail: (m) => m.shopName ?? m.phone ?? '',
+      searched: (m) => [
+        m.name,
+        m.nameTH,
+        m.nickname,
+        m.phone,
+        m.code,
+        m.shopName,
+      ],
+    ),
   ),
 );
 

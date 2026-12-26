@@ -13,6 +13,7 @@ import '../blocs/cart_cubit.dart';
 import 'instant_keyboard_inset.dart';
 import 'money_input_formatters.dart';
 import 'tap_target.dart';
+import 'scan_keys.dart';
 
 /// The name staff read first: Thai, or the English one when there is no Thai.
 String thaiNameFirst(String? nameTH, String name) =>
@@ -188,7 +189,9 @@ class CheckoutCartLine extends StatelessWidget {
   Future<void> _promptQty(BuildContext context) async {
     final qty = await showDialog<int>(
       context: context,
-      builder: (_) => _QtyDialog(item: item, product: product),
+      builder: (_) => ScanThrough(
+        child: _QtyDialog(item: item, product: product),
+      ),
     );
     if (qty != null && qty != item.qty) onQty(qty);
   }

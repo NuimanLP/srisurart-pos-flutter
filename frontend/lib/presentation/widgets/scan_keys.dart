@@ -135,9 +135,34 @@ String? typedCharacter(KeyEvent event) {
       : c;
 }
 
-/// Hands every scan made while [child] is mounted to [onScan], also one made
+/// The route on top in [navigator].
+Route<Object?>? topRoute(NavigatorState navigator) {
+  Route<Object?>? top;
+  // Only looks: the predicate stops it before anything is popped.
+  navigator.popUntil((r) {
+    top = r;
+    return true;
+  });
+  return top;
+}
+
+/// Marks a dialog of the screen under a [ScanCatcher], so that a scan into its
+/// text field is still caught.
+class ScanThrough extends StatelessWidget {
+  const ScanThrough({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// Hands every scan made on the screen of [child] to [onScan], also one made
 /// over a dialog or with nothing focused. A field that was being typed in gets
 /// its text back, and the scanner's Enter presses nothing.
+///
+/// Off while another page is on top, and for the text field of a dialog that
+/// is not a [ScanThrough] (sign-in, offline PIN).
 class ScanCatcher extends StatefulWidget {
   const ScanCatcher({super.key, required this.onScan, required this.child});
 
@@ -185,11 +210,30 @@ class _ScanCatcherState extends State<ScanCatcher> {
     super.dispose();
   }
 
+  bool _pageOnTop() {
+    BuildContext here = context;
+    while (true) {
+      final navigator = here.findAncestorStateOfType<NavigatorState>();
+      if (navigator == null) return false;
+      final top = topRoute(navigator);
+      if (top is! PopupRoute && top != ModalRoute.of(here)) return true;
+      here = navigator.context;
+    }
+  }
+
+  /// The focus is somewhere that takes its own keys.
+  bool _notOurs() {
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus?.findAncestorWidgetOfExactType<PaymentStep>() != null) {
+      return true;
+    }
+    return _focusedField() != null &&
+        focus!.findAncestorStateOfType<_ScanCatcherState>() != this &&
+        focus.findAncestorWidgetOfExactType<ScanThrough>() == null;
+  }
+
   KeyEventResult _onKeyEvent(KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (FocusManager.instance.primaryFocus?.context
-            ?.findAncestorWidgetOfExactType<PaymentStep>() !=
-        null) {
+    if (event is! KeyDownEvent || _notOurs() || _pageOnTop()) {
       return KeyEventResult.ignored;
     }
     if (isScanTerminator(event.logicalKey)) {

@@ -494,6 +494,178 @@ void main() {
     });
   });
 
+  testWidgets('a scan into the customer search is added when it closes', (
+    tester,
+  ) async {
+    await run(tester, (e) async {
+      final [a, b, ...] = inStock(e);
+      e.cart.add(a);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('pick-customer')));
+      await settle(tester);
+      final search = find.widgetWithText(TextField, 'ค้นหาลูกค้า / เบอร์โทร…');
+      await tester.tap(search);
+      await settle(tester);
+      await scan(tester, b.partNo);
+      expect(search, findsOneWidget);
+      final typedIn = find.descendant(
+        of: search,
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(typedIn).controller.text, isEmpty);
+      await tester.tap(find.byTooltip('ปิด').last);
+      await settle(tester);
+      expect(bill(e), [(a.id, 1), (b.id, 1)]);
+    });
+  });
+
+  testWidgets('not listening under another page, or in the text field of a '
+      'form that is not part of this screen', (tester) async {
+    await run(tester, (e) async {
+      final a = inStock(e).first;
+      final ctx = tester.element(find.byType(CheckoutScreen));
+      final text = TextEditingController();
+      addTearDown(text.dispose);
+
+      unawaited(
+        Navigator.of(ctx).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('OTHER PAGE')),
+          ),
+        ),
+      );
+      await settle(tester);
+      await scan(tester, a.partNo);
+      Navigator.of(ctx).pop();
+      await settle(tester);
+      expect(bill(e), isEmpty);
+
+      // Such as a long offline PIN in a number box.
+      unawaited(
+        showDialog<void>(
+          context: ctx,
+          builder: (_) => AlertDialog(
+            content: TextField(
+              controller: text,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+      text.text = '12345678';
+      await scan(tester, a.partNo);
+      expect(text.text, '12345678');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      Navigator.of(ctx).pop();
+      await settle(tester);
+      expect(bill(e), isEmpty);
+
+      await scan(tester, a.partNo); // listening again
+      expect(bill(e), [(a.id, 1)]);
+    });
+  });
+
+  testWidgets('฿1,000 tapped, then a scan: the bill is saved with the item', (
+    tester,
+  ) async {
+    await run(tester, (e) async {
+      final [a, b, ...] = inStock(e).where((p) => p.price < 400).toList();
+      e.cart.add(a);
+      await settle(tester);
+      await openPayment(tester);
+      await tester.tap(find.text('฿1,000'));
+      await settle(tester);
+      await scan(tester, b.partNo);
+      expect(step(tester).cashText, '1000');
+      await confirmPayment(tester);
+      await waitFor(tester, find.byType(ReceiptView));
+      final saved = e.sales.inputs.single;
+      expect(saved.items.map((l) => l.productId), [a.id, b.id]);
+      expect(saved.total, a.price + b.price);
+      final receipt = tester.widget<ReceiptView>(find.byType(ReceiptView)).data;
+      expect(receipt.cashReceived, 1000);
+      expect(receipt.change, 1000 - a.price - b.price);
+    });
+  });
+
+  testWidgets('a scan over the cash question answers nothing; the item is '
+      'added when the cashier goes back to correct', (tester) async {
+    await run(tester, (e) async {
+      final [a, b, ...] = inStock(e);
+      e.cart.add(a);
+      await settle(tester);
+      await openPayment(tester);
+      await tapCash(tester, '90915');
+      await confirmPayment(tester);
+      final question = find.text('ตรวจจำนวนเงินที่รับ');
+      expect(question, findsOneWidget);
+      await scan(tester, b.partNo);
+      expect(question, findsOneWidget);
+      expect(bill(e), [(a.id, 1)]);
+      await tester.tap(find.text('แก้ไข'));
+      await settle(tester);
+      expect(e.sales.inputs, isEmpty);
+      expect(bill(e), [(a.id, 1), (b.id, 1)]);
+      expect(step(tester).cashText, '90915');
+    });
+  });
+
+  for (final credit in [false, true]) {
+    testWidgets('F9 twice in one frame asks the '
+        '${credit ? 'credit' : 'cash'} question once and saves once; cancel '
+        'frees the button', (tester) async {
+      await run(
+        tester,
+        setup: (db) async {
+          await db
+              .update(db.mechanics)
+              .write(const MechanicsCompanion(creditLimit: Value(0)));
+        },
+        (e) async {
+          e.cart.add(inStock(e).first);
+          await settle(tester);
+          if (credit) {
+            final m = (await e.db.select(e.db.mechanics).get()).first;
+            await pickBillMechanic(tester, m.nameTH ?? m.name);
+            await openPayment(tester, PaymentMethod.credit);
+          } else {
+            await openPayment(tester);
+            await tapCash(tester, '90915');
+          }
+          final question = find.byType(AlertDialog);
+
+          Future<void> f9Twice() async {
+            await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+            await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+            await waitFor(tester, question);
+          }
+
+          Finder button(bool yes) => find.descendant(
+            of: question,
+            matching: find.byWidgetPredicate(
+              (w) => credit
+                  ? w is Text && w.data == (yes ? 'ยืนยัน' : 'ยกเลิก')
+                  : w is Text && w.data == (yes ? 'ยืนยัน' : 'แก้ไข'),
+            ),
+          );
+
+          await f9Twice();
+          await tester.tap(button(false));
+          await settle(tester);
+          expect(question, findsNothing);
+          expect(e.sales.inputs, isEmpty);
+
+          await f9Twice();
+          await tester.tap(button(true));
+          await waitFor(tester, find.byType(ReceiptView));
+          expect(e.sales.inputs, hasLength(1));
+        },
+      );
+    });
+  }
+
   testWidgets('scans while a bill is being saved and over its receipt go to '
       'the next bill', (tester) async {
     await run(tester, (e) async {
