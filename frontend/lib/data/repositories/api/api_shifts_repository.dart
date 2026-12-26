@@ -186,8 +186,11 @@ class ApiShiftsRepository implements ShiftsRepository {
   /// server stamps it onto the next shift. The counter re-sends it from the
   /// checkout first (same id + key), then closes. The same count reaches the
   /// close button through `SyncService.outboxRemaining` (`setParkedWrites`).
-  /// It is stored on the device and has no expiry: it blocks until the sell
-  /// screen has found out what became of that bill.
+  /// It is stored on the device and blocks until the sell screen has found out
+  /// what became of that bill, or that its request can no longer arrive: then it
+  /// cannot change this shift any more, because the server files a bill under
+  /// the drawer that is open when it commits (`requireOpenShiftIdFor`). Sent
+  /// again by hand after the close, it lands in the next one.
   @override
   Future<ShiftRow?> closeShift(double physicalCash) {
     return rethrowThai(() async {

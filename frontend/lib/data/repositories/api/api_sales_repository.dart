@@ -61,7 +61,6 @@ class ApiSalesRepository implements SalesRepository {
     this.syncFacade,
     this.docNumberService,
     this.isOffline = false,
-    this.now = DateTime.now,
   }) {
     unawaited(_publishUnclear()); // one left by the page before a refresh
   }
@@ -80,15 +79,19 @@ class ApiSalesRepository implements SalesRepository {
   final SyncFacade? syncFacade;
   final DocNumberService? docNumberService;
   bool isOffline;
-  final DateTime Function() now;
 
-  /// The sale that was sent and got no answer, if there is one. This is what
-  /// stops the second press after a lost reply from becoming a second bill.
+  /// The sales that were sent and got no answer. This is what stops the second
+  /// press after a lost reply from becoming a second bill.
   late final UnclearSaleStore _store = UnclearSaleStore(db);
 
   /// The bill this page is waiting for right now. It has an entry already, but
   /// is not unclear yet.
   String? _sending;
+
+  /// The bills this page has sent, less those that the server answered: known
+  /// from the sending itself, because the entry may be gone by the time somebody
+  /// asks (another tab ended it).
+  final _unanswered = <String>{};
 
   /// After this long, a request that the server has no bill for can no longer
   /// be running, so its 404 is final. The most each step can take, added up:
@@ -97,16 +100,19 @@ class ApiSalesRepository implements SalesRepository {
   /// tries 3 connects of 2 s; the api waits 10 s for a connection, then the
   /// transaction ceiling is 25 s, and 25 s for the checks before it and the
   /// commit. Under 5 minutes; the rest is margin.
+  ///
+  /// 🔴 Measured by the server's clock alone, from one of its answers
+  /// ([UnclearSaleEntry.since]) to another. This device's clock can jump.
   static const notRunningAfter = Duration(minutes: 6);
 
-  /// The stored entry's id, unless it is [_sending]; '' for an unreadable one.
-  String? _unclear;
+  /// Whether a stored bill can still arrive, or cannot be read.
+  bool _open = false;
 
   @override
-  bool get hasParkedAttempt => _unclear != null;
+  bool get hasParkedAttempt => _open;
 
   @override
-  bool isUnclear(String id) => _unclear == id;
+  bool wasLeftUnclear(String id) => _unanswered.contains(id);
 
   @override
   Stream<bool> watchBlockedByNoShift() =>
@@ -168,13 +174,16 @@ class ApiSalesRepository implements SalesRepository {
     required UnclearSaleEntry? before,
   }) async {
     _sending = attempt.id;
+    _unanswered.add(attempt.id);
     try {
-      return await _sendOnce(attempt, input, before: before);
+      final sale = await _sendOnce(attempt, input, before: before);
+      _unanswered.remove(attempt.id);
+      return sale;
     } catch (_) {
       // Whatever went wrong here, another tab may have settled this very bill
-      // meanwhile, and then it is sold.
+      // meanwhile, and then it is sold (or was, and [_check] says so).
       final known = await _takeCached(attempt.id);
-      if (known != null) return known.sale;
+      if (known != null && !known.sale.voided) return known.sale;
       rethrow;
     } finally {
       _sending = null;
@@ -194,9 +203,12 @@ class ApiSalesRepository implements SalesRepository {
       // says that THIS request is over and recorded nothing. That settles a bill
       // sent once. For one sent [before] it says nothing: the session may have
       // expired, or stock and shift have changed, since that was recorded. The
-      // entry is then as it was, and only [checkUnclearSale] can end it.
-      if (isVerdict(e)) {
-        await _store.settle(attempt.id, sentAt: attempt.sentAt, next: before);
+      // entry is then as it was, and only [checkUnclearSale] can end it. Nor does
+      // it when another tab has sent the bill again, or ended it, meanwhile.
+      if (isVerdict(e) &&
+          await _store.settle(attempt.id, send: attempt.send, next: before) &&
+          before == null) {
+        _unanswered.remove(attempt.id);
       }
       // The cache said open, the server says closed: same words as the pre-check.
       if (e.code == 'NO_OPEN_SHIFT') {
@@ -253,7 +265,7 @@ class ApiSalesRepository implements SalesRepository {
   /// the same bill was sent before. Online it is on the device before anything
   /// is sent.
   ///
-  /// 🔴 No other bill goes out while the fate of one is open. The shop's link is
+  /// 🔴 No other bill goes out while one can still arrive. The shop's link is
   /// not reliable: `POST /sales` hangs or the socket drops, the server may well
   /// have committed the bill, and the reply is what was lost. A fresh pair
   /// defeats BOTH of the server's defences at once (`existingSale` keys on the
@@ -261,25 +273,26 @@ class ApiSalesRepository implements SalesRepository {
   /// twice for goods that left the shop once. So with an entry on the device:
   ///  - the same bill ([SaleInput.id] and all) is the same request again;
   ///  - anything else is refused with `SALE_UNCLEAR`; the screen settles it
-  ///    first ([checkUnclearSale], [resendUnclearSale]).
+  ///    first ([checkUnclearSale], [resendUnclearSale]);
+  ///  - but [_mustSettleFirst] lets other goods through offline, and once the
+  ///    unclear one can no longer arrive ([UnclearSaleEntry.gone]). So there can
+  ///    be more than one entry; each keeps its own goods back.
   Future<(UnclearSaleEntry, UnclearSaleEntry?)> _claim(
     SaleInput input, {
     required bool offline,
   }) async {
     try {
-      await _store.readOrDrop(); // not in the transaction: the drop must stay
+      await _store.readAllOrDrop(); // not in the transaction: the drop must stay
       return await db.transaction(() async {
-        final open = await _store.read();
-        if (open != null) {
+        final selling = {for (final i in input.items) i.productId};
+        for (final open in await _store.readAll()) {
           if (open.id == input.id &&
               jsonEncode(_saleBody(open.id, input)) == jsonEncode(open.body)) {
-            final again = open.sentAgain(now());
+            final again = open.sentAgain();
             if (!offline) await _store.write(again);
             return (again, open);
           }
-          if (_mustSettleFirst(open, {
-            for (final i in input.items) i.productId,
-          }, offline: offline)) {
+          if (_mustSettleFirst(open, selling, offline: offline)) {
             throw _unclearRefusal;
           }
         }
@@ -288,8 +301,8 @@ class ApiSalesRepository implements SalesRepository {
           id: id,
           key: newIdempotencyKey('idem'),
           body: _saleBody(id, input),
-          sentAt: now(),
           cart: input.cart,
+          send: newUuid(),
         );
         // Offline nothing is sent: the bill and its outbox row are one write.
         if (!offline) await _store.write(next);
@@ -315,20 +328,20 @@ class ApiSalesRepository implements SalesRepository {
     'ยังไม่รู้ว่าบิลก่อนหน้านี้บันทึกแล้วหรือยัง กรุณาตรวจสอบบิลนั้นก่อนขายต่อ',
   );
 
-  /// Offline the shop goes on selling, but not the goods of the unclear bill:
-  /// those would be the second bill for them.
+  /// The shop goes on selling offline, and when [open] can no longer arrive, but
+  /// not the goods of that bill: those would be the second bill for them.
   static bool _mustSettleFirst(
     UnclearSaleEntry open,
     Set<String> selling, {
     required bool offline,
   }) =>
-      !offline ||
+      !offline && !open.gone ||
       (open.body['items'] as List).any((i) => selling.contains(i['productId']));
 
   @override
   Future<bool> hasUnclearSale() async {
     try {
-      return await _store.exists();
+      return (await _store.readAll()).any((e) => !e.gone);
     } catch (_) {
       return true;
     }
@@ -336,19 +349,21 @@ class ApiSalesRepository implements SalesRepository {
 
   @override
   Future<UnclearSale?> unclearSale({Set<String>? selling}) async {
-    final open = await _store.readOrDrop();
-    if (open == null || open.id == _sending) return null;
-    if (selling != null &&
-        !_mustSettleFirst(open, selling, offline: _isDegraded)) {
-      return null;
-    }
-    return _unclearOf(open);
+    final offline = _isDegraded;
+    final open = (await _store.readAllOrDrop()).where(
+      (e) =>
+          e.id != _sending &&
+          (selling == null
+              ? !e.gone
+              : _mustSettleFirst(e, selling, offline: offline)),
+    );
+    return open.isEmpty ? null : _unclearOf(open.first);
   }
 
   @override
-  Stream<UnclearSale?> watchUnclearSale() => _store.watch().map((open) {
+  Stream<List<UnclearSale>> watchUnclearSales() => _store.watch().map((all) {
     unawaited(_publishUnclear());
-    return open == null ? null : _unclearOf(open);
+    return [for (final e in all) _unclearOf(e)];
   });
 
   static UnclearSale _unclearOf(UnclearSaleEntry e) =>
@@ -367,8 +382,8 @@ class ApiSalesRepository implements SalesRepository {
       db.transaction(() async {
         final known = await _takeCached(id);
         if (known != null) return (known, null);
-        final open = await _store.read();
-        if (open?.id == id) return (null, open);
+        final open = await _store.read(id);
+        if (open != null) return (null, open);
         throw const PosException(
           'SALE_SETTLED_ELSEWHERE',
           // agent ร่าง — owner approval
@@ -379,42 +394,52 @@ class ApiSalesRepository implements SalesRepository {
 
   Future<UnclearSaleResult> _check(String id) async {
     final (known, entry) = await _look(id);
-    if (known != null) return (recorded: known, why: null);
+    if (known != null) return _resultOf(known);
     final open = entry!;
 
-    final waited = now().difference(open.sentAt); // before asking
+    DateTime? at;
     final Map<String, dynamic> bill;
-    final SaleInput input;
     try {
-      final res = await api.get('/api/v1/sales/$id');
+      final res = await api.get(
+        '/api/v1/sales/$id',
+        onServerTime: (t) => at = t,
+      );
       bill = (res as Map).cast<String, dynamic>();
-      // What the server recorded, not what this device sent.
-      input = _inputFromWire(bill);
-    } on ApiException catch (e) {
-      if (e.code != 'SALE_NOT_FOUND') rethrow;
-      if (waited >= notRunningAfter &&
-          await _store.settle(id, sentAt: open.sentAt)) {
-        return (recorded: null, why: null);
+      if (bill['voided'] == true) {
+        await _store.settle(id);
+        return (recorded: null, why: _voided);
       }
-      // The clock was set back: count from here, or this would never end.
-      if (waited.isNegative) {
-        await _store.settle(
-          id,
-          sentAt: open.sentAt,
-          next: open.sentAgain(now()),
+      // What the server recorded, not what this device sent. Stock, points and
+      // ledgers are not in this reply; the pull brings them.
+      await _patchFromResponse(id, _inputFromWire(bill), bill);
+    } on ApiException catch (e) {
+      final left = await _leftFor(open, at);
+      if (e.code != 'SALE_NOT_FOUND') {
+        throw await _noAnswer(
+          open,
+          left,
+          posExceptionFromApi(e, keepServerTextOn5xx: true),
         );
       }
-      final left = waited.isNegative ? notRunningAfter : notRunningAfter - waited;
+      if (left == Duration.zero && await _store.settle(id, send: open.send)) {
+        return (recorded: null, why: null);
+      }
       throw PosException(
         'SALE_NOT_FOUND_YET',
         // agent ร่าง — owner approval
         'ระบบยังไม่พบบิลนี้ แต่บิลอาจยังส่งไปไม่ถึง '
             'กด "ส่งบิลเดิมอีกครั้ง" ได้เลย ระบบจะไม่บันทึกซ้ำ '
-            'หรือถ้าจะแก้บิล รออีก ${math.max(1, (left.inSeconds / 60).ceil())} นาทีแล้วตรวจสอบใหม่',
+            'หรือถ้าจะแก้บิล รออีก ${_minutes(left)} นาทีแล้วตรวจสอบใหม่',
       );
+    } on TokenStoreUnavailableException {
+      rethrow;
     } catch (e) {
-      if (e is TokenStoreUnavailableException) rethrow;
-      if (!isTransportFailure(e)) throw unreadableResponse();
+      // The server answered, but not with a bill.
+      if (e is TypeError || e is FormatException) {
+        final left = await _leftFor(open, at);
+        throw await _noAnswer(open, left, unreadableResponse());
+      }
+      if (!isTransportFailure(e)) rethrow;
       _sync?.recordNonVerdictWrite();
       throw const PosException(
         'SALE_CHECK_OFFLINE',
@@ -424,28 +449,65 @@ class ApiSalesRepository implements SalesRepository {
             'บิลจะเก็บในเครื่องและส่งเองเมื่อเน็ตมา ระบบจะไม่บันทึกซ้ำ',
       );
     }
-    if (bill['voided'] == true) {
-      await _store.settle(id);
-      return (
-        recorded: null,
-        why: 'บิลนี้บันทึกไปแล้ว และถูกยกเลิกแล้ว', // agent ร่าง — owner approval
-      );
-    }
-    // Stock, points and ledgers are not in this reply; the pull brings them.
-    try {
-      await _patchFromResponse(id, input, bill);
-    } on TypeError {
-      throw unreadableResponse();
-    } on FormatException {
-      throw unreadableResponse();
-    }
-    return (recorded: (await _look(id)).$1, why: null);
+    return _resultOf((await _look(id)).$1!);
   }
+
+  static const _voided =
+      'บิลนี้บันทึกไปแล้ว และถูกยกเลิกแล้ว'; // agent ร่าง — owner approval
+
+  /// Of a bill in the cache; it may have been voided since.
+  static UnclearSaleResult _resultOf(SaleWithItems bill) => bill.sale.voided
+      ? (recorded: null, why: _voided)
+      : (recorded: bill, why: null);
+
+  /// How long the last send of [open] can still be running, at the server's time
+  /// [at] (null: not known, so the whole of [notRunningAfter]). The first time
+  /// since that send is what the next ones are measured from.
+  Future<Duration> _leftFor(UnclearSaleEntry open, DateTime? at) async {
+    if (at == null) return notRunningAfter;
+    final since = open.since;
+    // Also when the server's clock was set back: from here, or it never ends.
+    if (since == null || at.isBefore(since)) {
+      await _store.settle(
+        open.id,
+        send: open.send,
+        next: open.seen(since: at),
+      );
+      return notRunningAfter;
+    }
+    final left = notRunningAfter - at.difference(since);
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// [why] the server did not say what became of [open]. Once nothing of it can
+  /// arrive any more, it only keeps its own goods back ([_mustSettleFirst]).
+  Future<PosException> _noAnswer(
+    UnclearSaleEntry open,
+    Duration left,
+    PosException why,
+  ) async {
+    final gone =
+        left == Duration.zero &&
+        await _store.settle(
+          open.id,
+          send: open.send,
+          next: open.seen(gone: true),
+        );
+    return PosException(
+      why.code,
+      // agent ร่าง — owner approval (both)
+      '${why.message}\n\n${gone ? 'ขายสินค้าอื่นต่อได้ แต่สินค้าในบิลนี้ยังขายไม่ได้จนกว่าจะรู้ผล' : 'ถ้ายังตรวจสอบไม่ได้ รออีก ${_minutes(left)} นาทีแล้วตรวจสอบใหม่ จะขายสินค้าอื่นต่อได้'}',
+      why.details,
+    );
+  }
+
+  static int _minutes(Duration left) =>
+      math.max(1, (left.inSeconds / 60).ceil());
 
   @override
   Future<UnclearSaleResult> resendUnclearSale(String id) => rethrowThai(() async {
     final (known, entry) = await _look(id);
-    if (known != null) return (recorded: known, why: null);
+    if (known != null) return _resultOf(known);
     final open = entry!;
     final input = _inputFromWire(open.body);
     if (_isDegraded) {
@@ -458,14 +520,14 @@ class ApiSalesRepository implements SalesRepository {
         input: input,
       );
     } else {
-      final again = open.sentAgain(now());
+      final again = open.sentAgain();
       // Not when another tab has done something about it since.
-      if (!await _store.settle(id, sentAt: open.sentAt, next: again)) {
+      if (!await _store.settle(id, send: open.send, next: again)) {
         return _check(id);
       }
       await _send(again, input, before: open);
     }
-    return (recorded: (await _look(id)).$1, why: null);
+    return _resultOf((await _look(id)).$1!);
   }).whenComplete(_publishUnclear);
 
   /// The bill [id] from the cache, which settles its entry: it is there only
@@ -476,17 +538,15 @@ class ApiSalesRepository implements SalesRepository {
     return bill;
   }
 
-  /// Tells the sync engine whether a sale is unclear, so the cash-drawer close
+  /// Tells the sync engine whether an unclear sale can still arrive, so the cash-drawer close
   /// button and the status pill count it as unsent — the same rule
   /// `ApiShiftsRepository.closeShift` refuses on (08 §11).
   Future<void> _publishUnclear() async {
-    String? stored;
     try {
-      stored = (await _store.read())?.id;
+      _open = (await _store.readAll()).any((e) => !e.gone && e.id != _sending);
     } catch (_) {
-      stored = '';
+      _open = true;
     }
-    _unclear = stored == _sending ? null : stored;
     _sync?.setParkedWrites(hasParkedAttempt ? 1 : 0);
   }
 

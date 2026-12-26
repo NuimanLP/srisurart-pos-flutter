@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show formatHttpDate;
 
 class FakeSalesServer {
   /// The recorded bills, by id: the body of each, as it was sent.
@@ -16,6 +17,12 @@ class FakeSalesServer {
   final _keys = <String, String>{};
   final creditBalance = <String, double>{};
   double creditLimit = double.infinity;
+
+  /// The server's clock, which nginx puts on every answer (`Date`); null: none
+  /// that the client can read.
+  DateTime? time = DateTime.utc(2026, 12, 26, 2);
+
+  void later(Duration d) => time = time!.add(d);
 
   /// What the next `POST /sales` does instead of answering, once.
   Future<http.Response> Function(http.Request req)? nextPost;
@@ -35,6 +42,18 @@ class FakeSalesServer {
   List<String> get totals => [for (final b in bills.values) '${b['total']}'];
 
   Future<http.Response> handle(http.Request req) async {
+    final res = await _answer(req);
+    return http.Response.bytes(
+      res.bodyBytes,
+      res.statusCode,
+      headers: {
+        ...res.headers,
+        if (time != null) 'date': formatHttpDate(time!),
+      },
+    );
+  }
+
+  Future<http.Response> _answer(http.Request req) async {
     requests.add(req);
     if (req.method == 'POST' && req.url.path == '/api/v1/sales') {
       final next = nextPost;

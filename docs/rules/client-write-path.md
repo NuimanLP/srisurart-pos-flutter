@@ -18,17 +18,26 @@
 - The bill id and `Idempotency-Key` are minted **once per cart**, not once per call; a
   fresh id+key on retry defeats both server defences and double-rings the sale.
 - 🔴 **A sale whose answer was lost** (timeout, dropped socket, 5xx, unreadable reply) is one
-  durable entry (AppMeta `unclear_sale`, `UnclearSaleStore`), written BEFORE the POST and removed in
-  the transaction that writes the bill. **One sale id is one body, for ever** — never handed to
-  another cart. While there is an entry no other bill goes out (offline: none with the same
-  products). It ends in two ways only:
+  durable entry (AppMeta `unclear_sale:<id>`, `UnclearSaleStore`), written BEFORE the POST and
+  removed in the transaction that writes the bill. **One sale id is one body, for ever** — never
+  handed to another cart. While one can still arrive no other bill goes out (offline: none with the
+  same products). It ends in two ways only:
   1. **recorded** — the bill is in the cache: from `GET /sales/:id`, from the same request sent
      again (`resendUnclearSale`), or queued offline under its own id + key;
   2. **not recorded** — `GET /sales/:id` answers `SALE_NOT_FOUND` when the last send without an
-     answer is `ApiSalesRepository.notRunningAfter` (6 min) old, or answers a voided bill.
+     answer is `ApiSalesRepository.notRunningAfter` (6 min) old, or the bill is there but voided.
 
+  The 6 minutes are measured by the **server's clock alone**, from its first answer after that send
+  to a later one (`Date` header, `ApiClient.get(onServerTime:)`); this device's clock can jump. No
+  readable `Date` (a web client on another origin: it is not in `exposedHeaders`) = still unclear.
+  When they are over and the server still does not say (5xx, 401, unreadable), the entry is `gone`:
+  other goods can be sold and the shift closed — the request can no longer commit, and a bill is
+  filed under the drawer open when it does — but its own products still wait, and the entry and its
+  banner stay. So there can be several entries; each is settled alone.
   A refusal settles only a bill that was sent once. A refusal of a re-send (401, stock, shift,
-  credit…) says nothing of the first request; nor does an entry that another tab removed.
+  credit…) says nothing of the first request; nor does an entry that another tab removed. A page
+  knows that its own send was left without a result from the sending (`wasLeftUnclear`,
+  `CartCubit.unclear`), never from the entry being there.
   The window is a sum of real limits (client, nginx, transaction ceiling): raise one of them and
   check `notRunningAfter`.
 - Consent (e.g. `overrideCreditLimit`) is carried explicitly from a dialog the counter

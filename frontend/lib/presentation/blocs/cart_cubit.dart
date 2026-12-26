@@ -8,6 +8,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../data/db/database.dart';
+import '../../domain/models/aggregates.dart' show UnclearSale;
 
 /// One cart line. Mirrors the JS cart item shape (productId, partNo, name,
 /// nameTH, price, originalPrice, cost, qty).
@@ -116,14 +117,18 @@ class CartCubit extends Cubit<List<CartLine>> {
   /// Scanned codes that wait for a dialog, a save or the product list.
   final heldScans = <String>[];
 
-  /// What a save has to say that ended after its screen was left.
-  ({String text, bool sold})? saveNote;
+  /// What a save has to say that ended after its screen was left. [unclear]:
+  /// the bill, when nobody knows yet whether it was recorded.
+  ({String text, bool sold, UnclearSale? unclear})? saveNote;
 
-  /// The id under which these very lines were last sent ([SaleInput.id]), set
-  /// before they go out: whatever is said later of a bill concerns this cart only
-  /// when it is this one. The goods do not tell: the next customer may buy the
-  /// same. Goes as soon as the lines are others.
-  String? sentAs;
+  /// These very lines, as the bill they were sent as, when its answer was lost.
+  /// They must not be sold before that bill's fate is known, whoever finds it
+  /// out: another tab may, and then nothing else on this device tells. The goods
+  /// do not either: the next customer may buy the same. Goes as soon as the lines
+  /// are others.
+  UnclearSale? unclear;
+
+  String? get sentAs => unclear?.id;
 
   /// Locks the bill; returns its lines, which [endSaving] wants back.
   List<CartLine> startSaving(CheckoutDraft draft) {
@@ -146,7 +151,7 @@ class CartCubit extends Cubit<List<CartLine>> {
 
   void clear() {
     _quoteId = null;
-    sentAs = null;
+    unclear = null;
     _draft = null;
     _saving = null;
     emit(const []);
@@ -162,13 +167,13 @@ class CartCubit extends Cubit<List<CartLine>> {
 
   void setLines(List<CartLine> lines, {String? quoteId}) {
     _quoteId = quoteId;
-    sentAs = null;
+    unclear = null;
     _draft = null;
     emit(lines);
   }
 
   void _change(List<CartLine> lines) {
-    sentAs = null;
+    unclear = null;
     emit(lines);
   }
 

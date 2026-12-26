@@ -54,11 +54,11 @@ void main() {
   late AppDatabase db;
   late CartCubit cart;
   late FakeSalesServer server;
-  late DateTime clock;
   late ApiSalesRepository till;
   late _Settings settings;
   late ProductRow a, b;
   late ValueNotifier<bool> onSellScreen;
+  late Widget thisTab;
 
   final dialog = find.byKey(const Key('unclear-sale'));
   final banner = find.byKey(const Key('unclear-sale-banner'));
@@ -75,12 +75,8 @@ void main() {
     await wait(tester);
   }
 
-  /// A page load: a new cart and a new repository on the same database.
-  Future<void> load(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox());
-    cart = CartCubit();
-    onSellScreen = ValueNotifier(true);
-    settings = _Settings(db);
+  /// A page: a repository of its own on the same database.
+  Widget tab(CartCubit cart) {
     till = ApiSalesRepository(
       api: ApiClient(
         baseUrl: 'http://server.test',
@@ -88,33 +84,42 @@ void main() {
       ),
       db: db,
       drift: SalesRepository(db),
-      now: () => clock,
     );
-    await tester.pumpWidget(
-      MultiRepositoryProvider(
+    final shown = onSellScreen;
+    return MultiRepositoryProvider(
+      key: UniqueKey(),
+      providers: [
+        ...repositoryProviders(db),
+        RepositoryProvider<SalesRepository>.value(value: till),
+        RepositoryProvider<SettingsRepository>.value(value: settings),
+      ],
+      child: MultiBlocProvider(
         providers: [
-          ...repositoryProviders(db),
-          RepositoryProvider<SalesRepository>.value(value: till),
-          RepositoryProvider<SettingsRepository>.value(value: settings),
+          BlocProvider<PendingQuoteCubit>(create: (_) => PendingQuoteCubit()),
+          BlocProvider<CartCubit>.value(value: cart),
         ],
-        child: MultiBlocProvider(
-          providers: [
-            BlocProvider<PendingQuoteCubit>(create: (_) => PendingQuoteCubit()),
-            BlocProvider<CartCubit>.value(value: cart),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.light,
-            home: Scaffold(
-              body: ValueListenableBuilder(
-                valueListenable: onSellScreen,
-                builder: (_, on, _) =>
-                    on ? const CheckoutScreen() : const Text('ANOTHER PAGE'),
-              ),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: shown,
+              builder: (_, on, _) =>
+                  on ? const CheckoutScreen() : const Text('ANOTHER PAGE'),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// A page load: a new cart, too.
+  Future<void> load(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    cart = CartCubit();
+    onSellScreen = ValueNotifier(true);
+    settings = _Settings(db);
+    thisTab = tab(cart);
+    await tester.pumpWidget(thisTab);
     await wait(tester);
   }
 
@@ -122,7 +127,6 @@ void main() {
     tester.view.physicalSize = const Size(1124, 766);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    clock = DateTime(2026, 12, 26, 9);
     server = FakeSalesServer();
     await tester.runAsync(() async {
       db = AppDatabase(NativeDatabase.memory());
@@ -289,7 +293,7 @@ void main() {
 
           till.isOffline = false;
           settings.broken = false;
-          clock = clock.add(ApiSalesRepository.notRunningAfter);
+          server.later(ApiSalesRepository.notRunningAfter);
           if (recorded) server.post(first);
           await press(tester, 'ตรวจสอบบิล');
           if (recorded) {
@@ -336,11 +340,10 @@ void main() {
   testWidgets('surely not recorded, still in the cart: it stays there and is '
       'sold as a new bill', (tester) async {
     await run(tester, () async {
-      server.nextPost = (_) async {
-        clock = clock.add(ApiSalesRepository.notRunningAfter);
-        return http.Response('', 504);
-      };
+      server.nextPost = lost;
       await sell(tester, a);
+      server.later(ApiSalesRepository.notRunningAfter);
+      await press(tester, 'ตรวจสอบอีกครั้ง');
       expect(dialog, findsNothing);
       expect(
         find.textContaining('บิล ${baht(a.price)} ยังอยู่ในตะกร้า'),
@@ -362,7 +365,7 @@ void main() {
     await run(tester, () async {
       server.nextPost = lost;
       await sell(tester, a);
-      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      server.later(ApiSalesRepository.notRunningAfter);
       await load(tester);
       expect(find.textContaining('ไว้ใน "บิลที่พัก" แล้ว'), findsOneWidget);
       final row = (await ParkedRepository(db).getParked()).single;
@@ -417,6 +420,133 @@ void main() {
     });
   });
 
+  // Another tab, same database: it found out first, and this page's cart is
+  // still full. The entry is gone, so only the attempt itself still tells.
+  for (final how in ['recorded', 'voided', 'not recorded']) {
+    for (final left in ['during the save', 'with the question open']) {
+      testWidgets('another tab found it $how; this screen was left $left: the '
+          'cart is not sold again', (tester) async {
+        await run(tester, () async {
+          late http.Request sent;
+          final answer = Completer<http.Response>();
+          server.nextPost = (req) {
+            sent = req;
+            return answer.future;
+          };
+          await sell(tester, a);
+          if (left == 'with the question open') {
+            answer.complete(http.Response('', 504));
+            await wait(tester);
+            expect(dialog, findsOneWidget);
+          }
+          onSellScreen.value = false;
+          await wait(tester);
+          if (left == 'during the save') {
+            answer.complete(http.Response('', 504));
+            await wait(tester);
+          } else {
+            // What the router does when the session ends.
+            tester.state<NavigatorState>(find.byType(Navigator)).popUntil(
+              (r) => r.isFirst,
+            );
+            await wait(tester);
+          }
+          if (how != 'not recorded') server.post(sent);
+          if (how == 'voided') server.bills.values.single['voided'] = true;
+
+          final here = onSellScreen;
+          onSellScreen = ValueNotifier(true);
+          final other = tab(CartCubit());
+          await tester.pumpWidget(other);
+          await wait(tester);
+          if (how == 'not recorded') {
+            server.later(ApiSalesRepository.notRunningAfter);
+            await press(tester, 'ตรวจสอบอีกครั้ง');
+          }
+          await press(tester, how == 'recorded' ? 'ปิด' : 'ตกลง');
+          final parked = how == 'recorded' ? 0 : 1;
+          expect(await ParkedRepository(db).getParked(), hasLength(parked));
+
+          expect(bill(), [a.id]); // this page's cart, as it was left
+          here.value = true;
+          await tester.pumpWidget(thisTab);
+          await wait(tester);
+          expect(find.textContaining('ขายไม่สำเร็จ'), findsNothing);
+          if (how == 'recorded') {
+            expect(find.byType(ReceiptView), findsOneWidget);
+          } else {
+            expect(find.textContaining('ในอีกแท็บหนึ่ง'), findsOneWidget);
+            await press(tester, 'ไว้ทีหลัง');
+          }
+          expect(cart.state, isEmpty);
+          expect(await ParkedRepository(db).getParked(), hasLength(parked));
+          expect(server.posts, hasLength(1));
+        });
+      });
+    }
+  }
+
+  testWidgets('the server never says: after the wait other goods are sold, the '
+      'same are not, and the notice stays', (tester) async {
+    await run(tester, () async {
+      server
+        ..nextPost = server.commitThen504
+        ..onGet = (_) async => FakeSalesServer.error(500, 'INTERNAL');
+      await sell(tester, a);
+      expect(find.textContaining('รออีก 6 นาที'), findsOneWidget);
+      await press(tester, 'ไว้ทีหลัง');
+      server.later(ApiSalesRepository.notRunningAfter);
+      await press(tester, 'ตรวจสอบบิล');
+      expect(find.textContaining('ขายสินค้าอื่นต่อได้'), findsOneWidget);
+      await press(tester, 'ไว้ทีหลัง');
+
+      await load(tester); // no question on opening: nothing waits for it
+      expect(dialog, findsNothing);
+      expect(banner, findsOneWidget);
+      await sell(tester, b);
+      expect(find.byType(ReceiptView), findsOneWidget);
+      await press(tester, 'ปิด');
+      expect(server.bills, hasLength(2));
+
+      cart.add(a);
+      await wait(tester);
+      await openPayment(tester);
+      await wait(tester);
+      expect(dialog, findsOneWidget);
+      expect(find.byType(PaymentStep), findsNothing);
+      await press(tester, 'ไว้ทีหลัง');
+      expect(banner, findsOneWidget);
+      expect(server.bills, hasLength(2));
+    });
+  });
+
+  testWidgets('two such bills: the notice counts them, and asks about each', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      server
+        ..nextPost = server.commitThen504
+        ..onGet = (_) async => FakeSalesServer.error(500, 'INTERNAL');
+      await sell(tester, a);
+      server.later(ApiSalesRepository.notRunningAfter);
+      await press(tester, 'ตรวจสอบอีกครั้ง');
+      await press(tester, 'ไว้ทีหลัง');
+      server.nextPost = server.commitThen504;
+      await sell(tester, b);
+      await press(tester, 'ไว้ทีหลัง');
+      expect(find.textContaining('(และอีก 1 บิล)'), findsOneWidget);
+
+      server.onGet = null;
+      await press(tester, 'ตรวจสอบบิล');
+      expect(find.textContaining('RC-1'), findsWidgets);
+      await press(tester, 'ปิด');
+      expect(find.textContaining('RC-2'), findsWidgets);
+      await press(tester, 'ปิด');
+      expect(banner, findsNothing);
+      expect(server.bills, hasLength(2));
+    });
+  });
+
   testWidgets('the screen was left during the save: asked on coming back', (
     tester,
   ) async {
@@ -445,7 +575,7 @@ void main() {
       server.nextPost = lost;
       await sell(tester, a);
       await press(tester, 'ไว้ทีหลัง');
-      clock = clock.add(ApiSalesRepository.notRunningAfter);
+      server.later(ApiSalesRepository.notRunningAfter);
       final answer = Completer<void>();
       server.onGet = (_) async {
         await answer.future;

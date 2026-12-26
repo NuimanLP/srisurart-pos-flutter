@@ -100,8 +100,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   StreamSubscription<bool>? _noShiftSub;
   // A bill was sent and its answer was lost (API build). [_settling] while it
   // is being asked about.
-  UnclearSale? _unclear;
-  StreamSubscription<UnclearSale?>? _unclearSub;
+  List<UnclearSale> _unclear = const [];
+  StreamSubscription<List<UnclearSale>>? _unclearSub;
   bool _settling = false;
   final _discountCtrl = TextEditingController();
 
@@ -178,8 +178,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         .read<SalesRepository>()
         .watchBlockedByNoShift()
         .listen((blocked) => setState(() => _blockedByNoShift = blocked));
-    _unclearSub = context.read<SalesRepository>().watchUnclearSale().listen(
-      (sale) => setState(() => _unclear = sale),
+    _unclearSub = context.read<SalesRepository>().watchUnclearSales().listen(
+      (sales) => setState(() => _unclear = sales),
     );
     _loadFavorites();
     _loadImageUrls();
@@ -204,9 +204,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _refreshAfterSale();
       _warn(note.text, info: true);
     } else if (note != null) {
-      unawaited(_sayFailure(_showFailed(note.text)));
+      unawaited(_sayFailure(_showFailed(note.text, note.unclear)));
     } else if (opened) {
-      unawaited(_settleUnclear()); // left by a page that was refreshed
+      // Of this cart, or left by a page that was refreshed.
+      unawaited(_settleUnclear(sale: _cart.unclear));
     }
     if (_cart.state.isEmpty || (opened && note == null)) {
       _maybeConsumePendingQuote();
@@ -962,12 +963,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final payMethod = _payMethod;
     final quoteId = cartCubit.quoteId;
     final mechanicDelta = round2(cartCubit.mechanicDelta);
+    // Before anything is awaited: it reads the context, and this screen may be
+    // left while a question is open.
+    final parkPayload = ParkedRepository.payloadOf(
+      _buildParkPayload(cartCubit.state),
+    );
 
     // From here until it is saved the bill cannot change: scans are held
     // ([_onScan]). Before the questions, so that a second press in the same
     // frame cannot ask again and save the bill twice.
     final cart = cartCubit.startSaving(_draft());
     SaleRow? sale;
+    SaleInput? sent;
     late final SettingsRowData settings;
     try {
       if (!await _maySell()) return;
@@ -995,8 +1002,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         }
       }
 
-      SaleInput buildInput(bool override) => SaleInput(
-        id: _sentAs(cartCubit, cart),
+      SaleInput buildInput(bool override) => sent = SaleInput(
+        id: newUuid(),
         subtotal: subtotal,
         discount: discount,
         total: total,
@@ -1009,7 +1016,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         overrideCreditLimit: override,
         quoteId: quoteId,
         paymentAccountId: _saleAccountId,
-        cart: ParkedRepository.payloadOf(_buildParkPayload(cart)),
+        cart: parkPayload,
         items: [
           for (final it in cart)
             SaleLineInput(
@@ -1058,9 +1065,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } catch (e) {
       var text = _msg(e);
       final roleDialog = mounted && isDeviceRoleRefusal(e);
+      final unclear = sent != null && salesRepo.wasLeftUnclear(sent!.id!)
+          ? UnclearSale(sent!.id!, sent!)
+          : null;
+      // Not when signed out meanwhile: that cart is another person's.
+      if (cartCubit.isSaving(cart)) cartCubit.unclear = unclear;
       // Not for an unclear bill: whether they go on this one is still open.
       if (!roleDialog &&
-          !salesRepo.isUnclear(cartCubit.sentAs ?? '') &&
+          unclear == null &&
           cartCubit.isSaving(cart) &&
           cartCubit.heldScans.isNotEmpty) {
         text += '\n\n${_takeNotAdded(cartCubit)}';
@@ -1070,6 +1082,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           // agent ร่าง — owner approval (บิล ฿…)
           text: 'ขายไม่สำเร็จ (บิล ${baht(total)}): $text',
           sold: false,
+          unclear: unclear,
         );
         return;
       }
@@ -1079,7 +1092,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           roleDialog
               // The server's word for the same thing (#476): not a dead end.
               ? showNotPosDeviceDialog(context)
-              : _showFailed('ขายไม่สำเร็จ: $text'),
+              : _showFailed('ขายไม่สำเร็จ: $text', unclear),
         ),
       );
     } finally {
@@ -1089,6 +1102,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         cartCubit.saveNote = (
           text: 'ขายสำเร็จ ${baht(total)}', // agent ร่าง — owner approval
           sold: true,
+          unclear: null,
         );
       }
     }
@@ -1115,13 +1129,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           : (payMethod == 'เครดิตช่าง' ? 0 : total),
       change: payMethod == 'เงินสด' ? change : 0,
     );
-  }
-
-  /// A new id for the bill about to be sent; [bill] remembers it.
-  static String _sentAs(CartCubit cart, List<CartLine> bill) {
-    final id = newUuid();
-    if (cart.isSaving(bill)) cart.sentAs = id; // not signed out meanwhile
-    return id;
   }
 
   Future<void> _showReceipt(
@@ -1163,28 +1170,33 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // A bill whose result is unknown
   // ─────────────────────────────────────────────────────────────────────────
 
-  /// Says [text], why the bill in the cart was not sold — or, when that is not
-  /// known, finds out.
-  Future<void> _showFailed(String text) async {
-    final id = _cart.sentAs;
-    if (id != null && await _settleUnclear(id: id)) return;
-    if (mounted) await _alert(text);
+  /// Says [text], why a bill was not sold — or, when it is [unclear] whether it
+  /// was, finds out.
+  Future<void> _showFailed(String text, UnclearSale? unclear) async {
+    if (unclear != null) {
+      await _settleUnclear(sale: unclear);
+    } else if (mounted) {
+      await _alert(text);
+    }
   }
 
-  /// Finds out about the bill whose result is unknown, when there is one that
-  /// stands in the way of [selling] (null: of anything), or that is bill [id]
-  /// (null: any). True when there was, whatever became of it: the caller stops,
-  /// and the cashier starts again.
-  Future<bool> _settleUnclear({String? id, Set<String>? selling}) async {
+  /// Finds out about [sale], or else about the stored bill, when there is one,
+  /// that stands in the way of [selling] (null: that can still arrive). True when
+  /// there was one, whatever became of it: the caller stops, and the cashier
+  /// starts again.
+  Future<bool> _settleUnclear({
+    UnclearSale? sale,
+    Set<String>? selling,
+  }) async {
     if (_settling) return true;
     _settling = true;
     final sales = context.read<SalesRepository>();
     final parkedRepo = context.read<ParkedRepository>();
     final cartCubit = _cart;
     try {
-      final open = await sales.unclearSale(selling: selling);
+      final open = sale ?? await sales.unclearSale(selling: selling);
       if (!mounted) return true;
-      if (open == null || (id != null && open.id != id)) return false;
+      if (open == null) return false;
 
       // The session can end under the dialog and take this screen away. What is
       // found out then is acted on here, not further down.
@@ -1198,12 +1210,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           cartCubit.saveNote = (
             text: await _giveBack(open, result.why, cartCubit, parkedRepo),
             sold: false,
+            unclear: null,
           );
         } else if (cartCubit.sentAs == open.id) {
           cartCubit.clear();
           cartCubit.saveNote = (
             text: 'ขายสำเร็จ ${baht(bill.sale.total)}', // agent ร่าง — owner approval
             sold: true,
+            unclear: null,
           );
         }
         return result;
@@ -1233,8 +1247,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         await _alert(text);
       } else if (open.input.cart != null && cartCubit.sentAs == open.id) {
         // Put off: kept with the open question, not in the cart, where it could
-        // be changed, parked or sold beside it.
+        // be changed, parked or sold beside it. Or another tab has ended it, and
+        // parked it there if it was not recorded.
         _clearSaleState();
+        unawaited(_refreshParked());
       }
       return true;
     } catch (e) {
@@ -1302,6 +1318,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // agent ร่าง — owner approval (every string here)
     why ??= 'ตรวจสอบแล้ว ระบบไม่ได้บันทึกบิลนี้';
     if (cartCubit.sentAs == open.id) {
+      cartCubit.unclear = null;
       return '$why\n\nบิล $total ยังอยู่ในตะกร้า ขายใหม่ได้';
     }
     if (cart == null) return '$why\n\nบิล $total';
@@ -1315,17 +1332,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// Shown while a bill's result is unknown and nobody is asking about it.
   Widget _unclearBanner() {
-    final sale = _unclear;
-    if (sale == null || _submitting || _settling) {
+    final sales = _unclear;
+    if (sales.isEmpty || _submitting || _settling) {
       return const SizedBox.shrink();
     }
+    final more = sales.length == 1 ? '' : ' (และอีก ${sales.length - 1} บิล)';
     return _noticeBanner(
       key: const Key('unclear-sale-banner'),
       icon: Icons.help_outline,
       // agent ร่าง — owner approval (text, button)
-      text: 'ยังไม่รู้ว่าบิล ${baht(sale.input.total)} บันทึกแล้วหรือยัง',
+      text:
+          'ยังไม่รู้ว่าบิล ${baht(sales.first.input.total)}$more บันทึกแล้วหรือยัง',
       button: 'ตรวจสอบบิล',
-      onPressed: _settleUnclear,
+      onPressed: () async {
+        for (final sale in sales) {
+          if (mounted) await _settleUnclear(sale: sale);
+        }
+      },
     );
   }
 
@@ -1430,7 +1453,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // Before the questions: the credit one reads a balance that the unclear
     // bill may already have raised.
     final selling = {for (final l in _cart.state) l.productId};
-    if (_unclear != null && await _settleUnclear(selling: selling)) return false;
+    final unclear = _cart.unclear;
+    if ((unclear != null || _unclear.isNotEmpty) &&
+        await _settleUnclear(sale: unclear, selling: selling)) {
+      return false;
+    }
     if (!mounted) return false;
     // #476: a session that is not a `pos` device can neither sell nor open
     // the shift the local pre-check would ask for — say the real reason first.

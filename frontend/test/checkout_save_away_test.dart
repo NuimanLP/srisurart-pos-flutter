@@ -383,6 +383,26 @@ void main() {
     });
   }
 
+  testWidgets('the cash question is answered after the screen was left: the '
+      'bill is sold', (tester) async {
+    await run(tester, () async {
+      cart.add(a);
+      await settle(tester);
+      await openPayment(tester, PaymentMethod.cash);
+      await typeKeys(tester, '9999999');
+      await settle(tester);
+      await tester.tap(paymentConfirm);
+      await wait(tester);
+      await leave(tester);
+      await tester.tap(find.text('ยืนยัน'));
+      await wait(tester);
+      expect(await soldTotals(), [a.price]);
+      expect(cart.state, isEmpty);
+      await comeBack(tester);
+      expect(find.text('ขายสำเร็จ ${baht(a.price)}'), findsOneWidget);
+    });
+  });
+
   testWidgets('a quote opened during a slow save waits for it', (tester) async {
     await run(tester, () async {
       final slow = await startSlowSave(tester);

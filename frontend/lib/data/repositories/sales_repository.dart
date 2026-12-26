@@ -38,21 +38,22 @@ class SalesRepository {
   /// locally in one transaction and never parks one.
   bool get hasParkedAttempt => false;
 
-  /// Whether the bill [id] was sent and its result is unknown.
-  bool isUnclear(String id) => false;
+  /// Whether this page sent the bill [id] and did not learn what became of it,
+  /// also when somebody else has since.
+  bool wasLeftUnclear(String id) => false;
 
   /// [hasParkedAttempt] as the device has it stored, whichever tab or page put
-  /// it there; a read that fails counts as yes.
+  /// it there; a read that fails counts as yes. Not one that can no longer
+  /// arrive: that changes nothing any more.
   Future<bool> hasUnclearSale() async => false;
 
-  /// The bill whose result is unknown, or null. While there is one, [saveSale]
-  /// refuses every other bill that could be the same goods again; [selling]
-  /// asks for a bill with these products. The Drift build never has one: it
-  /// writes locally, in one transaction.
+  /// The bill of unknown result that [saveSale] would refuse these products
+  /// ([selling]) for, or null. Without [selling]: one that can still arrive. The
+  /// Drift build never has any: it writes locally, in one transaction.
   Future<UnclearSale?> unclearSale({Set<String>? selling}) async => null;
 
-  /// The same for a notice on screen; also while the bill is on its way.
-  Stream<UnclearSale?> watchUnclearSale() => Stream.value(null);
+  /// All of them, for a notice on screen; also the one that is on its way.
+  Stream<List<UnclearSale>> watchUnclearSales() => Stream.value(const []);
 
   /// Asks the server about [unclearSale] [id]. A recorded bill is then also in
   /// the cache. Throws while its fate is unknown, also when another tab ended it

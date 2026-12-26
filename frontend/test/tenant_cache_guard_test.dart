@@ -140,7 +140,7 @@ final _unsentWork = <String, Future<void> Function(AppDatabase)>{
           id: 's1',
           key: 'k1',
           body: const {},
-          sentAt: DateTime(2026, 9, 30),
+          send: 'send-1',
         ),
       ),
   'parked bill': (db) => db.into(db.parkedSales).insert(
