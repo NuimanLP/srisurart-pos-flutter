@@ -10,10 +10,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:srisurart_pos/core/errors/pos_exception.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/core/utils/money.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/customers_repository.dart';
+import 'package:srisurart_pos/data/repositories/parked_repository.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/repositories/quotes_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
@@ -22,6 +24,7 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/checkout_bill_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 import 'package:srisurart_pos/presentation/widgets/receipt_view.dart';
@@ -42,6 +45,28 @@ class _Sales extends SalesRepository {
     await gate?.future;
     if (failure != null) throw failure;
     return super.saveSale(input);
+  }
+}
+
+class _Products extends ProductsRepository {
+  _Products(super.db);
+  Completer<void>? gate;
+
+  @override
+  Future<List<ProductRow>> getAll() async {
+    await gate?.future;
+    return super.getAll();
+  }
+}
+
+class _Parked extends ParkedRepository {
+  _Parked(super.db);
+  Completer<void>? gate;
+
+  @override
+  Future<ParkedSaleRow> parkSale(ParkedInput input) async {
+    await gate?.future;
+    return super.parkSale(input);
   }
 }
 
@@ -70,7 +95,9 @@ void main() {
   late PendingQuoteCubit quote;
   late _Sales sales;
   late _Customers customers;
-  late ProductRow a, b;
+  late _Products products;
+  late _Parked parked;
+  late ProductRow a, b, c;
   late ValueNotifier<bool> onSellScreen;
 
   Future<void> settle(WidgetTester tester) =>
@@ -93,16 +120,20 @@ void main() {
     quote = PendingQuoteCubit();
     sales = _Sales(db);
     customers = _Customers(db);
+    products = _Products(db);
+    parked = _Parked(db);
     onSellScreen = ValueNotifier(true);
     await tester.runAsync(() async {
       final all = await ProductsRepository(db).getAll();
-      [a, b] = all.where((p) => p.stock > 2).take(2).toList();
+      [a, b, c] = all.where((p) => p.stock > 2).take(3).toList();
       await tester.pumpWidget(
         MultiRepositoryProvider(
           providers: [
             ...repositoryProviders(db),
             RepositoryProvider<SalesRepository>.value(value: sales),
             RepositoryProvider<CustomersRepository>.value(value: customers),
+            RepositoryProvider<ProductsRepository>.value(value: products),
+            RepositoryProvider<ParkedRepository>.value(value: parked),
           ],
           child: MultiBlocProvider(
             providers: [
@@ -169,6 +200,22 @@ void main() {
     await tester.pump();
     sales.gate = null; // only this bill is slow
     return gate;
+  }
+
+  /// A quote for one [b] whose customer is looked up while it loads.
+  Future<void> stageQuote({bool forSale = false}) async {
+    final quotes = QuotesRepository(db);
+    await quotes.saveQuote(
+      QuoteInput(
+        customerPhone: '0812345678',
+        subtotal: b.price,
+        total: b.price,
+        items: [
+          QuoteLineInput(productId: b.id, name: b.name, qty: 1, price: b.price),
+        ],
+      ),
+    );
+    quote.set((await quotes.getQuotes()).first, forSale: forSale);
   }
 
   // ── B1: nothing between "sold" and "cleared" ──
@@ -383,6 +430,157 @@ void main() {
     });
   });
 
+  // ── While another bill is loading into the cart ──
+
+  testWidgets('scanned while a quote is loading: added to the quote', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await leave(tester);
+      await stageQuote();
+      final gate = customers.gate = Completer<void>();
+      await comeBack(tester);
+      await typeKeys(tester, '${a.partNo}\n', gap: scannerGap);
+      await wait(tester);
+      gate.complete();
+      await wait(tester);
+      expect(bill(), [b.id, a.id]);
+    });
+  });
+
+  testWidgets('scanned while a parked bill is recalled: added to that bill, '
+      'with the current one parked', (tester) async {
+    await run(tester, () async {
+      cart.add(b);
+      await settle(tester);
+      await tester.tap(find.text('พักบิล'));
+      await wait(tester);
+      final recalled = (await parked.getParked()).single;
+      cart.add(a);
+      await settle(tester);
+
+      final gate = products.gate = Completer<void>();
+      tester
+          .widget<CheckoutBillPane>(find.byType(CheckoutBillPane))
+          .onResume(recalled);
+      await tester.pump();
+      await typeKeys(tester, '${c.partNo}\n', gap: scannerGap);
+      await settle(tester);
+      gate.complete();
+      await wait(tester);
+      expect(bill(), [b.id, c.id]);
+      final left = (await parked.getParked()).single;
+      expect(left.id, isNot(recalled.id));
+    });
+  });
+
+  testWidgets('scanned while the bill is being parked: on the next bill', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      cart.add(a);
+      await settle(tester);
+      final gate = parked.gate = Completer<void>();
+      await tester.tap(find.text('พักบิล'));
+      await tester.pump();
+      await typeKeys(tester, '${b.partNo}\n', gap: scannerGap);
+      await settle(tester);
+      gate.complete();
+      await wait(tester);
+      expect(bill(), [b.id]);
+      expect(await parked.getParked(), hasLength(1));
+    });
+  });
+
+  for (final forSale in [false, true]) {
+    testWidgets('left while a quote is loading: it is loaded on coming back '
+        '(${forSale ? '→ ขาย' : 'แก้ไข'})', (tester) async {
+      await run(tester, () async {
+        await leave(tester);
+        await stageQuote(forSale: forSale);
+        final gate = customers.gate = Completer<void>();
+        await comeBack(tester);
+        await leave(tester);
+        gate.complete();
+        await wait(tester);
+        expect(tester.takeException(), isNull);
+        await comeBack(tester);
+        expect(bill(), [b.id]);
+        expect(cart.quoteId, forSale ? isNotNull : isNull);
+        expect(quote.state, isNull);
+      });
+    });
+  }
+
+  testWidgets('sign-out while a quote is loading: not on the next person\'s '
+      'bill', (tester) async {
+    await run(tester, () async {
+      await leave(tester);
+      await stageQuote();
+      final gate = customers.gate = Completer<void>();
+      await comeBack(tester);
+      await leave(tester);
+      cart.signedOut();
+      quote.clear();
+      await comeBack(tester);
+      gate.complete();
+      await wait(tester);
+      expect(cart.state, isEmpty);
+    });
+  });
+
+  // ── "ขายไม่สำเร็จ": what is scanned is said, not added ──
+
+  testWidgets('scanned during a save that the server refuses for the device '
+      'role: said after that dialog', (tester) async {
+    await run(tester, () async {
+      sales.failure = const PosException('DEVICE_ROLE_FORBIDDEN', 'no');
+      final slow = await startSlowSave(tester);
+      await typeKeys(tester, '${b.partNo}\n', gap: scannerGap);
+      slow.complete();
+      await wait(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.byType(TextButton).last);
+      await wait(tester);
+      expect(
+        find.textContaining('ยังไม่ได้เพิ่ม: ${b.partNo}'),
+        findsOneWidget,
+      );
+      expect(bill(), [a.id]);
+    });
+  });
+
+  for (final away in [false, true]) {
+    testWidgets('scanned over the failure message${away ? ' on return' : ''}: '
+        'said, and the same bill is sent again', (tester) async {
+      await run(tester, () async {
+        sales.failure = Exception('lost');
+        final slow = await startSlowSave(tester);
+        if (away) await leave(tester);
+        slow.complete();
+        await wait(tester);
+        if (away) await comeBack(tester);
+        expect(find.textContaining('ขายไม่สำเร็จ'), findsOneWidget);
+        await typeKeys(tester, '${b.partNo}\n', gap: scannerGap);
+        await wait(tester);
+        await tester.tap(find.text('ตกลง'));
+        await wait(tester);
+        expect(
+          find.textContaining('ยังไม่ได้เพิ่ม: ${b.partNo}'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('ตกลง'));
+        await wait(tester);
+        expect(bill(), [a.id]);
+
+        // Scanning works again after that.
+        await typeKeys(tester, '${b.partNo}\n', gap: scannerGap);
+        await settle(tester);
+        expect(bill(), [a.id, b.id]);
+      });
+    });
+  }
+
   // ── Sign-out during a slow save (app.dart clears the cart) ──
 
   testWidgets('sign-out during a slow save: the next person has a free, empty '
@@ -405,6 +603,19 @@ void main() {
       await confirmPayment(tester);
       await wait(tester);
       expect(await soldTotals(), unorderedEquals([a.price - 5, b.price]));
+    });
+  });
+
+  testWidgets('sold after leaving, then sign-out: the next person is not told '
+      'of it', (tester) async {
+    await run(tester, () async {
+      final slow = await startSlowSave(tester);
+      await leave(tester);
+      slow.complete();
+      await wait(tester);
+      cart.signedOut();
+      await comeBack(tester);
+      expect(find.textContaining('ขายสำเร็จ'), findsNothing);
     });
   });
 

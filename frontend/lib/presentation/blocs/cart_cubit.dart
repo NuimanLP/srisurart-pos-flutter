@@ -146,8 +146,10 @@ class CartCubit extends Cubit<List<CartLine>> {
   }
 
   /// The till is handed over: nothing of the last person's bill stays.
+  /// A failed save is still told: it is money that may have been taken.
   void signedOut() {
     heldScans.clear();
+    if (saveNote?.sold ?? false) saveNote = null;
     clear();
   }
 

@@ -194,7 +194,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _refreshAfterSale();
       _warn(note.text, info: true);
     } else if (note != null) {
-      _alert(note.text);
+      unawaited(_sayFailure(_alert(note.text)));
     }
     if (_cart.state.isEmpty || (opened && note == null)) {
       _maybeConsumePendingQuote();
@@ -495,8 +495,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // stock, load them (at the quoted prices) + the quote discount into the cart,
   // best-effort re-select the customer (quotes persist name/phone, not ids;
   // mechanic context is not stored on a quote), then clear the hand-off
-  // provider. The provider is cleared up-front and guarded by a flag so a
-  // rebuild or the build-time listener can never double-load.
+  // provider. The provider is cleared in the same step that loads the cart, and
+  // a flag guards the time between, so a rebuild or the build-time listener can
+  // never double-load.
   Future<void> _maybeConsumePendingQuote() async {
     if (_consumingPendingQuote || _submitting) return;
     final pendingQuoteCubit = context.read<PendingQuoteCubit>();
@@ -505,7 +506,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _consumingPendingQuote = true;
     // "→ ขาย" sells against the quote (#27); "✎ แก้ไข" has already deleted it.
     final sellingQuoteId = pendingQuoteCubit.forSale ? pending.quote.id : null;
-    pendingQuoteCubit.clear();
     final productsRepo = context.read<ProductsRepository>();
     final customersRepo = context.read<CustomersRepository>();
     try {
@@ -540,10 +540,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             .firstOrNull;
       }
 
-      // Cart state is global (survives a teardown); load it before the mounted
-      // guard so the items are never lost. Controllers/setState need mounted.
+      // Left meanwhile, or a bill is being saved: the quote stays staged, for
+      // the next time this screen opens or the save ends.
+      if (!mounted || _submitting) return;
+      pendingQuoteCubit.clear();
       _cart.setLines(res.safe, quoteId: sellingQuoteId);
-      if (!mounted) return;
       _setDiscountAmount(pending.quote.discount ?? 0);
       setState(() {
         _paying = false;
@@ -556,6 +557,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
     } finally {
       _consumingPendingQuote = false;
+      _releaseScans();
     }
   }
 
@@ -658,6 +660,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     },
   );
 
+  void _parkedDone() {
+    if (!mounted) return;
+    setState(() => _parkedBusy = false);
+    _releaseScans();
+  }
+
   Future<void> _handlePark() async {
     if (_parkedBusy) return;
     final cart = _cart.state;
@@ -671,9 +679,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _warn('⏸ พักบิลแล้ว — กด "บิลที่พัก" เพื่อเรียกคืน', info: true);
     } catch (e) {
       if (!mounted) return;
-      _alert('พักบิลไม่สำเร็จ: ${_msg(e)}');
+      unawaited(_alert('พักบิลไม่สำเร็จ: ${_msg(e)}'));
     } finally {
-      if (mounted) setState(() => _parkedBusy = false);
+      _parkedDone();
     }
   }
 
@@ -746,9 +754,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      _alert('เรียกคืนบิลไม่สำเร็จ: ${_msg(e)}');
+      unawaited(_alert('เรียกคืนบิลไม่สำเร็จ: ${_msg(e)}'));
     } finally {
-      if (mounted) setState(() => _parkedBusy = false);
+      _parkedDone();
     }
   }
 
@@ -782,9 +790,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       unawaited(_refreshParked());
     } catch (e) {
       if (!mounted) return;
-      _alert('ลบบิลที่พักไม่สำเร็จ: ${_msg(e)}');
+      unawaited(_alert('ลบบิลที่พักไม่สำเร็จ: ${_msg(e)}'));
     } finally {
-      if (mounted) setState(() => _parkedBusy = false);
+      _parkedDone();
     }
   }
 
@@ -889,7 +897,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       );
     } catch (e) {
-      if (mounted) _alert(_msg(e));
+      if (mounted) unawaited(_alert(_msg(e)));
       return;
     }
     if (!mounted) return;
@@ -940,7 +948,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (_payMethod == 'เครดิตช่าง') {
         final m = _selectedMechanic;
         if (m == null) {
-          _alert('ต้องเลือกช่างก่อนใช้เครดิต');
+          unawaited(_alert('ต้องเลือกช่างก่อนใช้เครดิต'));
           return;
         }
         final newBal = m.creditBalance + total;
@@ -1010,14 +1018,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       sale = await submit();
     } catch (e) {
       var text = _msg(e);
-      if (cartCubit.isSaving(cart) && cartCubit.heldScans.isNotEmpty) {
-        // Not added: whether the server has this bill can be unknown, and only
-        // the same bill can be sent again without selling it twice.
-        // agent ร่าง — owner approval
-        text +=
-            '\n\nสแกนระหว่างบันทึก ยังไม่ได้เพิ่ม: '
-            '${cartCubit.heldScans.join(', ')}';
-        cartCubit.heldScans.clear();
+      final roleDialog = mounted && isDeviceRoleRefusal(e);
+      if (!roleDialog &&
+          cartCubit.isSaving(cart) &&
+          cartCubit.heldScans.isNotEmpty) {
+        text += '\n\n${_takeNotAdded(cartCubit)}';
       }
       if (!mounted) {
         cartCubit.saveNote = (
@@ -1028,12 +1033,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         return;
       }
       unawaited(_loadProducts());
-      if (isDeviceRoleRefusal(e)) {
-        // The server's word for the same thing (#476): not a dead end.
-        await showNotPosDeviceDialog(context);
-      } else {
-        _alert('ขายไม่สำเร็จ: $text');
-      }
+      unawaited(
+        _sayFailure(
+          roleDialog
+              // The server's word for the same thing (#476): not a dead end.
+              ? showNotPosDeviceDialog(context)
+              : _alert('ขายไม่สำเร็จ: $text'),
+        ),
+      );
     } finally {
       if (cartCubit.endSaving(cart, sold: sale != null) &&
           sale != null &&
@@ -1145,8 +1152,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     ),
   );
 
-  void _alert(String msg) {
-    showDialog<void>(
+  Future<void> _alert(String msg) {
+    return showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         content: Text(msg),
@@ -1189,7 +1196,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return false;
     }
     if (_discount > _subtotal) {
-      _alert('ส่วนลด ${baht(_discount)} เกินยอดรวม ${baht(_subtotal)}');
+      unawaited(
+        _alert('ส่วนลด ${baht(_discount)} เกินยอดรวม ${baht(_subtotal)}'),
+      );
       return false;
     }
     return true;
@@ -1209,8 +1218,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// Every scan ends here: a USB scanner's ([ScanCatcher]) and
   /// the camera's. It is never dropped: what cannot be added now is kept until
-  /// the dialog over the screen closes, the sale is saved or the products are
-  /// loaded. A bill must not change under a question or a save; a question
+  /// the dialog over the screen closes, the sale is saved, another bill has
+  /// taken the place of this one or the products are loaded. A bill must not change under a question or a save; a question
   /// asked before the save ends with "no", so that the item gets on this bill.
   void _onScan(String code) {
     _cart.heldScans.add(code);
@@ -1220,6 +1229,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       Navigator.pop(question, false);
     }
     _releaseScans();
+  }
+
+  bool _sayingFailure = false;
+
+  /// After a sale that failed. What is scanned until [message] is closed is not
+  /// added: whether the server has this bill can be unknown, and only the same
+  /// bill can be sent again without selling it twice.
+  Future<void> _sayFailure(Future<void> message) async {
+    _sayingFailure = true;
+    await message;
+    while (mounted && _cart.heldScans.isNotEmpty) {
+      await _alert(_takeNotAdded(_cart));
+    }
+    _sayingFailure = false;
+  }
+
+  static String _takeNotAdded(CartCubit cart) {
+    final codes = cart.heldScans.join(', ');
+    cart.heldScans.clear();
+    return 'สแกนแล้ว แต่ยังไม่ได้เพิ่ม: $codes'; // agent ร่าง — owner approval
   }
 
   /// The open question of [_askBeforePaying].
@@ -1250,6 +1279,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (!mounted ||
         _cart.heldScans.isEmpty ||
         _submitting ||
+        _parkedBusy ||
+        _consumingPendingQuote ||
+        _sayingFailure ||
         _products == null) {
       return;
     }
