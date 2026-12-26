@@ -379,6 +379,38 @@ void main() {
     });
   });
 
+  testWidgets('a scan right after Enter in an amount: added, the amount kept', (
+    tester,
+  ) async {
+    await run(tester, (e) async {
+      final [a, b, ...] = inStock(e);
+      e.cart.add(a);
+      await settle(tester);
+      // Enter in the discount box closes it: nothing has the focus.
+      final discount = find.widgetWithText(TextField, '0');
+      await tester.enterText(discount, '5');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle(tester);
+      expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorStateOfType<EditableTextState>(),
+        isNull,
+      );
+      await keyPause(tester, 1000);
+      await scan(tester, b.partNo);
+      expect(bill(e), [(a.id, 1), (b.id, 1)]);
+
+      await openPayment(tester);
+      await typeKeys(tester, '20\n');
+      await keyPause(tester, 1000);
+      await scan(tester, b.partNo);
+      expect(bill(e), [(a.id, 1), (b.id, 2)]);
+      expect(step(tester).cashText, '20');
+      expect(step(tester).total, a.price + b.price * 2 - 5);
+      expect(e.sales.inputs, isEmpty);
+    });
+  });
+
   testWidgets('a scan into the discount box is an item, not a discount', (
     tester,
   ) async {
