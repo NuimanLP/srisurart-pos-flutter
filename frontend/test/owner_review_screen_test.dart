@@ -28,6 +28,9 @@ class FakeReviewItemsRepository implements ReviewItemsRepository {
   Object? nextError;
 
   @override
+  final pendingCount = ValueNotifier<int>(0);
+
+  @override
   Future<List<ReviewItem>> listPending({int page = 1, int limit = 50}) async {
     if (nextError != null) throw nextError!;
     return List.of(items);

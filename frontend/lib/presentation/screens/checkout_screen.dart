@@ -2434,7 +2434,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         return Padding(
                           padding: const EdgeInsets.all(12),
                           child: Text(
-                            'ไม่พบช่าง — เพิ่มในเมนู "ช่าง"',
+                            'ไม่พบช่าง — เพิ่มในเมนู "ลูกค้า·ช่าง"',
                             style: TextStyle(
                               fontSize: 12,
                               color: Theme.of(

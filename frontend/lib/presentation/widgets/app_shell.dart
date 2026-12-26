@@ -18,6 +18,7 @@ import 'package:intl/intl.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../data/repositories/review_items_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../blocs/auth_cubit.dart';
@@ -31,9 +32,48 @@ Widget _placeIcon(NavPlace place, {Color? color}) {
   return place.hasOwnerReview ? OwnerCountBadge(child: icon) : icon;
 }
 
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   final Widget child;
   const AppShell({super.key, required this.child});
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  bool? _inOwnerPlace;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final location = GoRouterState.of(context).uri.path;
+    final now = navPlaces.any((p) => p.hasOwnerReview && p.contains(location));
+    final before = _inOwnerPlace;
+    _inOwnerPlace = now;
+    // The shell is built once per sign-in, so null is app open / login.
+    if (before == null || (now && !before)) {
+      unawaited(_refreshReviewCount(reset: before == null));
+    }
+  }
+
+  /// One request for the รอตรวจ part of the menu's owner count.
+  Future<void> _refreshReviewCount({required bool reset}) async {
+    final ReviewItemsRepository reviews;
+    try {
+      // The Drift build never signs in and has no server to ask.
+      if (context.read<AuthCubit>().state is! Authenticated) return;
+      reviews = context.read<ReviewItemsRepository>();
+    } on ProviderNotFoundException {
+      return; // screen tests
+    }
+    try {
+      await reviews.listPending(limit: 1);
+    } catch (_) {
+      // Offline or refused: the last known count stays, but never the count of
+      // the session before this one.
+      if (reset) reviews.pendingCount.value = 0;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,9 +85,11 @@ class AppShell extends StatelessWidget {
     // from 1000 to AppBreakpoints.rail (760) so iPad portrait gets the Rail.
     final wide = size.width >= AppBreakpoints.rail;
 
-    // A laptop at 2x-3x zoom is ~320-384 px tall: there the switcher takes the
-    // shop name's room in the top bar instead of a strip of its own.
-    final inTopBar = place != null && size.height < 480;
+    // A laptop at 2x-3x zoom is ~320-384 px tall, and an on-screen keyboard
+    // takes half an iPad: there the switcher takes the shop name's room in the
+    // top bar instead of a strip of its own.
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final inTopBar = place != null && (size.height < 480 || keyboardOpen);
     final switcher = place == null
         ? null
         : PlaceSwitcher(place: place, location: location, onNavy: inTopBar);
@@ -56,7 +98,7 @@ class AppShell extends StatelessWidget {
         if (switcher != null && !inTopBar) _SwitcherStrip(child: switcher),
         // Its own semantics boundary: a page's modal barrier hides everything
         // painted before it from a screen reader, which was the whole menu.
-        Expanded(child: Semantics(container: true, child: child)),
+        Expanded(child: Semantics(container: true, child: widget.child)),
       ],
     );
     final topBar = _TopBar(
@@ -281,7 +323,7 @@ class _NavDrawer extends StatelessWidget {
 class _TopBar extends StatefulWidget {
   final bool showMenu;
 
-  /// Shown instead of the shop name in a very short window.
+  /// Shown instead of the shop name where little height is left.
   final Widget? switcher;
   const _TopBar({required this.showMenu, this.switcher});
 

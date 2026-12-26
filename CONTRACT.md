@@ -313,7 +313,7 @@ may extend nav affordances only by coordinating.
 **Menu (UX stage D, 2026-12-26): five places + ตั้งค่า.** `lib/presentation/widgets/place_nav.dart`
 (`navPlaces`, `navSettings`, `PlaceSwitcher`) groups the routes; the screens and their paths did not
 change. The menu opens a place on its first screen, and a switcher at the top of the place reaches
-the others (in the top bar when the window is under 480 px tall). Tapping the place you are in does nothing.
+the others (in the top bar when the window is under 480 px tall or the on-screen keyboard is open). Tapping the place you are in does nothing.
 
 | Place | Screens, in switcher order |
 |---|---|
@@ -321,7 +321,7 @@ the others (in the top bar when the window is under 480 px tall). Tapping the pl
 | บิล | `/returns` คืนสินค้า · `/quotes` ใบเสนอราคา |
 | สินค้า | `/products` สินค้า/สต็อก · `/purchase-orders` สั่งซื้อ |
 | ลูกค้า·ช่าง | `/mechanics` ช่าง (whoever owes first, largest balance on top) · `/customers` ลูกค้า |
-| ร้านวันนี้ | `/cash-drawer` ลิ้นชัก + the shift state (`ShiftsRepository.watchShiftOpen`; not on a back-office session) · `/reports` รายงาน · `/sales-tax` ภาษีขาย · `/owner-review` รอเจ้าของ; its menu icon carries the `needsOwner` count |
+| ร้านวันนี้ | `/cash-drawer` ลิ้นชัก + the shift state (`ShiftsRepository.watchShiftOpen`; not on a back-office session) · `/reports` รายงาน · `/sales-tax` ภาษีขาย · `/owner-review` รอเจ้าของ; its menu icon carries the `needsOwner` count plus the รอตรวจ count (`ReviewItemsRepository.pendingCount`, asked once on sign-in and on entering the place) |
 | ตั้งค่า (bottom, apart) | `/settings`; `/devices` is opened from inside it and highlights nothing |
 
 A new screen goes into a place in `navPlaces`, never as a new menu item.

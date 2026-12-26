@@ -5,6 +5,8 @@
 // Harness as app_shell_rail_test.dart: the real SrisurartApp, Drift DB,
 // requireLogin: false.
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +14,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,6 +24,7 @@ import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/router/app_router.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/auth_repository.dart';
+import 'package:srisurart_pos/data/repositories/review_items_repository.dart';
 import 'package:srisurart_pos/data/repositories/shifts_repository.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/data/storage/token_storage.dart';
@@ -103,6 +108,7 @@ void main() {
   late AppDatabase db;
   late FakeSyncFacade facade;
   late CartCubit cart;
+  late FontScaleCubit fontScale;
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 12; i++) {
@@ -122,6 +128,8 @@ void main() {
     Future<void> Function() body, {
     double zoom = 1.0,
     Future<void> Function()? seed,
+    ReviewItemsRepository? reviews,
+    bool signedIn = false,
   }) => tester.runAsync(() async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -135,20 +143,31 @@ void main() {
       apiClient: ApiClient(tokenStorage: _NoStorage()),
       tokenStorage: _NoStorage(),
     );
+    final auth = AuthCubit(authRepository: authRepo);
+    if (signedIn) {
+      auth.emit(
+        Authenticated(
+          user: const AuthUser(id: 'u1', username: 'owner', role: 'owner'),
+          sessionDeviceRole: 'pos',
+          passwordChangedAt: DateTime.now(),
+        ),
+      );
+    }
     await tester.pumpWidget(
       MultiRepositoryProvider(
         providers: repositoryProviders(
           db,
           authRepository: authRepo,
           syncFacade: facade,
+          reviewItemsRepository: reviews,
           useApi: false,
           useApiRepositories: false,
         ),
         child: MultiBlocProvider(
           providers: [
-            BlocProvider(create: (_) => AuthCubit(authRepository: authRepo)),
+            BlocProvider(create: (_) => auth),
             BlocProvider(create: (_) => ThemeModeCubit()),
-            BlocProvider(create: (_) => FontScaleCubit()),
+            BlocProvider(create: (_) => fontScale = FontScaleCubit()),
             BlocProvider(create: (_) => zoomCubit),
             BlocProvider(create: (_) => PendingQuoteCubit()),
             BlocProvider(create: (_) => cart = CartCubit()),
@@ -201,6 +220,14 @@ void main() {
   Finder menuItem(String label) => find.descendant(
     of: find.byType(NavigationRail),
     matching: find.text(label),
+  );
+  OutboxOpView refused(String id) => OutboxOpView(
+    opId: id,
+    type: 'sale.create',
+    status: OutboxOpStatus.rejected,
+    attempts: 1,
+    payload: const {},
+    createdAt: DateTime(2026, 12, 26),
   );
   Finder segment(String path) => find.byKey(Key('place-switch-$path'));
 
@@ -412,21 +439,158 @@ void main() {
         );
         expect(badgeIn(find.byType(NavigationRail)), findsNothing);
         facade.emitNeedsOwner([
-          for (final id in ['op_1', 'op_2'])
-            OutboxOpView(
-              opId: id,
-              type: 'sale.create',
-              status: OutboxOpStatus.rejected,
-              attempts: 1,
-              payload: const {},
-              createdAt: DateTime(2026, 12, 26),
-            ),
+          for (final id in ['op_1', 'op_2']) refused(id),
         ]);
         await settle(tester);
         expect(badgeIn(find.byType(NavigationRail)), findsOneWidget);
 
         await tapAndSettle(tester, menuItem('ร้านวันนี้'));
         expect(badgeIn(segment(AppRoutes.ownerReview)), findsOneWidget);
+      });
+    },
+  );
+
+  testWidgets(
+    'the owner count includes the รอตรวจ tab, asked on sign-in and on '
+    'entering ร้านวันนี้ only',
+    (tester) async {
+      var waiting = 3;
+      var asked = 0;
+      final reviews = ReviewItemsRepository(
+        ApiClient(
+          tokenStorage: _NoStorage(),
+          httpClient: MockClient((req) async {
+            if (req.method == 'GET') asked++;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': req.method == 'GET' ? const [] : const {},
+                'meta': {'total': waiting, 'page': 1, 'limit': 1},
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        ),
+      );
+      Finder count(Finder parent, String n) => find.descendant(
+        of: parent,
+        matching: find.descendant(
+          of: find.byType(Badge),
+          matching: find.text(n),
+        ),
+      );
+      await withApp(
+        tester,
+        _landscape,
+        signedIn: true,
+        reviews: reviews,
+        () async {
+          final rail = find.byType(NavigationRail);
+          expect(count(rail, '3'), findsOneWidget);
+          expect(asked, 1);
+
+          waiting = 5;
+          await tapAndSettle(tester, menuItem('บิล'));
+          expect(asked, 1);
+          await tapAndSettle(tester, menuItem('ร้านวันนี้'));
+          expect(asked, 2);
+          expect(count(rail, '5'), findsOneWidget);
+          expect(count(segment(AppRoutes.ownerReview), '5'), findsOneWidget);
+          await tapAndSettle(tester, segment(AppRoutes.reports));
+          expect(asked, 2);
+
+          await reviews.markReviewed('r1');
+          facade.emitNeedsOwner([refused('op_1')]);
+          await settle(tester);
+          expect(count(rail, '5'), findsOneWidget); // 4 to review + 1 refused
+        },
+      );
+    },
+  );
+
+  // The iPad's on-screen keyboard, the largest text and both banners: a strip
+  // of its own overflowed ช่าง and คืนสินค้า, which fitted before stage D.
+  testWidgets(
+    'keyboard open: the switcher moves to the top bar, the page keeps '
+    'its room and what is typed',
+    (tester) async {
+      final reviews = ReviewItemsRepository(
+        ApiClient(
+          tokenStorage: _NoStorage(),
+          httpClient: MockClient((_) async => http.Response('{}', 500)),
+        ),
+      );
+      await withApp(
+        tester,
+        _landscape,
+        signedIn: true,
+        reviews: reviews,
+        () async {
+          fontScale.emit(1.25);
+          facade.emitNeedsOwner([refused('op_1')]);
+          final topBar = find.byKey(const Key('app-shell-top-bar'));
+          for (final (path, keyboard) in const [
+            (AppRoutes.mechanics, 380.0),
+            (AppRoutes.returns, 325.0),
+          ]) {
+            goTo(tester, path);
+            await settle(tester);
+            expect(tester.takeException(), isNull, reason: path);
+            final inTopBar = find.descendant(
+              of: topBar,
+              matching: segment(path),
+            );
+            expect(inTopBar, findsNothing, reason: path);
+
+            await tester.enterText(find.byType(TextField).first, 'กข');
+            tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+            await settle(tester);
+            expect(tester.takeException(), isNull, reason: path);
+            expect(inTopBar, findsOneWidget, reason: path);
+            expect(find.text('กข'), findsOneWidget, reason: path);
+
+            tester.view.viewInsets = FakeViewPadding.zero;
+            await settle(tester);
+            expect(inTopBar, findsNothing, reason: path);
+            expect(find.text('กข'), findsOneWidget, reason: path);
+          }
+        },
+      );
+    },
+  );
+
+  testWidgets(
+    'a hand-scrolled switcher stays put when the owner count changes',
+    (tester) async {
+      await withApp(tester, const Size(390, 844), () async {
+        goTo(tester, AppRoutes.cashDrawer);
+        await settle(tester);
+        final row = tester
+            .state<ScrollableState>(
+              find
+                  .ancestor(
+                    of: segment(AppRoutes.cashDrawer),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        await tester.drag(segment(AppRoutes.cashDrawer), const Offset(-150, 0));
+        await settle(tester);
+        final put = row.pixels;
+        expect(put, greaterThan(50));
+        facade.emitNeedsOwner([refused('op_1')]);
+        await settle(tester);
+        expect(row.pixels, put);
+
+        // The next screen brings its own button into view again.
+        goTo(tester, AppRoutes.ownerReview);
+        await settle(tester);
+        expect(
+          tester.getRect(segment(AppRoutes.ownerReview)).right,
+          lessThanOrEqualTo(390),
+        );
       });
     },
   );

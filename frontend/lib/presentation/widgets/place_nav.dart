@@ -7,12 +7,14 @@
 // top of a place that has more than one screen.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../data/repositories/review_items_repository.dart';
 import '../../data/repositories/shifts_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import 'device_role_banner.dart';
@@ -85,7 +87,9 @@ void openPlace(BuildContext context, NavPlace place, String location) {
   if (!place.contains(location)) context.go(place.home);
 }
 
-/// [child] with the number of items waiting for the owner, when there are any.
+/// [child] with the number of items on the รอเจ้าของ screen, when there are any:
+/// refused or stuck outbox items plus the รอตรวจ tab. The second part is asked
+/// from the server, by [AppShell], on sign-in and on entering ร้านวันนี้.
 class OwnerCountBadge extends StatelessWidget {
   final Widget child;
   const OwnerCountBadge({super.key, required this.child});
@@ -98,19 +102,28 @@ class OwnerCountBadge extends StatelessWidget {
     } catch (_) {
       syncFacade = null;
     }
-    if (syncFacade == null) return child;
+    ReviewItemsRepository? reviews;
+    try {
+      reviews = context.read<ReviewItemsRepository>();
+    } catch (_) {
+      reviews = null;
+    }
 
     return StreamBuilder<List<OutboxOpView>>(
-      stream: syncFacade.needsOwner,
-      builder: (context, snapshot) {
-        final count = snapshot.data?.length ?? 0;
-        if (count == 0) return child;
-        return Badge.count(
-          count: count,
-          backgroundColor: AppColors.error,
-          child: child,
-        );
-      },
+      stream: syncFacade?.needsOwner,
+      builder: (context, snapshot) => ValueListenableBuilder<int>(
+        valueListenable:
+            reviews?.pendingCount ?? const AlwaysStoppedAnimation(0),
+        builder: (context, toReview, _) {
+          final count = (snapshot.data?.length ?? 0) + toReview;
+          if (count == 0) return child;
+          return Badge.count(
+            count: count,
+            backgroundColor: AppColors.error,
+            child: child,
+          );
+        },
+      ),
     );
   }
 }
@@ -120,7 +133,7 @@ class PlaceSwitcher extends StatefulWidget {
   final NavPlace place;
   final String location;
 
-  /// On the navy top bar (a very short window) instead of its own strip.
+  /// On the navy top bar (little height left) instead of its own strip.
   final bool onNavy;
   const PlaceSwitcher({
     super.key,
@@ -138,15 +151,22 @@ class _PlaceSwitcherState extends State<PlaceSwitcher> {
   // the buttons and drop the shift state they show.
   final _keys = <String, GlobalKey>{};
 
+  /// Once someone scrolls the row it stays where they put it, until the next
+  /// screen.
+  bool _userScrolled = false;
+
   @override
   void didUpdateWidget(PlaceSwitcher old) {
     super.didUpdateWidget(old);
-    if (old.location != widget.location) _showSelected();
+    if (old.location != widget.location) {
+      _userScrolled = false;
+      _showSelected();
+    }
   }
 
   /// A link or a banner can open a screen whose button is off the phone's edge.
   void _showSelected() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted) return;
+    if (!mounted || _userScrolled) return;
     final selected = widget.place.screens
         .where((s) => s.matches(widget.location))
         .firstOrNull;
@@ -157,9 +177,13 @@ class _PlaceSwitcherState extends State<PlaceSwitcher> {
   @override
   Widget build(BuildContext context) {
     // The shift state arrives after the first layout and widens the row.
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (_) {
-        _showSelected();
+    return NotificationListener<Notification>(
+      onNotification: (n) {
+        if (n is UserScrollNotification) {
+          if (n.direction != ScrollDirection.idle) _userScrolled = true;
+        } else if (n is ScrollMetricsNotification) {
+          _showSelected();
+        }
         return false;
       },
       child: SingleChildScrollView(
