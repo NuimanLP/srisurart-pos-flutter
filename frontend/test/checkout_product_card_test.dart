@@ -76,7 +76,7 @@ void main() {
         ProductsCompanion(
           imageKey: Value(withImage ? _key : null),
           stock: soldOut ? const Value(0) : const Value.absent(),
-          name: longName == null ? const Value.absent() : Value(longName),
+          name: longName == null ? const Value.absent() : Value('Premium $longName'),
           nameTH: longName == null ? const Value.absent() : Value(longName),
         ),
       );

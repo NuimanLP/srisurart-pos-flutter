@@ -246,11 +246,14 @@ class _StocktakePageState extends State<StocktakePage> {
 
   /// Shows the scanned product alone, ready for its count.
   void _onScan(String code) {
-    if (_loading || _reviewing) return;
+    // Not while loading or reviewing, or under the question whether to leave.
+    if (_loading || _reviewing || !ModalRoute.of(context)!.isCurrent) return;
     final p = _products
         .where((p) => p.partNo.toLowerCase() == code.toLowerCase())
         .firstOrNull;
     if (p == null) {
+      // What is typed next is not the count of the product still on screen.
+      FocusManager.instance.primaryFocus?.unfocus();
       setState(() => _unknownCode = code);
       return;
     }
@@ -497,6 +500,7 @@ class _StocktakePageState extends State<StocktakePage> {
                     label: Text(c ?? 'ทั้งหมด'),
                     selected: _scope == c,
                     onSelected: (_) => setState(() {
+                      _unknownCode = null;
                       if (_scannedId != null) {
                         _scannedId = null;
                         _search = '';
@@ -531,7 +535,10 @@ class _StocktakePageState extends State<StocktakePage> {
             key: const Key('stocktake-review'),
             onPressed: changes.isEmpty
                 ? null
-                : () => setState(() => _reviewing = true),
+                : () => setState(() {
+                    _reviewing = true;
+                    _unknownCode = null;
+                  }),
             icon: const Icon(Icons.fact_check, size: 20),
             label: Text('ตรวจทาน (${changes.length})'), // agent ร่าง
           ),

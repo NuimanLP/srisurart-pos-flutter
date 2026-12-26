@@ -478,6 +478,24 @@ void main() {
         await scan('8850999321017', leaked: 3); // no such product
         expect(countOf(a), '3');
         expect(find.text('ไม่พบรหัส: 8850999321017'), findsOneWidget);
+        // The next number is for the unknown one, not for a.
+        expect(
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorStateOfType<EditableTextState>(),
+          isNull,
+        );
+        await tester.tap(find.widgetWithText(ChoiceChip, 'ทั้งหมด'));
+        await settle(tester);
+        expect(find.textContaining('ไม่พบรหัส'), findsNothing);
+
+        await scan(a.partNo);
+        await tester.tap(find.byType(CloseButton));
+        await settle(tester);
+        expect(find.text('ออกจากหน้าตรวจนับ?'), findsOneWidget);
+        await scan(b.partNo); // under the question: nothing changes
+        expect(countField(b.id), findsNothing);
+        await tester.tap(find.text('ยกเลิก'));
+        await settle(tester);
 
         await scan(b.partNo); // counted already: selected, typing replaces it
         expect(countOf(b), '7');
