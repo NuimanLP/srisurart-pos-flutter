@@ -234,7 +234,7 @@ void main() {
   ) async {
     await _type(tester, 'ราคาขาย ฿ (รวม VAT)', '107');
     expect(find.text('100.0%'), findsNothing);
-    expect(find.text('กำไรดี ✓'), findsNothing);
+    expect(find.text('กำไรดี'), findsNothing);
     expect(find.text(_noCost), findsOneWidget);
     // Freight alone is not a cost.
     await _type(tester, 'ค่าขนส่ง ฿', '10');
@@ -244,7 +244,7 @@ void main() {
     await _type(tester, 'ราคาทุน ฿', '50');
     expect(find.text(_noCost), findsNothing);
     expect(find.text('50.0%'), findsOneWidget);
-    expect(find.text('กำไรดี ✓'), findsOneWidget);
+    expect(find.text('กำไรดี'), findsOneWidget);
   });
 
   formTest('creating a category clears the missing-category error', (
@@ -366,7 +366,7 @@ void main() {
     await tester.enterText(inputs.at(2), '107');
     await _settle(tester);
     expect(find.text('0.0%'), findsNothing);
-    expect(find.text('ต่ำเกิน ⚠'), findsNothing);
+    expect(find.text('ต่ำเกิน'), findsNothing);
     expect(find.text(_noCost), findsOneWidget);
     await tester.enterText(inputs.at(0), '50');
     await _settle(tester);

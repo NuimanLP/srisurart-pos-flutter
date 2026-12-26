@@ -14,7 +14,7 @@ import 'package:drift/drift.dart' show Value;
 
 import '../../core/network/server_error_resolver.dart';
 import '../../core/theme/app_breakpoints.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/customers_repository.dart';
@@ -314,10 +314,9 @@ class _CustomersTable extends StatelessWidget {
     this.isDegraded = false,
   });
 
-  // Below this width the multi-column table can't fit (largest column set is
-  // ~900px wide); fall back to a stacked card list so phone widths don't
-  // RenderFlex-overflow.
-  static const double _tableBreakpoint = 700;
+  // Below this width the multi-column table (~900px) can't fit: iPad portrait
+  // scrolled แก้ไข / ลบ off the right edge. Cards instead.
+  static const double _tableBreakpoint = 900;
 
   @override
   Widget build(BuildContext context) {
@@ -382,7 +381,7 @@ class _CustomersTable extends StatelessWidget {
   Widget _buildCard(BuildContext context, CustomerRow c, int billCount) {
     final theme = Theme.of(context);
     final monoStyle = theme.textTheme.bodySmall?.copyWith(
-      color: AppColors.orange,
+      color: AppTones.of(context).muted,
       fontFamily: 'monospace',
     );
     final labelStyle = theme.textTheme.labelSmall?.copyWith(
@@ -392,14 +391,14 @@ class _CustomersTable extends StatelessWidget {
       fontWeight: FontWeight.w700,
     );
 
-    Widget metric(String label, String value, {Color? color}) {
+    Widget metric(String label, String value) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(label, style: labelStyle),
           const SizedBox(height: 2),
-          Text(value, style: numStyle?.copyWith(color: color)),
+          Text(value, style: numStyle),
         ],
       );
     }
@@ -463,36 +462,47 @@ class _CustomersTable extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 24,
-            runSpacing: 8,
-            children: [
-              metric('แต้ม', '${c.points}', color: AppColors.orange),
-              metric('ยอดซื้อรวม', baht(c.totalSpend)),
-              metric('จำนวนบิล', '$billCount'),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton.icon(
-                onPressed: () => onEdit(c),
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text('แก้ไข'),
-                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-              ),
-              const SizedBox(width: 6),
-              TextButton.icon(
-                onPressed: isDegraded ? null : () => onDelete(c, billCount),
-                icon: const Icon(Icons.delete_outline, size: 18),
-                label: const Text('ลบ'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.error,
-                  minimumSize: const Size(0, 44),
+          // One line on a tablet; on a phone the buttons drop under the numbers.
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 24,
+              runSpacing: 4,
+              children: [
+                Wrap(
+                  spacing: 24,
+                  runSpacing: 8,
+                  children: [
+                    metric('แต้ม', '${c.points}'),
+                    metric('ยอดซื้อรวม', baht(c.totalSpend)),
+                    metric('จำนวนบิล', '$billCount'),
+                  ],
                 ),
-              ),
-            ],
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => onEdit(c),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('แก้ไข'),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton.icon(
+                      onPressed: isDegraded
+                          ? null
+                          : () => onDelete(c, billCount),
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: const Text('ลบ'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppTones.of(context).danger,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -506,7 +516,7 @@ class _CustomersTable extends StatelessWidget {
     int billCount,
   ) {
     final monoStyle = theme.textTheme.bodySmall?.copyWith(
-      color: AppColors.orange,
+      color: AppTones.of(context).muted,
       fontFamily: 'monospace',
     );
     final numStyle = theme.textTheme.titleMedium?.copyWith(
@@ -551,10 +561,7 @@ class _CustomersTable extends StatelessWidget {
           ),
         ),
         DataCell(
-          Text(
-            '${c.points}',
-            style: numStyle?.copyWith(color: AppColors.orange),
-          ),
+          Text('${c.points}', style: numStyle),
         ),
         DataCell(Text(baht(c.totalSpend), style: numStyle)),
         DataCell(
@@ -571,7 +578,9 @@ class _CustomersTable extends StatelessWidget {
               const SizedBox(width: 6),
               TextButton(
                 onPressed: isDegraded ? null : () => onDelete(c, billCount),
-                style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTones.of(context).danger,
+                ),
                 child: const Text('ลบ'),
               ),
             ],

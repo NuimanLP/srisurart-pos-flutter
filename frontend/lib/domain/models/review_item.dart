@@ -5,7 +5,7 @@ enum ReviewItemKind {
   voidOffline('void_offline', 'ยกเลิกบิลออฟไลน์'),
   creditOverride('credit_override', 'วงเงินเกิน (อนุมัติพิเศษ)'),
   shiftUncounted('shift_uncounted', 'กะไม่ได้นับเงินสด'),
-  dateFlag('date_flag', 'วันที่ถูกปรับ (clamp)'),
+  dateFlag('date_flag', 'วันที่ถูกปรับ'), // agent ร่าง — owner approval
   deviceForceRetired('device_force_retired', 'ปลดเครื่องที่ค้างส่ง'),
   receiptRenumbered('receipt_renumbered', 'เลขเอกสารออฟไลน์ไม่ตรงกับระบบ'),
   // #27 follow-up (08 §6.1) — ratified by the owner 2026-10-03 (#27, PR #575).

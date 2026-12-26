@@ -21,7 +21,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/errors/pos_exception.dart';
 import '../../core/network/server_error_resolver.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/mechanics_repository.dart';
@@ -40,13 +40,10 @@ import '../widgets/money_text.dart';
 import '../widgets/search_field.dart';
 import '../widgets/sync_status_builder.dart';
 
-// Status colors — the JSX's literals mapped onto the theme palette (credit,
-// red and orange are the same hex; the JSX green #2ECC71 was ~2:1 on the light
-// surface, so payments use successLight).
-const Color _credit = AppColors.warning; // ยอดค้าง / ลดให้ช่าง
-const Color _green = AppColors.successLight; // รับชำระ / ส่วนต่าง
-const Color _red = AppColors.error; // เกินวงเงิน
-const Color _saleOrange = AppColors.orange;
+// Status colours, readable on both themes.
+Color _credit(BuildContext c) => AppTones.of(c).warning; // ยอดค้าง / ลดให้ช่าง
+Color _green(BuildContext c) => AppTones.of(c).success; // รับชำระ / ส่วนต่าง
+Color _red(BuildContext c) => AppTones.of(c).danger; // เกินวงเงิน
 
 class MechanicsScreen extends StatefulWidget {
   const MechanicsScreen({super.key});
@@ -210,7 +207,7 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'ช่าง · Mechanics',
+                      'ช่าง',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -226,15 +223,15 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
                         Text(
                           baht(totalOutstanding),
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: _credit,
+                            color: _credit(context),
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                         if (overLimitCount > 0)
                           Text(
-                            ' · ⚠ เกินวงเงิน $overLimitCount คน',
+                            ' · เกินวงเงิน $overLimitCount คน',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: _red,
+                              color: _red(context),
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -483,7 +480,7 @@ class _PendingPaymentsBanner extends StatelessWidget {
     final queuedTotal = rows
         .where((r) => r.rejectedCode == null)
         .fold<double>(0, (s, r) => s + double.parse(r.amount));
-    final color = rejected > 0 ? _red : _credit;
+    final color = rejected > 0 ? _red(context) : _credit(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
       child: Material(
@@ -496,13 +493,19 @@ class _PendingPaymentsBanner extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
               children: [
+                Icon(
+                  rejected > 0 ? Icons.error_outline : Icons.schedule,
+                  size: 20,
+                  color: color,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     [
                       if (queued > 0)
-                        '⏳ รับชำระรอส่งเข้าระบบ $queued รายการ (${baht(queuedTotal)})',
+                        'รับชำระรอส่งเข้าระบบ $queued รายการ (${baht(queuedTotal)})',
                       if (rejected > 0)
-                        '❌ ระบบปฏิเสธ $rejected รายการ — ต้องตรวจสอบ',
+                        'ระบบปฏิเสธ $rejected รายการ — ต้องตรวจสอบ',
                     ].join(' · '),
                     style: TextStyle(color: color, fontWeight: FontWeight.w700),
                   ),
@@ -589,9 +592,9 @@ class _PendingPaymentsDialogState extends State<_PendingPaymentsDialog> {
                         ),
                         Text(
                           rejected
-                              ? '❌ ${r.rejectedMessage ?? r.rejectedCode}'
-                              : '⏳ รอส่ง · รับเมื่อ ${_historyDateTime(r.createdAt)}',
-                          style: TextStyle(color: rejected ? _red : _credit),
+                              ? '${r.rejectedMessage ?? r.rejectedCode}'
+                              : 'รอส่ง · รับเมื่อ ${_historyDateTime(r.createdAt)}',
+                          style: TextStyle(color: rejected ? _red(context) : _credit(context)),
                         ),
                         if (rejected)
                           Wrap(
@@ -680,8 +683,10 @@ class _TabButton extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
-              color: active ? _saleOrange : Colors.transparent,
-              width: 2,
+              color: active
+                  ? Theme.of(context).colorScheme.primary
+                  : Colors.transparent,
+              width: 3,
             ),
           ),
         ),
@@ -690,7 +695,9 @@ class _TabButton extends StatelessWidget {
           style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 14,
-            color: active ? _saleOrange : Theme.of(context).hintColor,
+            color: active
+                ? Theme.of(context).colorScheme.primary
+                : AppTones.of(context).muted,
           ),
         ),
       ),
@@ -735,12 +742,16 @@ class _MechanicListHeader extends StatelessWidget {
           SizedBox(width: 64, child: Text('รหัส', style: style)),
           cell('ชื่อช่าง', 3),
           cell('อู่ / ร้าน', 2),
-          cell('เบอร์โทร', 2),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: _MechanicRowTile.phoneWidth,
+            child: Text('เบอร์โทร', maxLines: 1, style: style),
+          ),
           cell('ยอดซื้อ', 2, end: true),
           cell('ยอดค้าง', 2, end: true),
           cell('วงเงิน', 2, end: true),
           // The two action icons.
-          const SizedBox(width: 80),
+          const SizedBox(width: 96),
         ],
       ),
     );
@@ -759,6 +770,9 @@ class _MechanicRowTile extends StatelessWidget {
 
   /// Below this row width the table columns are crushed (~15px each at 390).
   static const double wideMin = 640;
+
+  /// A phone number on one line; a share of the row broke it on the iPad.
+  static const double phoneWidth = 100;
 
   const _MechanicRowTile({
     required this.mechanic,
@@ -780,24 +794,22 @@ class _MechanicRowTile extends StatelessWidget {
 
     Color rowBg = Colors.transparent;
     if (overLimit) {
-      rowBg = _red.withValues(alpha: 0.06);
+      rowBg = _red(context).withValues(alpha: 0.06);
     } else if (selected) {
-      rowBg = _saleOrange.withValues(alpha: 0.08);
+      rowBg = theme.colorScheme.primary.withValues(alpha: 0.08);
     }
 
-    final barColor = overLimit ? _red : (ratio > 0.8 ? _credit : _green);
+    final barColor = overLimit ? _red(context) : (ratio > 0.8 ? _credit(context) : _green(context));
     final actions = [
       IconButton(
         tooltip: 'แก้ไข',
-        icon: const Icon(Icons.edit_outlined, size: 18),
+        icon: const Icon(Icons.edit_outlined, size: 20),
         onPressed: onEdit,
-        visualDensity: VisualDensity.compact,
       ),
       IconButton(
         tooltip: 'ลบ',
-        icon: const Icon(Icons.delete_outline, size: 18),
+        icon: const Icon(Icons.delete_outline, size: 20),
         onPressed: onDelete,
-        visualDensity: VisualDensity.compact,
       ),
     ];
 
@@ -829,7 +841,7 @@ class _MechanicRowTile extends StatelessWidget {
                           color: theme.colorScheme.onSurface,
                         ),
                         children: [
-                          TextSpan(text: '🔧 ${m.nameTH ?? ''}'),
+                          TextSpan(text: m.nameTH ?? ''),
                           if ((m.nickname ?? '').isNotEmpty)
                             TextSpan(
                               text: '  (${m.nickname})',
@@ -865,14 +877,18 @@ class _MechanicRowTile extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (overLimit)
-                            const Padding(
-                              padding: EdgeInsets.only(right: 4),
-                              child: Text('⚠', style: TextStyle(color: _red)),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: Icon(
+                                Icons.warning_amber_rounded,
+                                size: 18,
+                                color: _red(context),
+                              ),
                             ),
                           Flexible(
                             child: MoneyText(
                               bal,
-                              color: overLimit ? _red : _credit,
+                              color: overLimit ? _red(context) : _credit(context),
                               scaleDown: true,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
@@ -884,7 +900,7 @@ class _MechanicRowTile extends StatelessWidget {
                       )
                     else
                       Text('—', style: TextStyle(color: theme.hintColor)),
-                    if (lim > 0) ...[
+                    if (lim > 0 && bal > 0) ...[
                       const SizedBox(height: 4),
                       SizedBox(
                         width: 80,
@@ -922,10 +938,10 @@ class _MechanicRowTile extends StatelessWidget {
               width: 64,
               child: Text(
                 m.code,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 13,
-                  color: _saleOrange,
+                  color: AppTones.of(context).muted,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -940,7 +956,7 @@ class _MechanicRowTile extends StatelessWidget {
                     color: theme.colorScheme.onSurface,
                   ),
                   children: [
-                    TextSpan(text: '🔧 ${m.nameTH ?? ''}'),
+                    TextSpan(text: m.nameTH ?? ''),
                     if ((m.nickname ?? '').isNotEmpty)
                       TextSpan(
                         text: '  (${m.nickname})',
@@ -961,11 +977,16 @@ class _MechanicRowTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            Expanded(
-              flex: 2,
-              child: Text(
-                m.phone ?? '',
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: phoneWidth,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  m.phone ?? '',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                ),
               ),
             ),
             // ยอดซื้อ.
@@ -973,7 +994,7 @@ class _MechanicRowTile extends StatelessWidget {
               flex: 2,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: MoneyText(m.totalSales),
+                child: MoneyText(m.totalSales, scaleDown: true),
               ),
             ),
             // ยอดค้าง.
@@ -985,15 +1006,24 @@ class _MechanicRowTile extends StatelessWidget {
                     ? Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          MoneyText(
-                            bal,
-                            color: _credit,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          Flexible(
+                            child: MoneyText(
+                              bal,
+                              scaleDown: true,
+                              color: _credit(context),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                           if (overLimit)
-                            const Padding(
-                              padding: EdgeInsets.only(left: 4),
-                              child: Text('⚠', style: TextStyle(color: _red)),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 2),
+                              child: Icon(
+                                Icons.warning_amber_rounded,
+                                size: 16,
+                                color: _red(context),
+                              ),
                             ),
                         ],
                       )
@@ -1009,21 +1039,24 @@ class _MechanicRowTile extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(baht(lim), style: theme.textTheme.bodySmall),
-                        const SizedBox(height: 3),
                         // A short bar under the amount — full column width
-                        // read as an input underline.
-                        SizedBox(
-                          width: 80,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: LinearProgressIndicator(
-                              value: ratio,
-                              minHeight: 4,
-                              backgroundColor: theme.dividerColor,
-                              color: barColor,
+                        // read as an input underline. None when nothing is
+                        // owed: an empty one looked like a used-up limit.
+                        if (bal > 0) ...[
+                          const SizedBox(height: 3),
+                          SizedBox(
+                            width: 80,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: LinearProgressIndicator(
+                                value: ratio,
+                                minHeight: 4,
+                                backgroundColor: theme.dividerColor,
+                                color: barColor,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     )
                   : Align(
@@ -1081,7 +1114,6 @@ class _DetailSheet extends StatelessWidget {
             mechanic: m,
             salesFuture: salesFuture,
             paymentsFuture: paymentsFuture,
-            onClose: () => Navigator.of(context).maybePop(),
             onPayCredit: () => onPayCredit(m),
           );
         },
@@ -1097,14 +1129,16 @@ class _DetailPanel extends StatelessWidget {
   final MechanicRow mechanic;
   final Future<List<SaleWithItems>> salesFuture;
   final Future<List<CreditPaymentRow>> paymentsFuture;
-  final VoidCallback onClose;
+
+  /// Null on the narrow page, whose app bar already has a back button.
+  final VoidCallback? onClose;
   final VoidCallback onPayCredit;
 
   const _DetailPanel({
     required this.mechanic,
     required this.salesFuture,
     required this.paymentsFuture,
-    required this.onClose,
+    this.onClose,
     required this.onPayCredit,
   });
 
@@ -1134,7 +1168,7 @@ class _DetailPanel extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '🔧 ${m.nameTH ?? ''}',
+                      m.nameTH ?? '',
                       style: theme.textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -1158,7 +1192,12 @@ class _DetailPanel extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(icon: const Icon(Icons.close), onPressed: onClose),
+              if (onClose != null)
+                IconButton(
+                  tooltip: 'ปิด',
+                  icon: const Icon(Icons.close),
+                  onPressed: onClose,
+                ),
             ],
           ),
           const SizedBox(height: 16),
@@ -1183,7 +1222,7 @@ class _DetailPanel extends StatelessWidget {
                 child: _StatBox(
                   label: 'ลดให้ช่าง',
                   value: m.totalCredit,
-                  color: _credit,
+                  color: _credit(context),
                 ),
               ),
               const SizedBox(width: 10),
@@ -1191,7 +1230,7 @@ class _DetailPanel extends StatelessWidget {
                 child: _StatBox(
                   label: 'ส่วนต่างช่าง',
                   value: m.totalMarkup,
-                  color: _green,
+                  color: _green(context),
                 ),
               ),
             ],
@@ -1233,7 +1272,7 @@ class _CreditCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final accent = overLimit ? _red : _credit;
+    final accent = overLimit ? _red(context) : _credit(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
@@ -1253,7 +1292,8 @@ class _CreditCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'ยอดเครดิตค้างชำระ ${overLimit ? '⚠ เกินวงเงิน' : ''}',
+                      // agent ร่าง — owner approval
+                      'ยอดเครดิตค้างชำระ${overLimit ? ' · เกินวงเงิน' : ''}',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 13,
@@ -1292,7 +1332,7 @@ class _CreditCard extends StatelessWidget {
                                   : 'ใช้ได้อีก ${baht(round2(lim - bal))}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 fontWeight: FontWeight.w700,
-                                color: overLimit ? _red : _green,
+                                color: overLimit ? _red(context) : _green(context),
                               ),
                             ),
                           ],
@@ -1304,12 +1344,8 @@ class _CreditCard extends StatelessWidget {
               if (onPay != null)
                 FilledButton.icon(
                   onPressed: onPay,
-                  icon: const Text('💵'),
+                  icon: const Icon(Icons.payments_outlined),
                   label: const Text('รับชำระ'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _green,
-                    foregroundColor: Colors.white,
-                  ),
                 ),
             ],
           ),
@@ -1322,7 +1358,7 @@ class _CreditCard extends StatelessWidget {
                   value: ratio,
                   minHeight: 6,
                   backgroundColor: theme.dividerColor,
-                  color: overLimit ? _red : (ratio > 0.8 ? _credit : _green),
+                  color: overLimit ? _red(context) : (ratio > 0.8 ? _credit(context) : _green(context)),
                 ),
               ),
             ),
@@ -1363,7 +1399,7 @@ class _StatBox extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontWeight: FontWeight.w700,
-              fontSize: 12,
+              fontSize: 13,
               color: c ?? theme.hintColor,
             ),
           ),
@@ -1594,7 +1630,7 @@ class _PaymentRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(6),
-        border: const Border(left: BorderSide(color: _green, width: 3)),
+        border: Border(left: BorderSide(color: _green(context), width: 3)),
       ),
       padding: const EdgeInsets.fromLTRB(9, 10, 12, 10),
       child: Row(
@@ -1606,10 +1642,10 @@ class _PaymentRow extends StatelessWidget {
               children: [
                 Text(
                   p.receiptNo,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: _green,
+                    fontSize: 13,
+                    color: _green(context),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -1619,7 +1655,7 @@ class _PaymentRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '💵 รับชำระเครดิต$note',
+                  'รับชำระเครดิต$note',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.hintColor,
                   ),
@@ -1632,10 +1668,10 @@ class _PaymentRow extends StatelessWidget {
             children: [
               Text(
                 '−${baht(p.amount)}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 18,
-                  color: _green,
+                  color: _green(context),
                 ),
               ),
               Text(
@@ -1669,7 +1705,7 @@ class _SaleRow extends StatelessWidget {
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(6),
         border: isCredit
-            ? const Border(left: BorderSide(color: _credit, width: 3))
+            ? Border(left: BorderSide(color: _credit(context), width: 3))
             : null,
       ),
       padding: isCredit
@@ -1684,10 +1720,10 @@ class _SaleRow extends StatelessWidget {
               children: [
                 Text(
                   s.receiptNo,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: _saleOrange,
+                    fontSize: 13,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -1697,7 +1733,7 @@ class _SaleRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '$itemCount รายการ${isCredit ? ' · 🔧 เครดิต' : ' · ${s.paymentMethod}'}',
+                  '$itemCount รายการ${isCredit ? ' · เครดิต' : ' · ${s.paymentMethod}'}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.hintColor,
                   ),
@@ -1713,18 +1749,19 @@ class _SaleRow extends StatelessWidget {
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 18,
-                  color: isCredit ? _credit : theme.colorScheme.onSurface,
+                  color: isCredit ? _credit(context) : theme.colorScheme.onSurface,
                 ),
               ),
               if (d.abs() > 0.01)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
-                    '${d > 0 ? '↑ +' : '↓ '}${baht(d.abs())} ${d > 0 ? 'ส่วนต่าง' : 'ลดให้'}',
+                    // agent ร่าง — owner approval
+                    '${d > 0 ? '+' : '−'}${baht(d.abs())} ${d > 0 ? 'ส่วนต่าง' : 'ลดให้'}',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                      color: d > 0 ? _green : _credit,
+                      fontSize: 13,
+                      color: d > 0 ? _green(context) : _credit(context),
                     ),
                   ),
                 ),
@@ -2065,7 +2102,7 @@ class _PayCreditDialogState extends State<_PayCreditDialog> {
 
     // iPad keyboard: keep the focused field in view above it.
     return InstantKeyboardInset(child: AlertDialog(
-      title: Text('💵 รับชำระเครดิต — ${widget.mechanic.nameTH ?? ''}'),
+      title: Text('รับชำระเครดิต — ${widget.mechanic.nameTH ?? ''}'),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -2077,8 +2114,8 @@ class _PayCreditDialogState extends State<_PayCreditDialog> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: _credit.withValues(alpha: 0.08),
-                  border: Border.all(color: _credit.withValues(alpha: 0.3)),
+                  color: _credit(context).withValues(alpha: 0.08),
+                  border: Border.all(color: _credit(context).withValues(alpha: 0.3)),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Column(
@@ -2099,11 +2136,11 @@ class _PayCreditDialogState extends State<_PayCreditDialog> {
                             alignment: Alignment.centerRight,
                             child: Text(
                               baht(_outstanding),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 24,
                                 height: 1,
-                                color: _credit,
+                                color: _credit(context),
                               ),
                             ),
                           ),
@@ -2142,7 +2179,7 @@ class _PayCreditDialogState extends State<_PayCreditDialog> {
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
                                   fontSize: 20,
-                                  color: after == 0 ? _green : _credit,
+                                  color: after == 0 ? _green(context) : _credit(context),
                                 ),
                               ),
                             ),
@@ -2158,18 +2195,18 @@ class _PayCreditDialogState extends State<_PayCreditDialog> {
                           padding: const EdgeInsets.only(top: 6),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.warning_amber_rounded,
                                 size: 18,
-                                color: _red,
+                                color: _red(context),
                               ),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   'รับเกินยอดค้าง ${baht(round2(amt - _outstanding))}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontWeight: FontWeight.w700,
-                                    color: _red,
+                                    color: _red(context),
                                   ),
                                 ),
                               ),
@@ -2257,7 +2294,8 @@ class _PayCreditDialogState extends State<_PayCreditDialog> {
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
         ),
         AppButton(
-          label: '✓ บันทึกการรับเงิน',
+          label: 'บันทึกการรับเงิน',
+          icon: Icons.check,
           busy: _busy,
           onPressed: _busy ? null : _submit,
         ),
@@ -2308,11 +2346,13 @@ class _MethodButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        constraints: const BoxConstraints(minHeight: 48),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: active ? _saleOrange : Colors.transparent,
-          border: Border.all(color: active ? _saleOrange : theme.dividerColor),
+          color: active ? theme.colorScheme.primary : Colors.transparent,
+          border: Border.all(
+            color: active ? theme.colorScheme.primary : theme.dividerColor,
+          ),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
@@ -2320,7 +2360,7 @@ class _MethodButton extends StatelessWidget {
           style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 14,
-            color: active ? Colors.white : theme.hintColor,
+            color: active ? theme.colorScheme.onPrimary : theme.hintColor,
           ),
         ),
       ),

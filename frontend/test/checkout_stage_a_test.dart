@@ -31,8 +31,10 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 
-import 'support/scan_keys.dart';
+import 'support/checkout_actions.dart';
+import 'support/key_typing.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -119,55 +121,55 @@ void main() {
   }
 
   for (final size in const [landscape, Size(834, 1210)]) {
-    testWidgets(
-      '${size.width.toInt()} px, 3 lines, cash short: the cash box is '
-      'brought on screen and focused, and the change stays in view',
-      (tester) async {
-        await run(tester, size: size, (db, cart, products) async {
-          if (size.width < 1000 && find.text('ตะกร้า').evaluate().isNotEmpty) {
-            await tester.tap(find.text('ตะกร้า'));
-            await settle(tester);
-          }
-          products.where((p) => p.stock > 0).take(3).forEach(cart.add);
-          await settle(tester);
+    testWidgets('${size.width.toInt()} px, 3 lines, cash short: said on the '
+        'confirm button, which does nothing, and the change stays in view', (
+      tester,
+    ) async {
+      await run(tester, size: size, (db, cart, products) async {
+        await openBillTab(tester);
+        products.where((p) => p.stock > 0).take(3).forEach(cart.add);
+        await settle(tester);
 
-          final pay = find.textContaining('ชำระเงิน  ฿');
-          await tester.tap(pay);
-          await settle(tester);
+        await openPayment(tester);
+        final confirmTop = tester.getRect(paymentConfirm).top;
+        Finder onConfirm(String text) => find.descendant(
+          of: paymentConfirm,
+          matching: find.textContaining(text),
+        );
+        expect(onConfirm('ยังขาด ${baht(cart.subtotal)}'), findsOneWidget);
+        await tester.tap(paymentConfirm);
+        await settle(tester);
+        expect(find.byType(AlertDialog), findsNothing);
+        // Nothing was rung by the refused press.
+        expect(await SalesRepository(db).getSales(), isEmpty);
 
-          final field = find.widgetWithText(TextField, 'รับเงิน ฿…');
-          final paneBottom = tester
-              .getRect(find.widgetWithText(OutlinedButton, 'พักบิล'))
-              .top;
-          expect(find.byType(AlertDialog), findsNothing);
-          expect(find.text('รับเงินไม่ครบ'), findsOneWidget);
-          expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
-          expect(tester.getRect(field).top, greaterThan(0));
-          expect(tester.getRect(field).bottom, lessThan(paneBottom));
+        final received = tester.getRect(
+          find.byKey(const ValueKey('cash-received')),
+        );
+        expect(received.top, greaterThan(0));
+        expect(received.bottom, lessThan(confirmTop));
 
-          await tester.enterText(field, '1000');
-          await settle(tester);
-          expect(find.text('รับเงินไม่ครบ'), findsNothing);
-          final change = find.byKey(const Key('cash-change'));
-          expect(tester.getRect(change).bottom, lessThanOrEqualTo(paneBottom));
-          // Nothing was rung by the refused press.
-          expect(await SalesRepository(db).getSales(), isEmpty);
-        });
-      },
-    );
+        await tapCash(tester, '1000');
+        expect(onConfirm('ยังขาด'), findsNothing);
+        final change = find.byKey(const ValueKey('cash-change'));
+        expect(tester.getRect(change).bottom, lessThanOrEqualTo(confirmTop));
+      });
+    });
   }
 
-  testWidgets('the pay button names the chosen method', (tester) async {
+  testWidgets('the confirm button names the chosen method', (tester) async {
     await run(tester, (db, cart, products) async {
       cart.add(products.firstWhere((p) => p.stock > 0));
       await settle(tester);
       final total = baht(cart.subtotal);
-      expect(find.text('ชำระเงิน  $total · เงินสด'), findsOneWidget);
-      await tester.ensureVisible(find.text('โอน/QR'));
+      expect(find.text('ชำระเงิน  $total'), findsOneWidget);
+      await openPayment(tester);
+      await tester.tap(find.byKey(const ValueKey('cash-exact')));
       await settle(tester);
-      await tester.tap(find.text('โอน/QR'));
+      expect(find.text('รับเงินสด $total'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('pay-method-qr')));
       await settle(tester);
-      expect(find.text('ชำระเงิน  $total · โอน/QR'), findsOneWidget);
+      expect(find.text('ได้รับเงินโอนแล้ว $total'), findsOneWidget);
     });
   });
 
@@ -215,19 +217,22 @@ void main() {
         cart.add(p);
         await settle(tester);
         if (api) await ShiftsRepository(db).openShift(500);
-        await tester.enterText(
-          find.widgetWithText(TextField, 'รับเงิน ฿…'),
-          '1000',
-        );
-        await settle(tester);
+        await openPayment(tester);
+        await tapCash(tester, '1000');
         // Drift: the bill is saved. API: this mock server refuses it. Both
-        // reload the products, which takes the whole body down and back.
-        await tester.tap(find.textContaining('ชำระเงิน  ฿'));
+        // reload the products.
+        await confirmPayment(tester);
         await Future<void>.delayed(const Duration(milliseconds: 200));
         await settle(tester);
         await tester.tap(find.text(api ? 'ตกลง' : 'ปิด'));
         await settle(tester);
         expect(tester.takeException(), isNull);
+        // A refused bill stays in the payment step, ready to send again.
+        expect(find.byType(PaymentStep), api ? findsOneWidget : findsNothing);
+        if (api) {
+          await tester.tap(find.byKey(const Key('payment-back')));
+          await settle(tester);
+        }
         expect(find.byKey(Key('pos-card-image-${p.id}')), findsOneWidget);
       });
     });
@@ -242,7 +247,7 @@ void main() {
       await tester.tap(find.text('พักบิล'));
       await settle(tester);
       expect(
-        find.text('⏸ พักบิลแล้ว — กดที่แถบด้านบนเพื่อเรียกคืน'),
+        find.text('⏸ พักบิลแล้ว — กด "บิลที่พัก" เพื่อเรียกคืน'),
         findsOneWidget,
       );
       final box = tester.widget<Container>(
@@ -253,57 +258,41 @@ void main() {
     });
   });
 
-  // ── A scan while the cash box is focused ──
-  final cashBox = find.widgetWithText(TextField, 'รับเงิน ฿…');
-  TextField cashField(WidgetTester tester) => tester.widget<TextField>(cashBox);
+  String cash(WidgetTester tester) =>
+      tester.widget<PaymentStep>(find.byType(PaymentStep)).cashText;
 
-  Future<void> keys(
-    WidgetTester tester,
-    String text,
-    int gap, {
-    bool intoField = true,
-  }) async {
-    await typeKeys(tester, text, gap, intoField: intoField);
-    await settle(tester);
-  }
-
+  // ── A scan while the cash is being entered ──
   for (final (name, code) in [
     ('digits only', '8851234567890'),
     ('letters and a dash', '04465-0K240'),
   ]) {
     for (final typed in ['', '60']) {
-      testWidgets('scan in the cash box ($name, "$typed" already typed): the '
-          'item is added and the cash is unchanged', (tester) async {
-        await run(tester, (db, cart, products) async {
-          final other = products[3];
-          await (db.update(db.products)..where((t) => t.id.equals(other.id)))
-              .write(ProductsCompanion(partNo: Value(code)));
-          // Remount so the screen reads the new part number.
-          final ctx = tester.element(find.byType(CheckoutScreen));
-          GoRouter.of(ctx).go('/cash-drawer');
-          await settle(tester);
-          await tester.tap(find.text('DRAWER PAGE'));
-          await settle(tester);
-
-          cart.add(products.first);
-          await settle(tester);
-          await tester.tap(find.textContaining('ชำระเงิน  ฿'));
-          await settle(tester);
-          expect(cashField(tester).focusNode!.hasFocus, isTrue);
-          if (typed.isNotEmpty) {
-            await tester.enterText(cashBox, typed);
+      testWidgets('scan at the cash amount ($name, "$typed" already typed): '
+          'the item is added and the cash is unchanged', (tester) async {
+        await run(
+          tester,
+          setup: (db) async {
+            final other = (await ProductsRepository(db).getAll())[3];
+            await (db.update(db.products)..where((t) => t.id.equals(other.id)))
+                .write(ProductsCompanion(partNo: Value(code)));
+          },
+          (db, cart, products) async {
+            cart.add(products.first);
             await settle(tester);
-          }
+            await openPayment(tester);
+            await typeKeys(tester, typed);
+            await keyPause(tester, 1000); // reaching for the scanner
+            await typeKeys(tester, '$code\n', gap: scannerGap);
+            await settle(tester);
 
-          await keys(tester, code, 10);
-
-          expect(cart.state.map((l) => l.productId), [
-            products.first.id,
-            other.id,
-          ]);
-          expect(cashField(tester).controller!.text, typed);
-          expect(find.byType(AlertDialog), findsNothing);
-        });
+            expect(cart.state.map((l) => l.productId), [
+              products.first.id,
+              products.firstWhere((p) => p.partNo == code).id,
+            ]);
+            expect(cash(tester), typed);
+            expect(find.byType(AlertDialog), findsNothing);
+          },
+        );
       });
     }
   }
@@ -314,12 +303,13 @@ void main() {
     await run(tester, (db, cart, products) async {
       cart.add(products.first);
       await settle(tester);
-      await tester.tap(find.textContaining('ชำระเงิน  ฿'));
+      await openPayment(tester);
+      await typeKeys(tester, '1000\n', gap: 90);
       await settle(tester);
-      await keys(tester, '1000', 90);
-      expect(cashField(tester).controller!.text, '1000');
+      expect(cash(tester), '1000');
       expect(cart.state.single.qty, 1);
       expect(find.byType(AlertDialog), findsNothing);
+      expect(await SalesRepository(db).getSales(), isEmpty);
     });
   });
 
@@ -329,125 +319,19 @@ void main() {
     await run(tester, (db, cart, products) async {
       cart.add(products.first);
       await settle(tester);
-      await tester.enterText(cashBox, '8851234567890');
-      await settle(tester);
-      final pay = find.textContaining('ชำระเงิน  ฿');
-      await tester.tap(pay);
-      await settle(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
+      await openPayment(tester);
+      await tapCash(tester, '90915');
+      await confirmPayment(tester);
+      expect(find.text('ตรวจจำนวนเงินที่รับ'), findsOneWidget);
       // A scanner's Enter must not confirm it.
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await settle(tester);
       expect(find.byType(AlertDialog), findsNothing);
       expect(await SalesRepository(db).getSales(), isEmpty);
+      expect(cash(tester), '90915');
 
-      await tester.enterText(find.byType(EditableText).last, '5000');
-      await settle(tester);
-      await tester.tap(pay);
-      await settle(tester);
+      await confirmPayment(tester);
       await tester.tap(find.text('ยืนยัน'));
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      await settle(tester);
-      expect(await SalesRepository(db).getSales(), hasLength(1));
-    });
-  });
-
-  testWidgets('a scan while the cash question is open cancels it and adds the '
-      'item', (tester) async {
-    await run(tester, (db, cart, products) async {
-      final other = products[3];
-      cart.add(products.first);
-      await settle(tester);
-      await tester.enterText(cashBox, '5000');
-      await settle(tester);
-      await tester.tap(find.textContaining('ชำระเงิน  ฿'));
-      await settle(tester);
-      expect(find.byType(AlertDialog), findsOneWidget);
-      await keys(tester, other.partNo, 10, intoField: false);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(cart.state.map((l) => l.productId), [products.first.id, other.id]);
-      expect(cashField(tester).controller!.text, '5000');
-      expect(await SalesRepository(db).getSales(), isEmpty);
-    });
-  });
-
-  // ── Two presses before the screen redraws: one question, one sale ──
-  Future<void> pressF9Twice(WidgetTester tester) async {
-    await tester.sendKeyEvent(LogicalKeyboardKey.f9);
-    await tester.sendKeyEvent(LogicalKeyboardKey.f9);
-    await settle(tester);
-  }
-
-  Future<void> oneQuestionOneSale(
-    WidgetTester tester,
-    AppDatabase db, {
-    required String no,
-  }) async {
-    final sales = SalesRepository(db);
-    await pressF9Twice(tester);
-    expect(find.byType(AlertDialog), findsOneWidget);
-    await tester.tap(find.text(no));
-    await settle(tester);
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(await sales.getSales(), isEmpty);
-
-    // Cancelled: paying again works, and still saves the bill once.
-    await pressF9Twice(tester);
-    expect(find.byType(AlertDialog), findsOneWidget);
-    await tester.tap(find.text('ยืนยัน'));
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    await settle(tester);
-    expect(find.text('ยืนยัน'), findsNothing);
-    expect(await sales.getSales(), hasLength(1));
-  }
-
-  testWidgets('F9 twice in one frame, cash question', (tester) async {
-    await run(tester, (db, cart, products) async {
-      cart.add(products.first);
-      await settle(tester);
-      await tester.enterText(cashBox, '5000');
-      await settle(tester);
-      await oneQuestionOneSale(tester, db, no: 'แก้ไข');
-    });
-  });
-
-  testWidgets('F9 twice in one frame, credit-limit question', (tester) async {
-    await run(
-      tester,
-      setup: (db) => db
-          .update(db.mechanics)
-          .write(const MechanicsCompanion(creditLimit: Value(1))),
-      (db, cart, products) async {
-        final mechanic = (await MechanicsRepository(db).getMechanics()).first;
-        cart.add(products.first);
-        await settle(tester);
-        await tester.enterText(
-          find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
-          mechanic.nameTH!,
-        );
-        await settle(tester);
-        await tester.tap(find.text(mechanic.nameTH!).last);
-        await settle(tester);
-        final credit = find.text('เครดิตช่าง ⚠', skipOffstage: false);
-        await tester.ensureVisible(credit);
-        await settle(tester);
-        await tester.tap(credit);
-        await settle(tester);
-        await oneQuestionOneSale(tester, db, no: 'ยกเลิก');
-      },
-    );
-  });
-
-  // Every early return must free the pay button again.
-  testWidgets('after a short-cash refusal, paying works', (tester) async {
-    await run(tester, (db, cart, products) async {
-      cart.add(products.first);
-      await settle(tester);
-      await pressF9Twice(tester);
-      expect(await SalesRepository(db).getSales(), isEmpty);
-      await tester.enterText(cashBox, '100');
-      await settle(tester);
-      await pressF9Twice(tester);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       await settle(tester);
       expect(await SalesRepository(db).getSales(), hasLength(1));
@@ -463,7 +347,7 @@ void main() {
     return border.top.color == AppColors.error;
   }
 
-  Future<void> sellOut(WidgetTester tester, AppDatabase db, String id) =>
+  Future<void> sellOut(AppDatabase db, String id) =>
       (db.update(db.products)..where((t) => t.id.equals(id))).write(
         const ProductsCompanion(stock: Value(0)),
       );
@@ -478,8 +362,8 @@ void main() {
       await tester.tap(find.text('พักบิล'));
       await settle(tester);
       expect(warningIsRed(tester), isFalse);
-      await sellOut(tester, db, p.id);
-      await tester.tap(find.textContaining('Oil Filter').last);
+      await sellOut(db, p.id);
+      await tester.tap(find.widgetWithText(ListTile, p.nameTH).last);
       await Future<void>.delayed(const Duration(milliseconds: 100));
       await settle(tester);
       expect(find.textContaining('หมดสต็อก'), findsOneWidget);
@@ -495,7 +379,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('พักบิล'));
       await settle(tester);
-      await sellOut(tester, db, p.id);
+      await sellOut(db, p.id);
       final quotes = QuotesRepository(db);
       await quotes.saveQuote(
         QuoteInput(
@@ -536,68 +420,57 @@ void main() {
       final mechanic = (await MechanicsRepository(db).getMechanics()).first;
       cart.add(products.first);
       await settle(tester);
-      await tester.enterText(
-        find.widgetWithText(TextField, 'ค้นหาลูกค้า / เบอร์โทร…'),
-        customer.nameTH,
-      );
+      await tester.tap(find.byKey(const Key('pick-customer')));
       await settle(tester);
-      await tester.tap(find.text(customer.nameTH).last);
+      await tester.tap(find.widgetWithText(ListTile, customer.nameTH).first);
       await settle(tester);
-      await tester.enterText(
-        find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
-        mechanic.nameTH!,
-      );
-      await settle(tester);
-      await tester.tap(find.text(mechanic.nameTH!).last);
-      await settle(tester);
-      await tester.ensureVisible(find.text('%'));
-      await settle(tester);
+      await pickBillMechanic(tester, mechanic.nameTH!);
       await tester.tap(find.text('%'));
       await settle(tester);
       await tester.enterText(find.widgetWithText(TextField, '0'), '10');
-      await tester.enterText(cashBox, '500');
       await settle(tester);
-      await tester.ensureVisible(find.text('โอน/QR'));
-      await settle(tester);
-      await tester.tap(find.text('โอน/QR'));
-      await settle(tester);
-      final payLabel = tester
-          .widget<Text>(find.textContaining('ชำระเงิน  ฿'))
+      final total = tester
+          .widget<Text>(find.byKey(const Key('checkout-grand-total')))
           .data;
+      expect(total, baht(round2(cart.subtotal * 0.9)));
+      await openPayment(tester);
+      await tapCash(tester, '500');
+      await tester.tap(find.byKey(const ValueKey('pay-method-qr')));
+      await settle(tester);
 
       await toDrawer(tester);
       await tester.tap(find.text('DRAWER PAGE'));
       await settle(tester);
 
-      expect(find.text(payLabel!), findsOneWidget); // discounted total, method
-      expect(payLabel, contains('โอน/QR'));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('checkout-grand-total'))).data,
+        total,
+      );
       expect(find.textContaining(customer.nameTH), findsWidgets);
       expect(find.textContaining(mechanic.nameTH!), findsWidgets);
-      await tester.ensureVisible(find.text('เงินสด', skipOffstage: false));
-      await settle(tester);
-      await tester.tap(find.text('เงินสด'));
-      await settle(tester);
-      expect(
-        find.byWidgetPredicate(
-          (w) => w is TextField && w.controller?.text == '500',
-        ),
-        findsOneWidget,
-      );
+      await openPayment(tester);
+      final step = tester.widget<PaymentStep>(find.byType(PaymentStep));
+      expect(step.method, PaymentMethod.qr);
+      expect(step.cashText, '500');
     });
   });
 
-  testWidgets('a cleared cart (sign-out) or a new quote takes the kept bill '
-      'details with it', (tester) async {
+  testWidgets('a cleared cart (sign-out) takes the kept bill details with it', (
+    tester,
+  ) async {
     await run(tester, api: true, (db, cart, products) async {
       cart.add(products.first);
       await settle(tester);
-      await tester.enterText(cashBox, '500');
-      await settle(tester);
+      await openPayment(tester);
+      await tapCash(tester, '500');
       await toDrawer(tester);
       cart.clear();
       await tester.tap(find.text('DRAWER PAGE'));
       await settle(tester);
-      expect(cashField(tester).controller!.text, isEmpty);
+      cart.add(products.first);
+      await settle(tester);
+      await openPayment(tester);
+      expect(cash(tester), isEmpty);
     });
   });
 
@@ -623,7 +496,7 @@ void main() {
           await tester.tap(find.text('ดูรายการ'));
           await settle(tester);
           expect(tester.takeException(), isNull);
-          expect(find.text('🛒 ไปหน้าสั่งซื้อ'), findsOneWidget);
+          expect(find.text('ไปหน้าสั่งซื้อ'), findsOneWidget);
           await tester.tap(find.text('ย่อ'));
           await settle(tester);
           expect(tester.takeException(), isNull);

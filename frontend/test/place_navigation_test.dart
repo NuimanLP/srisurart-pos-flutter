@@ -449,6 +449,20 @@ void main() {
 
         await tapAndSettle(tester, menuItem('ร้านวันนี้'));
         expect(badgeIn(segment(AppRoutes.ownerReview)), findsOneWidget);
+        // Beside the word, not on its last letter.
+        expect(
+          tester.getRect(badgeIn(segment(AppRoutes.ownerReview))).left,
+          greaterThanOrEqualTo(
+            tester
+                .getRect(
+                  find.descendant(
+                    of: segment(AppRoutes.ownerReview),
+                    matching: find.text('รอเจ้าของ'),
+                  ),
+                )
+                .right,
+          ),
+        );
       });
     },
   );

@@ -122,7 +122,7 @@ void main() {
       await pump(tester, db, const CashDrawerScreen(), const Size(390, 844));
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('🔒 ปิดลิ้นชัก'));
+      await tester.tap(find.text('ปิดลิ้นชัก'));
       await tester.pumpAndSettle();
       const why = 'กรอกยอดเงินที่นับได้ก่อน จึงจะปิดลิ้นชักได้';
       expect(find.text(why), findsOneWidget);

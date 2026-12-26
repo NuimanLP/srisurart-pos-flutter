@@ -212,17 +212,17 @@ void main() {
           tester.element(find.byType(AppShell)),
         ).go(AppRoutes.settings);
         await settle(tester);
-        await tester.tap(find.text('🎨 ธีม'));
+        await tester.tap(find.text('ธีม'));
         await settle(tester);
         expect(themeCubit.state, ThemeMode.light);
 
-        await tester.tap(find.text('🌙 Dark Mode'));
+        await tester.tap(find.text('โหมดมืด'));
         await settle(tester);
         expect(themeCubit.state, ThemeMode.dark);
         final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
         expect(app.themeMode, ThemeMode.dark);
 
-        await tester.tap(find.text('☀️ Light Mode'));
+        await tester.tap(find.text('โหมดสว่าง'));
         await settle(tester);
         expect(themeCubit.state, ThemeMode.light);
         await finish(tester);

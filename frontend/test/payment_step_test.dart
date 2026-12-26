@@ -10,6 +10,7 @@ import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 import 'package:srisurart_pos/presentation/widgets/qr_payment_panel.dart';
+import 'package:srisurart_pos/presentation/widgets/scan_keys.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/key_typing.dart';
@@ -68,26 +69,30 @@ class _HostState extends State<_Host> {
   late var account = widget.accounts.firstOrNull;
   int confirmed = 0;
   int backs = 0;
+  final scans = <String>[];
 
   void setCash(String t) => setState(() => cash = t);
 
   @override
-  Widget build(BuildContext context) => PaymentStep(
-    total: widget.total,
-    method: method,
-    onMethodChanged: (m) => setState(() => method = m),
-    cashText: cash,
-    onCashChanged: (t) => setState(() => cash = t),
-    mechanic: widget.mechanic,
-    accounts: widget.accounts,
-    selectedAccount: account,
-    onAccountSelected: (a) => setState(() => account = a),
-    onConfirm: () async {
-      confirmed++;
-      await widget.onConfirm?.call();
-    },
-    onBack: () => backs++,
-    submitting: widget.submitting,
+  Widget build(BuildContext context) => ScanCatcher(
+    onScan: scans.add,
+    child: PaymentStep(
+      total: widget.total,
+      method: method,
+      onMethodChanged: (m) => setState(() => method = m),
+      cashText: cash,
+      onCashChanged: (t) => setState(() => cash = t),
+      mechanic: widget.mechanic,
+      accounts: widget.accounts,
+      selectedAccount: account,
+      onAccountSelected: (a) => setState(() => account = a),
+      onConfirm: () async {
+        confirmed++;
+        await widget.onConfirm?.call();
+      },
+      onBack: () => backs++,
+      submitting: widget.submitting,
+    ),
   );
 }
 
@@ -314,13 +319,11 @@ void main() {
   });
 
   group('physical keyboard', () {
-    final notice = find.text('สแกนบาร์โค้ด ไม่นับเป็นเงิน');
-
     testWidgets('digits, point and backspace', (tester) async {
       await pump(tester, _Host(key: key, total: 205));
       await typeKeys(tester, '210.55<');
       expect(key.currentState!.cash, '210.5');
-      expect(notice, findsNothing);
+      expect(key.currentState!.scans, isEmpty);
     });
 
     testWidgets('numpad', (tester) async {
@@ -389,22 +392,23 @@ void main() {
     });
 
     for (final code in ['8850123456789', 'HN-15412-KVB', '1234', '12']) {
-      testWidgets('a scan of $code leaves the amount alone and says so', (
-        tester,
-      ) async {
-        await pump(tester, _Host(key: key, total: 205));
-        await typeKeys(tester, '300');
-        await keyPause(tester, 1000);
-        await typeKeys(tester, '$code\n', gap: scannerGap);
-        expect(key.currentState!.cash, '300');
-        expect(key.currentState!.confirmed, 0);
-        expect(notice, findsOneWidget);
-        // Typing works again, and the notice goes.
-        await keyPause(tester, 1000);
-        await typeKeys(tester, '5');
-        expect(key.currentState!.cash, '3005');
-        expect(notice, findsNothing);
-      });
+      testWidgets(
+        'a scan of $code leaves the amount alone and is handed over',
+        (tester) async {
+          await pump(tester, _Host(key: key, total: 205));
+          await typeKeys(tester, '300');
+          await keyPause(tester, 1000);
+          await typeKeys(tester, '$code\n', gap: scannerGap);
+          expect(key.currentState!.cash, '300');
+          expect(key.currentState!.confirmed, 0);
+          expect(key.currentState!.scans, [code]);
+          // Typing works again.
+          await keyPause(tester, 1000);
+          await typeKeys(tester, '5');
+          expect(key.currentState!.cash, '3005');
+          expect(key.currentState!.scans, [code]);
+        },
+      );
     }
 
     testWidgets('a space inside a scan does not press the focused button', (
@@ -426,7 +430,7 @@ void main() {
       await pump(tester, _Host(key: key, total: 205));
       await typeKeys(tester, '8850123456789\n', gap: 100);
       expect(key.currentState!.cash, '');
-      expect(notice, findsOneWidget);
+      expect(key.currentState!.scans, ['8850123456789']);
     });
 
     testWidgets('a held key does not repeat', (tester) async {

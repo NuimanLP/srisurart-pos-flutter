@@ -353,12 +353,16 @@ class _ReportsView extends StatelessWidget {
     List<TopItem> top,
     bool narrow,
   ) {
+    // Bills store the English name; the shop reads the Thai one.
+    final thaiName = {
+      for (final p in data.products)
+        if (p.nameTH.isNotEmpty) p.partNo: p.nameTH,
+    };
     return _ReportCard(
       fitContent: narrow,
       icon: Icons.emoji_events_rounded,
       iconColor: const Color(0xFFFFB300),
       title: 'สินค้าขายดี',
-      subtitle: 'Top Products',
       child: top.isEmpty
           ? const _EmptyLine('ยังไม่มีข้อมูลการขาย')
           : Column(
@@ -367,7 +371,7 @@ class _ReportsView extends StatelessWidget {
                   _TopProductRow(
                     rank: i + 1,
                     partNo: top[i].partNo,
-                    name: top[i].name,
+                    name: thaiName[top[i].partNo] ?? top[i].name,
                     revenue: top[i].revenue,
                     qty: top[i].qty,
                     isLast: i == top.length - 1,
@@ -388,9 +392,8 @@ class _ReportsView extends StatelessWidget {
     return _ReportCard(
       fitContent: narrow,
       icon: Icons.donut_small_rounded,
-      iconColor: AppColors.navyLight,
+      iconColor: AppTones.of(context).muted,
       title: 'รายได้ตามประเภท',
-      subtitle: 'Revenue by Category',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -424,9 +427,8 @@ class _ReportsView extends StatelessWidget {
     return _ReportCard(
       fitContent: narrow,
       icon: Icons.receipt_long_rounded,
-      iconColor: AppColors.orange,
+      iconColor: AppTones.of(context).muted,
       title: 'รายการล่าสุด',
-      subtitle: 'Recent Sales',
       child: recent.isEmpty
           ? const _EmptyLine('ยังไม่มีรายการ')
           : Column(
@@ -479,7 +481,7 @@ class _RangeBar extends StatelessWidget {
         final phone = AppBreakpoints.isPhone(constraints.maxWidth);
         final title = Row(
           children: [
-            Icon(Icons.analytics_rounded, size: 22, color: AppColors.orange),
+            Icon(Icons.analytics_rounded, size: 22, color: theme.colorScheme.primary),
             const SizedBox(width: 10),
             Flexible(
               child: Column(
@@ -491,7 +493,6 @@ class _RangeBar extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
                       color: isDark ? Colors.white : AppColors.navy,
                     ),
                   ),
@@ -609,9 +610,8 @@ class _RangeButton extends StatelessWidget {
       maxLines: 1,
       style: theme.textTheme.labelLarge?.copyWith(
         fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-        letterSpacing: 0.5,
         color: active
-            ? Colors.white
+            ? theme.colorScheme.onPrimary
             : AppTones.of(context).muted,
       ),
     );
@@ -619,15 +619,13 @@ class _RangeButton extends StatelessWidget {
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeOut,
       child: Material(
-        color: active ? AppColors.orange : Colors.transparent,
+        color: active ? theme.colorScheme.primary : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
-        elevation: active ? 2 : 0,
-        shadowColor: AppColors.orange.withValues(alpha: 0.3),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           onTap: onTap,
           child: Container(
-            constraints: BoxConstraints(minHeight: compact ? 44 : 38),
+            constraints: BoxConstraints(minHeight: 44),
             padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 14),
             alignment: Alignment.center,
             child: Row(
@@ -636,9 +634,9 @@ class _RangeButton extends StatelessWidget {
                 if (!compact)
                   Icon(
                     icon,
-                    size: 15,
+                    size: 18,
                     color: active
-                        ? Colors.white
+                        ? theme.colorScheme.onPrimary
                         : AppTones.of(context).muted,
                   ),
                 if (!compact) ...[const SizedBox(width: 5), text],
@@ -681,10 +679,9 @@ class _KpiRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final primary = _StatCard(
       icon: Icons.account_balance_wallet_rounded,
-      iconGradient: const [AppColors.orangeLight, AppColors.orange],
+      iconGradient: const [AppColors.navyHover, AppColors.navyMid],
       label: 'รายได้สุทธิ',
       value: baht(netRevenue),
-      valueColor: AppColors.orange,
       sub: totalRefunds > 0
           ? 'ขาย ${baht(totalRevenue)} − คืน ${baht(totalRefunds)}'
           : null,
@@ -696,7 +693,6 @@ class _KpiRow extends StatelessWidget {
         iconGradient: const [AppColors.navyHover, AppColors.navyMid],
         label: 'จำนวนบิล',
         value: thaiInt(totalTransactions),
-        sub: 'transactions',
         compact: narrow,
       ),
       _StatCard(
@@ -704,7 +700,6 @@ class _KpiRow extends StatelessWidget {
         iconGradient: const [AppColors.steelBlue, AppColors.navyLight],
         label: 'ยอดเฉลี่ย/บิล',
         value: baht(avgTicket),
-        sub: 'avg ticket',
         compact: narrow,
       ),
       _StatCard(
@@ -712,12 +707,12 @@ class _KpiRow extends StatelessWidget {
         iconGradient: const [AppColors.successLight, AppColors.forestGreen],
         label: 'ชิ้นสินค้าที่ขาย',
         value: thaiInt(totalItems),
-        sub: 'items sold',
         compact: narrow,
       ),
     ];
 
-    // Desktop (4 columns) keeps its original `childAspectRatio` look.
+    // A fixed height, not a ratio: at iPad width a ratio leaves the FittedBox
+    // so little height that the labels shrink to about 6 px.
     if (!narrow) {
       return GridView(
         key: const Key('reports-kpis'),
@@ -727,7 +722,7 @@ class _KpiRow extends StatelessWidget {
           crossAxisCount: 4,
           crossAxisSpacing: 16,
           mainAxisSpacing: 16,
-          childAspectRatio: 2.2,
+          mainAxisExtent: 152,
         ),
         children: [primary, ...others],
       );
@@ -741,7 +736,7 @@ class _KpiRow extends StatelessWidget {
       key: const Key('reports-kpis'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(height: 140, child: primary),
+        SizedBox(height: 152, child: primary),
         const SizedBox(height: 12),
         GridView(
           shrinkWrap: true,
@@ -765,7 +760,6 @@ class _StatCard extends StatelessWidget {
   final String label;
   final String value;
   final String? sub;
-  final Color? valueColor;
   final bool isPrimary;
 
   /// Three-across phone tile: tighter padding and a smaller icon badge.
@@ -776,7 +770,6 @@ class _StatCard extends StatelessWidget {
     required this.label,
     required this.value,
     this.sub,
-    this.valueColor,
     this.isPrimary = false,
     this.compact = false,
   });
@@ -794,7 +787,7 @@ class _StatCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isPrimary
-              ? AppColors.orange.withValues(alpha: 0.3)
+              ? theme.colorScheme.primary.withValues(alpha: 0.4)
               : (isDark
                     ? Colors.white.withValues(alpha: 0.06)
                     : AppColors.gray100),
@@ -802,10 +795,8 @@ class _StatCard extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: isPrimary
-                ? AppColors.orange.withValues(alpha: isDark ? 0.08 : 0.06)
-                : Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
-            blurRadius: isPrimary ? 16 : 10,
+            color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
+            blurRadius: 10,
             offset: const Offset(0, 4),
           ),
         ],
@@ -852,9 +843,7 @@ class _StatCard extends StatelessWidget {
                     style: theme.textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       height: 1,
-                      color:
-                          valueColor ??
-                          (isDark ? Colors.white : AppColors.navy),
+                      color: isDark ? Colors.white : AppColors.navy,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -863,7 +852,6 @@ class _StatCard extends StatelessWidget {
                     maxLines: 1,
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w600,
-                      letterSpacing: 0.8,
                       color: AppTones.of(context).muted,
                     ),
                   ),
@@ -877,7 +865,6 @@ class _StatCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: AppTones.of(context).muted,
-                        fontSize: 11,
                       ),
                     ),
                   ],
@@ -896,7 +883,6 @@ class _ReportCard extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
   final String title;
-  final String subtitle;
   final Widget child;
 
   /// Stacked (phone/narrow) layout: grow to the content instead of capping
@@ -907,7 +893,6 @@ class _ReportCard extends StatelessWidget {
     required this.icon,
     required this.iconColor,
     required this.title,
-    required this.subtitle,
     required this.child,
     this.fitContent = false,
   });
@@ -966,26 +951,12 @@ class _ReportCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: isDark ? Colors.white : AppColors.navy,
-                        ),
-                      ),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: 0.8,
-                          color: AppTones.of(context).muted,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : AppColors.navy,
+                    ),
                   ),
                 ),
               ],
@@ -1116,9 +1087,8 @@ class _TopProductRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.orangeLight,
+                    color: AppTones.of(context).muted,
                     fontFamily: 'monospace',
-                    fontSize: 11,
                   ),
                 ),
               ],
@@ -1133,7 +1103,7 @@ class _TopProductRow extends StatelessWidget {
                 baht(revenue),
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.orange,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
               Container(
@@ -1207,7 +1177,6 @@ class _CategoryBar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w600,
-                    letterSpacing: 0.3,
                     color: isDark ? Colors.white : AppColors.navy,
                   ),
                 ),
@@ -1216,7 +1185,7 @@ class _CategoryBar extends StatelessWidget {
                 baht(value),
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: AppColors.orange,
+                  color: theme.colorScheme.onSurface,
                 ),
               ),
             ],
@@ -1280,13 +1249,13 @@ class _LowStockHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.warning),
+          Icon(Icons.warning_amber_rounded, size: 18, color: AppTones.of(context).warning),
           const SizedBox(width: 8),
           Text(
-            'สต็อกต่ำ · Low Stock ($count)',
+            'สต็อกต่ำ ($count)',
             style: theme.textTheme.labelLarge?.copyWith(
               fontWeight: FontWeight.w700,
-              color: AppColors.warning,
+              color: AppTones.of(context).warning,
             ),
           ),
         ],
@@ -1341,8 +1310,8 @@ class _LowStockRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  product.name,
-                  style: theme.textTheme.bodySmall?.copyWith(
+                  product.nameTH.isNotEmpty ? product.nameTH : product.name,
+                  style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                     color: isDark ? Colors.white : AppColors.navy,
                   ),
@@ -1350,7 +1319,7 @@ class _LowStockRow extends StatelessWidget {
                 Text(
                   product.partNo,
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppColors.orange,
+                    color: AppTones.of(context).muted,
                     fontFamily: 'monospace',
                   ),
                 ),
@@ -1369,7 +1338,9 @@ class _LowStockRow extends StatelessWidget {
               out ? 'หมด' : '${product.stock} ชิ้น',
               style: theme.textTheme.labelSmall?.copyWith(
                 fontWeight: FontWeight.w700,
-                color: out ? AppColors.error : AppColors.warning,
+                color: out
+                    ? AppTones.of(context).danger
+                    : AppTones.of(context).warning,
               ),
             ),
           ),
@@ -1424,18 +1395,19 @@ class _RecentRow extends StatelessWidget {
             height: 36,
             decoration: BoxDecoration(
               color: isDark
-                  ? AppColors.orange.withValues(alpha: 0.12)
-                  : AppColors.orange.withValues(alpha: 0.08),
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : AppColors.gray100,
               borderRadius: BorderRadius.circular(9),
             ),
             child: Icon(
               Icons.receipt_outlined,
               size: 17,
-              color: AppColors.orange,
+              color: AppTones.of(context).muted,
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
+            flex: 3, // the date stays on one line in the narrow iPad column
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -1443,7 +1415,7 @@ class _RecentRow extends StatelessWidget {
                 Text(
                   s.receiptNo,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppColors.orange,
+                    color: theme.colorScheme.onSurface,
                     fontFamily: 'monospace',
                     fontWeight: FontWeight.w600,
                   ),
@@ -1453,7 +1425,7 @@ class _RecentRow extends StatelessWidget {
                   children: [
                     Icon(
                       Icons.access_time_rounded,
-                      size: 12,
+                      size: 14,
                       color: AppTones.of(context).muted,
                     ),
                     const SizedBox(width: 4),
@@ -1462,7 +1434,6 @@ class _RecentRow extends StatelessWidget {
                         thaiDateTime(s.date),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: AppTones.of(context).muted,
-                          fontSize: 11,
                         ),
                       ),
                     ),
@@ -1496,9 +1467,11 @@ class _RecentRow extends StatelessWidget {
           // squeeze the Expanded column below its content's needed width at
           // 390px on a six-figure sale — Flexible + ellipsis lets it shrink
           // instead of forcing the Row to overflow.
-          Flexible(
+          Expanded(
+            flex: 2,
             child: Text(
               baht(s.total),
+              textAlign: TextAlign.right,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w800,

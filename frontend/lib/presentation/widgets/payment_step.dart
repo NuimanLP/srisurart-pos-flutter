@@ -8,8 +8,9 @@
 // leaves the confirm button disabled with the reason written on it.
 //
 // A physical keyboard types into the cash amount too (digits, numpad, ".",
-// Backspace). Enter never confirms, and a barcode scanner, which is a keyboard
-// that types very fast, does not change the amount: see [_onKeyEvent].
+// Backspace). Enter never confirms; F9 presses the confirm button. A barcode
+// scanner is a keyboard too: the screen's [ScanCatcher] takes its code and puts
+// the amount back.
 //
 // The confirm button is pinned under a scrolling body, so it is always on
 // screen; at the iPad sizes nothing needs scrolling at all.
@@ -22,6 +23,7 @@ import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import 'qr_payment_panel.dart';
+import 'scan_keys.dart';
 
 /// The payment methods. [label] is the text shown and also the exact value
 /// stored in `SaleInput.paymentMethod` — do not reword.
@@ -131,7 +133,7 @@ class PaymentStep extends StatefulWidget {
   State<PaymentStep> createState() => _PaymentStepState();
 }
 
-class _PaymentStepState extends State<PaymentStep> {
+class _PaymentStepState extends State<PaymentStep> with ScanUndo {
   /// The cash text as of the last press. Presses build on this, not on
   /// `widget.cashText`, which only catches up at the next frame.
   late String _text = widget.cashText;
@@ -144,6 +146,16 @@ class _PaymentStepState extends State<PaymentStep> {
   bool _confirming = false;
 
   bool get _locked => widget.submitting || _confirming;
+
+  /// The confirm button can be pressed.
+  bool get _ready =>
+      !widget.submitting &&
+      widget.onConfirm != null &&
+      switch (widget.method) {
+        PaymentMethod.cash => cashChange(widget.total, widget.cashText) >= 0,
+        PaymentMethod.qr => true,
+        PaymentMethod.credit => widget.mechanic != null,
+      };
 
   final _focus = FocusNode(debugLabel: 'PaymentStep');
 
@@ -179,14 +191,8 @@ class _PaymentStepState extends State<PaymentStep> {
   }
 
   void _quick(num v) {
-    _endBurst();
     _replaceOnKey = true;
     _setText(cashAmountText(v));
-  }
-
-  void _tapKey(String key) {
-    _endBurst();
-    _press(key);
   }
 
   void _press(String key) {
@@ -209,108 +215,45 @@ class _PaymentStepState extends State<PaymentStep> {
 
   // ── Physical keyboard ──
   //
-  // A scanner is a keyboard that sends a whole code, then usually Enter. Three
-  // signs tell it from a cashier; any of them puts the amount back to what it
-  // was before the burst and says so on screen:
-  //   • 4 or more characters less than 50 ms apart on average (a scanner takes
-  //     1-30 ms, a fast typist about 100);
-  //   • 2 or more that fast, ended by Enter;
-  //   • more than the 7 digits an amount can have, without a pause.
-  // What gets through is a code of 2-3 digits with no Enter, or one of up to 7
-  // digits from a scanner slower than 50 ms a character. That amount is on
-  // screen, and only a press of the confirm button records it.
+  // What [ScanDetector] lets through as an amount is on screen, and only a press
+  // of the confirm button records it.
 
-  /// A pause this long ends a burst.
-  static const _burstGap = Duration(milliseconds: 250);
-  static const _scanGap = Duration(milliseconds: 50);
-
-  Duration? _burstStart;
-  Duration _burstLast = Duration.zero;
-  int _burstLength = 0;
-  String _burstText = '';
-  bool _burstReplace = true;
-
-  /// The current burst is a scan: the rest of it is ignored.
-  bool _scanning = false;
-
-  /// Shown until the next key that counts.
-  bool _scanNotice = false;
-
-  void _endBurst() {
-    _burstStart = null;
-    _burstLength = 0;
-    _scanning = false;
-    if (_scanNotice) setState(() => _scanNotice = false);
-  }
-
-  bool _isScanSpeed(Duration now, int gaps) =>
-      now - _burstStart! < _scanGap * gaps;
-
-  void _refuseScan() {
-    _scanning = true;
-    _setText(_burstText);
-    _replaceOnKey = _burstReplace;
-    setState(() => _scanNotice = true);
+  @override
+  VoidCallback undoPoint() {
+    final (text, replace) = (_text, _replaceOnKey);
+    return () {
+      _setText(text);
+      _replaceOnKey = replace;
+    };
   }
 
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
+    final down = event is KeyDownEvent;
     // Swallowed here, below the app's shortcuts, so that Enter does not press
     // a focused button either.
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      if (event is KeyDownEvent &&
-          !_scanning &&
-          _burstLength >= 2 &&
-          _isScanSpeed(event.timeStamp, _burstLength)) {
-        _refuseScan();
-      }
       return KeyEventResult.handled;
     }
-    final keyboard = HardwareKeyboard.instance;
-    if (widget.method != PaymentMethod.cash ||
-        event is KeyUpEvent ||
-        keyboard.isControlPressed ||
-        keyboard.isAltPressed ||
-        keyboard.isMetaPressed) {
-      return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.f9) {
+      if (down && _ready) _submit();
+      return KeyEventResult.handled;
     }
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final cash = widget.method == PaymentMethod.cash;
     if (key == LogicalKeyboardKey.backspace) {
-      if (!_locked) _tapKey(cashKeyBackspace);
+      if (!cash) return KeyEventResult.ignored;
+      if (!_locked) _press(cashKeyBackspace);
       return KeyEventResult.handled;
     }
-    final char = event.character;
-    if (char == ' ') {
-      // Presses the focused button, but not from the middle of a scan.
-      return _burstStart != null && event.timeStamp - _burstLast <= _burstGap
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
-    }
-    if (char == null || char.length != 1 || char.codeUnitAt(0) < 0x20) {
-      return KeyEventResult.ignored;
-    }
-    if (event is KeyDownEvent && !_locked) _typed(char, event.timeStamp);
-    return KeyEventResult.handled;
-  }
-
-  void _typed(String char, Duration now) {
-    if (_burstStart == null || now - _burstLast > _burstGap) {
-      _endBurst();
-      _burstStart = now;
-      _burstText = _text;
-      _burstReplace = _replaceOnKey;
-    }
-    _burstLast = now;
-    _burstLength++;
-    if (_scanning) return;
-    final isDigit = RegExp(r'^\d$').hasMatch(char);
-    final overflows = isDigit && _burstLength > 7 && !_text.contains('.');
-    if (overflows ||
-        (_burstLength >= 4 && _isScanSpeed(now, _burstLength - 1))) {
-      _refuseScan();
-    } else if (isDigit || char == '.') {
+    final char = typedCharacter(event);
+    // A space presses the focused button.
+    if (char == null || char == ' ') return KeyEventResult.ignored;
+    if (down && cash && !_locked && RegExp(r'^[\d.]$').hasMatch(char)) {
       _press(char);
     }
+    return KeyEventResult.handled;
   }
 
   @override
@@ -372,6 +315,7 @@ class _PaymentStepState extends State<PaymentStep> {
     child: Row(
       children: [
         TextButton.icon(
+          key: const Key('payment-back'),
           onPressed: _locked ? null : widget.onBack,
           icon: const Icon(Icons.arrow_back),
           label: const Text('กลับ'), // agent ร่าง — owner approval
@@ -543,7 +487,7 @@ class _PaymentStepState extends State<PaymentStep> {
                               icon: k == cashKeyBackspace
                                   ? Icons.backspace_outlined
                                   : null,
-                              onTap: () => _tapKey(k),
+                              onTap: () => _press(k),
                             ),
                           ),
                         ],
@@ -583,10 +527,6 @@ class _PaymentStepState extends State<PaymentStep> {
         children: [
           _amountRow(
             'รับเงิน',
-            // In place of the label, so the keypad below does not move.
-            notice: _scanNotice
-                ? 'สแกนบาร์โค้ด ไม่นับเป็นเงิน' // agent ร่าง — owner approval
-                : null,
             _grouped(widget.cashText),
             key: const Key('cash-received'),
             color: empty ? tones.muted : scheme.onSurface,
@@ -610,15 +550,14 @@ class _PaymentStepState extends State<PaymentStep> {
     required Key key,
     required Color color,
     required double size,
-    String? notice,
   }) => Row(
     children: [
       Text(
-        notice ?? label,
+        label,
         style: TextStyle(
-          fontSize: notice == null ? 18 : 14,
+          fontSize: 18,
           fontWeight: FontWeight.w600,
-          color: notice == null ? color : AppTones.of(context).danger,
+          color: color,
         ),
       ),
       const SizedBox(width: 12),
@@ -721,26 +660,21 @@ class _PaymentStepState extends State<PaymentStep> {
     final total = baht(widget.total);
     final change = cashChange(widget.total, widget.cashText);
     // agent ร่าง — owner approval (the new strings below)
-    final (String label, bool ready) = switch (widget.method) {
-      _ when widget.submitting => ('กำลังบันทึก…', false),
-      PaymentMethod.cash when change < 0 => ('ยังขาด ${baht(-change)}', false),
-      PaymentMethod.cash when change > 0 => (
+    final label = switch (widget.method) {
+      _ when widget.submitting => 'กำลังบันทึก…',
+      PaymentMethod.cash when change < 0 => 'ยังขาด ${baht(-change)}',
+      PaymentMethod.cash when change > 0 =>
         'รับเงินสด $total · ทอน ${baht(change)}',
-        true,
-      ),
-      PaymentMethod.cash => ('รับเงินสด $total', true),
-      PaymentMethod.qr => ('ได้รับเงินโอนแล้ว $total', true),
-      PaymentMethod.credit when widget.mechanic == null => (
-        _pickMechanic,
-        false,
-      ),
-      PaymentMethod.credit => ('ลงเครดิตช่าง $total', true),
+      PaymentMethod.cash => 'รับเงินสด $total',
+      PaymentMethod.qr => 'ได้รับเงินโอนแล้ว $total',
+      PaymentMethod.credit when widget.mechanic == null => _pickMechanic,
+      PaymentMethod.credit => 'ลงเครดิตช่าง $total',
     };
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: FilledButton(
         key: const Key('payment-confirm'),
-        onPressed: ready && widget.onConfirm != null ? _submit : null,
+        onPressed: _ready ? _submit : null,
         style: FilledButton.styleFrom(
           minimumSize: Size.fromHeight(compact ? 52 : 72),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),

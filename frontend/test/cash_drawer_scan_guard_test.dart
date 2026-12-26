@@ -105,7 +105,7 @@ void main() {
 
     testWidgets('scan $code as a cash-in: nothing is saved', (tester) async {
       await run(tester, openShift: true, (db) async {
-        await tester.tap(find.text('💰 เงินเข้า'));
+        await tester.tap(find.text('เงินเข้า'));
         await settle(tester);
         await tester.enterText(box('จำนวนเงิน'), '50');
         await settle(tester);
@@ -121,7 +121,7 @@ void main() {
       tester,
     ) async {
       await run(tester, openShift: true, (db) async {
-        await tester.tap(find.text('🔒 ปิดลิ้นชัก'));
+        await tester.tap(find.text('ปิดลิ้นชัก'));
         await settle(tester);
         await tester.enterText(box('0'), '400');
         await settle(tester);
@@ -148,7 +148,7 @@ void main() {
 
   testWidgets('a cash-in typed by hand, then Enter, is saved', (tester) async {
     await run(tester, openShift: true, (db) async {
-      await tester.tap(find.text('💰 เงินเข้า'));
+      await tester.tap(find.text('เงินเข้า'));
       await settle(tester);
       await tester.enterText(box('จำนวนเงิน'), '');
       await typeKeys(tester, '1500', 90);

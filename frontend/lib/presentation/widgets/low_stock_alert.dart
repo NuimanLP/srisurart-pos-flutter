@@ -23,6 +23,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
 import 'thai_format.dart';
@@ -86,10 +87,9 @@ class _LowStockBannerState extends State<LowStockBanner> {
   /// one-line strip the counter can open.
   bool _expanded = false;
 
-  static const Color _outColor = AppColors.error; // #C0392B
-  static const Color _lowColor = AppColors.warning; // #D4820A
+  Color get _outColor => AppTones.of(context).danger;
+  Color get _lowColor => AppTones.of(context).warning;
   static const Color _navy = AppColors.navy; // pill fallback (catColor miss)
-  static const Color _partColor = AppColors.orange; // #E8601C
 
   Color _pillColor(String category) {
     final hex = widget.catColors[category];
@@ -232,7 +232,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
               padding: const pw.EdgeInsets.only(bottom: 4),
               child: pw.Center(
                 child: pw.Text(
-                  '⚠ แจ้งเตือนสต็อกต่ำ',
+                  'แจ้งเตือนสต็อกต่ำ',
                   style: pw.TextStyle(
                     fontSize: 14,
                     fontWeight: pw.FontWeight.bold,
@@ -253,11 +253,11 @@ class _LowStockBannerState extends State<LowStockBanner> {
               ),
             ),
             if (widget.outOfStock.isNotEmpty) ...[
-              sectionTitle('❌ หมดสต็อก (${widget.outOfStock.length} รายการ)'),
+              sectionTitle('หมดสต็อก (${widget.outOfStock.length} รายการ)'),
               for (final p in widget.outOfStock) row(p, isOut: true),
             ],
             if (widget.lowStock.isNotEmpty) ...[
-              sectionTitle('⚠ สต็อกต่ำ (${widget.lowStock.length} รายการ)'),
+              sectionTitle('สต็อกต่ำ (${widget.lowStock.length} รายการ)'),
               for (final p in widget.lowStock) row(p, isOut: false),
             ],
             pw.SizedBox(height: 10),
@@ -314,14 +314,14 @@ class _LowStockBannerState extends State<LowStockBanner> {
                 padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
                 child: Row(
                   children: [
-                    const Text('⚠', style: TextStyle(fontSize: 30)),
+                    Icon(Icons.warning_amber_rounded, size: 30, color: _lowColor),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'แจ้งเตือนสต็อก · Stock Alert',
+                            'แจ้งเตือนสต็อก',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
@@ -330,7 +330,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
                           Text(
                             'พบ $outN รายการหมด + $lowN รายการต่ำกว่าขั้นต่ำ',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppColors.steelBlue,
+                              color: AppTones.of(context).muted,
                             ),
                           ),
                         ],
@@ -344,7 +344,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
                     ),
                     TextButton(
                       onPressed: widget.onClose,
-                      child: const Text('✕ ปิด'),
+                      child: const Text('ปิด'),
                     ),
                   ],
                 ),
@@ -360,7 +360,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
                       if (outN > 0)
                         _section(
                           theme,
-                          titleLeft: '❌ หมดสต็อก',
+                          titleLeft: 'หมดสต็อก',
                           titleColor: _outColor,
                           count: outN,
                           rows: [
@@ -369,14 +369,15 @@ class _LowStockBannerState extends State<LowStockBanner> {
                                 theme,
                                 p,
                                 statusColor: _outColor,
-                                statusLabel: 'OUT',
+                                // agent ร่าง — owner approval
+                                statusLabel: 'หมด',
                               ),
                           ],
                         ),
                       if (lowN > 0)
                         _section(
                           theme,
-                          titleLeft: '⚠ สต็อกต่ำ',
+                          titleLeft: 'สต็อกต่ำ',
                           titleColor: _lowColor,
                           count: lowN,
                           rows: [
@@ -408,10 +409,10 @@ class _LowStockBannerState extends State<LowStockBanner> {
                       visible > 0
                           ? 'ยังมี $visible รายการที่ยังไม่ได้จัดการ'
                           : (_printed
-                                ? '✓ ส่งใบสั่งซื้อไปยังหน้าต่างพิมพ์แล้ว'
-                                : '✓ จัดการทุกรายการแล้ว'),
+                                ? 'ส่งใบสั่งซื้อไปยังหน้าต่างพิมพ์แล้ว'
+                                : 'จัดการทุกรายการแล้ว'),
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppColors.steelBlue,
+                        color: AppTones.of(context).muted,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -420,9 +421,9 @@ class _LowStockBannerState extends State<LowStockBanner> {
                       runSpacing: 8,
                       alignment: WrapAlignment.end,
                       children: [
-                        OutlinedButton(
+                        OutlinedButton.icon(
                           onPressed: _busy ? null : _print,
-                          child: _busy
+                          icon: _busy
                               ? const SizedBox(
                                   width: 16,
                                   height: 16,
@@ -430,18 +431,19 @@ class _LowStockBannerState extends State<LowStockBanner> {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : const Text('🖨 พิมพ์ใบสั่งซื้อ'),
+                              : const Icon(Icons.print_outlined, size: 18),
+                          label: const Text('พิมพ์ใบสั่งซื้อ'),
                         ),
-                        FilledButton(
+                        FilledButton.icon(
                           onPressed: () {
                             widget.onOrder();
                             widget.onClose();
                           },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _partColor,
-                            foregroundColor: Colors.white,
+                          icon: const Icon(
+                            Icons.shopping_cart_outlined,
+                            size: 18,
                           ),
-                          child: const Text('🛒 ไปหน้าสั่งซื้อ'),
+                          label: const Text('ไปหน้าสั่งซื้อ'),
                         ),
                       ],
                     ),
@@ -456,7 +458,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
   }
 
   /// One line: what the alert is about + both counts, ดูรายการ opens the full
-  /// banner (same list, same handled ticks), ✕ ปิด dismisses it as before.
+  /// banner (same list, same handled ticks), ปิด dismisses it as before.
   Widget _compactStrip(ThemeData theme, int outN, int lowN) {
     return Material(
       color: Colors.transparent,
@@ -470,7 +472,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
         ),
         child: Row(
           children: [
-            const Text('⚠', style: TextStyle(fontSize: 20)),
+            Icon(Icons.warning_amber_rounded, size: 22, color: _lowColor),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -492,7 +494,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
             ),
             TextButton(
               onPressed: widget.onClose,
-              child: const Text('✕ ปิด'),
+              child: const Text('ปิด'),
             ),
           ],
         ),
@@ -530,7 +532,7 @@ class _LowStockBannerState extends State<LowStockBanner> {
                 Text(
                   '$count รายการ',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppColors.steelBlue,
+                    color: AppTones.of(context).muted,
                   ),
                 ),
               ],
@@ -574,9 +576,8 @@ class _LowStockBannerState extends State<LowStockBanner> {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 10,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
                   ),
                 ),
               ),
@@ -600,16 +601,12 @@ class _LowStockBannerState extends State<LowStockBanner> {
                         TextSpan(text: '${p.nameTH} · '),
                         TextSpan(
                           text: p.partNo,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            color: _partColor,
-                            fontSize: 11,
-                          ),
+                          style: const TextStyle(fontFamily: 'monospace'),
                         ),
                       ],
                     ),
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.steelBlue,
+                      color: AppTones.of(context).muted,
                     ),
                   ),
                 ],
@@ -639,28 +636,25 @@ class _LowStockBannerState extends State<LowStockBanner> {
                     ),
                   ),
                   Text(
-                    'Min: ${p.minStock}',
+                    // agent ร่าง — owner approval
+                    'ขั้นต่ำ ${p.minStock}',
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppColors.steelBlue,
-                      fontSize: 11,
+                      color: AppTones.of(context).muted,
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            // handled toggle (○ / ✓)
+            // handled toggle
             IconButton(
               tooltip: 'ทำเครื่องหมายว่าจัดการแล้ว',
               onPressed: () => _toggle(p.partNo),
-              icon: Text(
-                dismissed ? '✓' : '○',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: dismissed
-                      ? const Color(0xFF5A9E2F)
-                      : AppColors.steelBlue,
-                ),
+              icon: Icon(
+                dismissed ? Icons.check_circle : Icons.circle_outlined,
+                color: dismissed
+                    ? AppTones.of(context).success
+                    : AppTones.of(context).muted,
               ),
             ),
           ],

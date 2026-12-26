@@ -25,7 +25,10 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 import 'package:srisurart_pos/presentation/widgets/qr_payment_panel.dart';
+
+import 'support/checkout_actions.dart';
 
 /// Stands in for the API build's `getLatestAccounts`: [pull] plays the
 /// server's reply landing in the cache.
@@ -117,21 +120,11 @@ void main() {
   }
 
   Future<void> pickQr(WidgetTester tester) async {
-    final qr = find.text('โอน/QR');
-    await tester.ensureVisible(qr);
-    await tester.pumpAndSettle();
-    await tester.tap(qr);
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await openPayment(tester, PaymentMethod.qr);
   }
 
   Future<void> pay(WidgetTester tester) async {
-    final btn = find.byWidgetPredicate(
-      (w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  '),
-    );
-    await tester.ensureVisible(btn);
-    await tester.pumpAndSettle();
-    await tester.tap(btn);
-    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    await confirmPayment(tester);
   }
 
   String qrData(WidgetTester tester) =>
@@ -222,23 +215,17 @@ void main() {
       await tester.tap(accountChip);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-      final park = find.textContaining('พักบิล').first;
-      await tester.ensureVisible(park);
+      // Back to the bill, which has the park button.
+      await tester.tap(find.byKey(const Key('payment-back')));
       await tester.pumpAndSettle();
-      await tester.tap(park);
+      await tester.tap(find.text('พักบิล'));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       final parked = await db.select(db.parkedSales).getSingle();
       expect((jsonDecode(parked.payload) as Map)['paymentAccountId'], shopRow.id);
 
-      // Resume from the parked strip: the same account is selected again.
-      // The strip sits at the top of the cart list, scrolled away by now; its
-      // FutureBuilder needs the Drift read to land first.
+      // Resume from the empty bill's list: the same account is selected again.
       final chip = find.byIcon(Icons.receipt_long);
       for (var i = 0; i < 20 && chip.evaluate().isEmpty; i++) {
-        await tester.drag(
-          find.ancestor(of: find.text('ชำระเงิน'), matching: find.byType(ListView)).first,
-          const Offset(0, 400),
-        );
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pumpAndSettle();
       }
@@ -246,10 +233,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(chip);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      for (var i = 0; i < 10 && find.byType(QrPaymentPanel).evaluate().isEmpty; i++) {
+      for (var i = 0; i < 10 && (await db.select(db.parkedSales).get()).isNotEmpty; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pump();
       }
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await openPayment(tester); // the bill remembers โอน/QR
       expect(await db.select(db.parkedSales).get(), isEmpty);
       expect(qrData(tester), promptPayPayload('0812345678', item.price));
     });

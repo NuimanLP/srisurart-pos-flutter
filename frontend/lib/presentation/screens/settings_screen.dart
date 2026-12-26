@@ -2,7 +2,7 @@
 //
 // Sub-tabs:
 //   ⚙ ทั่วไป       — shop info form → SettingsRepository.updateSettings
-//   📱 บัญชีรับเงิน QR — the shop's QR payment accounts (PaymentAccountsSection,
+//   บัญชีรับเงิน QR — the shop's QR payment accounts (PaymentAccountsSection,
 //                     widgets/payment_accounts_settings.dart; owner 2026-10-10)
 //   🎨 ธีม          — dark/light toggle via ThemeModeCubit
 //   💾 สำรอง/กู้คืน — backup (snapshotRepo.exportSnapshot → .json file) /
@@ -198,14 +198,14 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  // [key, label] — matches JS TABS + account tab for device enrolment & auth.
+  // (key, label, icon) — matches JS TABS + account tab for device enrolment & auth.
   static const _tabs = [
-    ['general', '⚙ ทั่วไป'],
-    ['account', '🔐 บัญชี / ผูกเครื่อง'],
-    ['qr', '📱 บัญชีรับเงิน QR'], // เจ้าของรับรอง 2026-10-10
-    ['theme', '🎨 ธีม'],
-    ['backup', '💾 สำรอง/กู้คืน'],
-    ['export', '📤 ส่งออก CSV'],
+    ('general', 'ทั่วไป', Icons.settings_outlined),
+    ('account', 'บัญชี / ผูกเครื่อง', Icons.lock_outline),
+    ('qr', 'บัญชีรับเงิน QR', Icons.qr_code_2), // เจ้าของรับรอง 2026-10-10
+    ('theme', 'ธีม', Icons.palette_outlined),
+    ('backup', 'สำรอง/กู้คืน', Icons.save_outlined),
+    ('export', 'ส่งออก CSV', Icons.file_download_outlined),
   ];
 
   String _subTab = 'general';
@@ -225,18 +225,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: theme.dividerColor)),
               ),
-              // Phone: all six tabs stay visible as chips on two lines — a
-              // sideways strip showed ~2½ and hid backup/export.
+              // Phone and iPad portrait: all six tabs stay visible as chips on
+              // two lines — a sideways strip hid backup/export.
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final phone = AppBreakpoints.isPhone(constraints.maxWidth);
+                  final phone = constraints.maxWidth < 900;
                   final buttons = [
                     for (final t in _tabs)
                       _TabButton(
-                        label: t[1],
-                        active: _subTab == t[0],
+                        label: t.$2,
+                        icon: t.$3,
+                        active: _subTab == t.$1,
                         chip: phone,
-                        onTap: () => setState(() => _subTab = t[0]),
+                        onTap: () => setState(() => _subTab = t.$1),
                       ),
                   ];
                   if (phone) {
@@ -277,6 +278,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 class _TabButton extends StatelessWidget {
   final String label;
+  final IconData icon;
   final bool active;
   final VoidCallback onTap;
 
@@ -284,6 +286,7 @@ class _TabButton extends StatelessWidget {
   final bool chip;
   const _TabButton({
     required this.label,
+    required this.icon,
     required this.active,
     required this.onTap,
     this.chip = false,
@@ -292,17 +295,34 @@ class _TabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final color = active
+        ? theme.colorScheme.onSurface
+        : theme.colorScheme.secondary;
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+      ],
+    );
     if (chip) {
       final shape = RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
         side: BorderSide(
-          color: active ? AppColors.orange : theme.dividerColor,
+          color: active ? theme.colorScheme.primary : theme.dividerColor,
           width: active ? 2 : 1,
         ),
       );
       return Material(
         color: active
-            ? AppColors.orange.withValues(alpha: 0.12)
+            ? theme.colorScheme.primary.withValues(alpha: 0.12)
             : theme.colorScheme.surface,
         shape: shape,
         child: InkWell(
@@ -315,15 +335,7 @@ class _TabButton extends StatelessWidget {
             child: Center(
               widthFactor: 1,
               heightFactor: 1,
-              child: Text(
-                label,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: active
-                      ? theme.colorScheme.onSurface
-                      : theme.colorScheme.secondary,
-                ),
-              ),
+              child: content,
             ),
           ),
         ),
@@ -336,21 +348,12 @@ class _TabButton extends StatelessWidget {
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
-              color: active ? AppColors.orange : Colors.transparent,
+              color: active ? theme.colorScheme.primary : Colors.transparent,
               width: 3,
             ),
           ),
         ),
-        child: Text(
-          label,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: active
-                ? theme.colorScheme.onSurface
-                : theme.colorScheme.secondary,
-          ),
-        ),
+        child: content,
       ),
     );
   }
@@ -475,7 +478,11 @@ class _OfflineNote extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.cloud_off, size: 18, color: AppColors.warning),
+          Icon(
+            Icons.cloud_off,
+            size: 18,
+            color: AppTones.of(context).warning,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -510,7 +517,6 @@ class _SectionTitle extends StatelessWidget {
             text,
             style: theme.textTheme.labelLarge?.copyWith(
               fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
               color: theme.colorScheme.secondary,
             ),
           ),
@@ -545,13 +551,13 @@ class _AccountTab extends StatelessWidget {
         : (authState is Unauthenticated ? authState.isPos : false);
 
     return _ContentPane(
-      title: '🔐 บัญชีผู้ใช้และการผูกเครื่อง (Auth & Device)',
+      title: 'บัญชีผู้ใช้และการผูกเครื่อง',
       // owner-ratified 2026-10-12
       subtitle:
           'ผู้ที่เข้าสู่ระบบ บทบาทของเครื่องนี้ และ PIN สำหรับขายตอนออฟไลน์',
       children: [
         // ── 1. User Account ──
-        const _SectionTitle('ข้อมูลผู้ใช้งาน (User Account)'),
+        const _SectionTitle('ข้อมูลผู้ใช้งาน'),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -559,12 +565,12 @@ class _AccountTab extends StatelessWidget {
               _ActionRow(
                 leading: CircleAvatar(
                   radius: 24,
-                  backgroundColor: isAuthed
-                      ? AppColors.orange.withValues(alpha: 0.15)
-                      : Colors.grey.withValues(alpha: 0.15),
+                  backgroundColor: theme.colorScheme.primary.withValues(
+                    alpha: 0.15,
+                  ),
                   child: Icon(
                     isAuthed ? Icons.person : Icons.person_outline,
-                    color: isAuthed ? AppColors.orange : Colors.grey,
+                    color: theme.colorScheme.primary,
                     size: 28,
                   ),
                 ),
@@ -600,11 +606,11 @@ class _AccountTab extends StatelessWidget {
                                 ? 'บทบาท: ${user.role}'
                                 : 'โหมดออฟไลน์ / แขก',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: isAuthed
-                                  ? AppColors.success
-                                  : Colors.grey[700],
+                                  ? AppTones.of(context).success
+                                  : AppTones.of(context).muted,
                             ),
                           ),
                         ),
@@ -613,13 +619,12 @@ class _AccountTab extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       isAuthed
-                          ? 'Username: @${user.username}'
-                          : 'ระบบทำงานในโหมด Offline-first ด้วยฐานข้อมูลภายในเครื่อง',
+                          // agent ร่าง — owner approval (both lines)
+                          ? 'ชื่อผู้ใช้: ${user.username}'
+                          : 'ตอนนี้ใช้ข้อมูลที่เก็บอยู่ในเครื่องนี้',
                       style: TextStyle(
-                        fontSize: 12,
-                        color: theme.colorScheme.onSurface.withValues(
-                          alpha: 0.6,
-                        ),
+                        fontSize: 13,
+                        color: AppTones.of(context).muted,
                       ),
                     ),
                   ],
@@ -642,13 +647,14 @@ class _AccountTab extends StatelessWidget {
         const SizedBox(height: 24),
 
         // ── 2. Device Role & Enrolment ──
-        const _SectionTitle('บทบาทและการผูกเครื่อง (Device Role — ADR-0004)'),
+        const _SectionTitle('บทบาทและการผูกเครื่อง'),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'ตามกติกา ADR-0004 แต่ละร้านค้าจะมีเครื่อง POS สำหรับขายของและบันทึกเงินสดหน้าร้านได้ 1 เครื่อง เครื่องอื่นจะเป็นโหมด Backoffice สำหรับจัดการสต็อกและเอกสาร',
+                // agent ร่าง — owner approval
+                'แต่ละร้านมีเครื่อง POS สำหรับขายของและบันทึกเงินสดหน้าร้านได้ 1 เครื่อง เครื่องอื่นเป็นเครื่องจัดการทั่วไป (Backoffice) สำหรับจัดการสต็อกและเอกสาร',
                 style: TextStyle(
                   fontSize: 13,
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
@@ -662,14 +668,14 @@ class _AccountTab extends StatelessWidget {
                   color: isPos
                       ? AppColors.success.withValues(alpha: 0.08)
                       : (deviceToken != null
-                            ? AppColors.navy.withValues(alpha: 0.08)
+                            ? theme.colorScheme.primary.withValues(alpha: 0.08)
                             : Colors.grey.withValues(alpha: 0.08)),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color: isPos
                         ? AppColors.success.withValues(alpha: 0.3)
                         : (deviceToken != null
-                              ? AppColors.navy.withValues(alpha: 0.3)
+                              ? theme.colorScheme.primary.withValues(alpha: 0.3)
                               : Colors.grey.withValues(alpha: 0.3)),
                   ),
                 ),
@@ -681,10 +687,10 @@ class _AccountTab extends StatelessWidget {
                               ? Icons.computer
                               : Icons.warning_amber_rounded),
                     color: isPos
-                        ? AppColors.success
+                        ? AppTones.of(context).success
                         : (deviceToken != null
-                              ? AppColors.navy
-                              : Colors.orange[800]),
+                              ? theme.colorScheme.primary
+                              : AppTones.of(context).warning),
                     size: 24,
                   ),
                   body: Column(
@@ -692,9 +698,10 @@ class _AccountTab extends StatelessWidget {
                     children: [
                       Text(
                         isPos
-                            ? 'เครื่องนี้คือเครื่อง POS หน้าร้าน (POS Terminal)'
+                            // agent ร่าง — owner approval
+                            ? 'เครื่องนี้คือเครื่อง POS หน้าร้าน'
                             : (deviceToken != null
-                                  ? 'เครื่องนี้คือ Backoffice Terminal'
+                                  ? 'เครื่องนี้คือเครื่องจัดการทั่วไป (Backoffice)'
                                   : 'เครื่องนี้ยังไม่ได้ผูกกับระบบ (โหมดทั่วไป)'),
                         style: const TextStyle(
                           fontWeight: FontWeight.w700,
@@ -707,11 +714,8 @@ class _AccountTab extends StatelessWidget {
                             ? 'Device Token: ${deviceToken.substring(0, deviceToken.length > 16 ? 16 : deviceToken.length)}...'
                             : 'ยังไม่มี Device Token ในเบราว์เซอร์นี้',
                         style: TextStyle(
-                          fontSize: 12,
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.6,
-                          ),
-                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          color: AppTones.of(context).muted,
                         ),
                       ),
                     ],
@@ -780,21 +784,27 @@ class _AccountTab extends StatelessWidget {
               const Divider(),
               const SizedBox(height: 12),
               _ActionRow(
-                leading: const Icon(Icons.devices, color: AppColors.navy),
-                body: const Column(
+                leading: Icon(
+                  Icons.devices,
+                  color: theme.colorScheme.primary,
+                ),
+                body: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'จัดการเครื่องทั้งหมดในร้าน (Device Management)',
+                    const Text(
+                      'จัดการเครื่องทั้งหมดในร้าน',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
                       'ดูรายการเครื่อง, ออกรหัสผูกเครื่องใหม่ (POS/Backoffice), และปลดระวางเครื่อง',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppTones.of(context).muted,
+                      ),
                     ),
                   ],
                 ),
@@ -845,13 +855,14 @@ class _OfflinePinSectionState extends State<_OfflinePinSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 24),
-        const _SectionTitle('PIN ออฟไลน์ (Offline POS PIN — 08 §13)'),
+        const _SectionTitle('PIN ออฟไลน์'),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'PIN สำหรับแคชเชียร์ขายของหน้าร้านเมื่อออฟไลน์ มีอายุ 3 วันนับจากการล็อกอินออนไลน์ครั้งล่าสุด (ไม่นับ refresh) และต้องไม่ซ้ำกับรหัสผ่านบัญชีร้าน',
+                // agent ร่าง — owner approval
+                'PIN สำหรับแคชเชียร์ขายของหน้าร้านเมื่อออฟไลน์ มีอายุ 3 วันนับจากการล็อกอินออนไลน์ครั้งล่าสุด และต้องไม่ซ้ำกับรหัสผ่านบัญชีร้าน',
                 style: TextStyle(
                   fontSize: 13,
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
@@ -869,14 +880,21 @@ class _OfflinePinSectionState extends State<_OfflinePinSection> {
                       color: Colors.grey.withValues(alpha: 0.3),
                     ),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.info_outline, color: Colors.grey, size: 20),
-                      SizedBox(width: 8),
+                      Icon(
+                        Icons.info_outline,
+                        color: AppTones.of(context).muted,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'ฟังก์ชัน PIN ออฟไลน์ใช้ได้เฉพาะเครื่องที่ผูกเป็นเครื่อง POS เท่านั้น',
-                          style: TextStyle(fontSize: 13, color: Colors.grey),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTones.of(context).muted,
+                          ),
                         ),
                       ),
                     ],
@@ -916,10 +934,10 @@ class _OfflinePinSectionState extends State<_OfflinePinSection> {
                                     ? Icons.pin
                                     : Icons.pin_outlined),
                           color: status?.isLocked == true
-                              ? AppColors.error
+                              ? AppTones.of(context).danger
                               : (status?.isConfigured == true
-                                    ? AppColors.success
-                                    : Colors.grey[700]),
+                                    ? AppTones.of(context).success
+                                    : AppTones.of(context).muted),
                           size: 24,
                         ),
                         body: Column(
@@ -948,10 +966,8 @@ class _OfflinePinSectionState extends State<_OfflinePinSection> {
                                               ? 'สามารถเข้าสู่ระบบด้วย PIN ได้เมื่อไม่มีอินเทอร์เน็ต'
                                               : 'กดปุ่มเพื่อตั้งค่า PIN 4-6 หลัก')),
                               style: TextStyle(
-                                fontSize: 12,
-                                color: theme.colorScheme.onSurface.withValues(
-                                  alpha: 0.6,
-                                ),
+                                fontSize: 13,
+                                color: AppTones.of(context).muted,
                               ),
                             ),
                           ],
@@ -1142,7 +1158,7 @@ class _GeneralTabState extends State<_GeneralTab> {
     return SyncStatusBuilder(
       builder: (context, status, isDegraded) {
         return _ContentPane(
-          title: 'ข้อมูลร้านค้า · Shop Information',
+          title: 'ข้อมูลร้านค้า',
           // owner-ratified 2026-10-12
           subtitle: 'ชื่อร้าน ที่อยู่ และค่าที่ใช้พิมพ์บนใบเสร็จและใบเสนอราคา',
           children: [
@@ -1241,15 +1257,22 @@ class _GeneralTabState extends State<_GeneralTab> {
                         onPressed: isDegraded ? null : _save,
                       ),
                       const SizedBox(width: 12),
-                      if (_saved)
+                      if (_saved) ...[
+                        Icon(
+                          Icons.check,
+                          size: 18,
+                          color: AppTones.of(context).success,
+                        ),
+                        const SizedBox(width: 4),
                         Text(
-                          '✓ บันทึกแล้ว',
+                          'บันทึกแล้ว',
                           style: TextStyle(
-                            color: AppColors.successLight,
+                            color: AppTones.of(context).success,
                             fontWeight: FontWeight.w700,
                             fontSize: 15,
                           ),
                         ),
+                      ],
                     ],
                   ),
                   if (isDegraded) const _OfflineNote(settingsOfflineRefusal),
@@ -1277,7 +1300,7 @@ class _ThemeTab extends StatelessWidget {
     final cards = [
       _ThemeCardData(
         mode: ThemeMode.dark,
-        label: '🌙 Dark Mode',
+        label: 'โหมดมืด', // agent ร่าง — owner approval
         desc: 'พื้นหลังมืด เหมาะสำหรับแสงน้อย',
         bg: const Color(0xFF0B2444),
         fg: const Color(0xFFFFFFFF),
@@ -1285,7 +1308,7 @@ class _ThemeTab extends StatelessWidget {
       ),
       _ThemeCardData(
         mode: ThemeMode.light,
-        label: '☀️ Light Mode',
+        label: 'โหมดสว่าง', // agent ร่าง — owner approval
         desc: 'พื้นหลังสว่าง อ่านง่ายสำหรับผู้สูงอายุ',
         bg: const Color(0xFFFFFBF2),
         fg: const Color(0xFF0B2444),
@@ -1293,7 +1316,7 @@ class _ThemeTab extends StatelessWidget {
       ),
     ];
     return _ContentPane(
-      title: 'ธีมการแสดงผล · Display Theme',
+      title: 'ธีมการแสดงผล',
       subtitle: 'สีพื้นหลัง ขนาดตัวอักษร และการขยายหน้าจอ', // owner-ratified 2026-10-12
       children: [
         ConstrainedBox(
@@ -1361,11 +1384,13 @@ class _ThemeCard extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: data.active
-              ? AppColors.orange.withValues(alpha: 0.08)
+              ? theme.colorScheme.primary.withValues(alpha: 0.08)
               : theme.colorScheme.surface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: data.active ? AppColors.orange : theme.dividerColor,
+            color: data.active
+                ? theme.colorScheme.primary
+                : theme.dividerColor,
             width: 2,
           ),
         ),
@@ -1381,7 +1406,8 @@ class _ThemeCard extends StatelessWidget {
               ),
               alignment: Alignment.center,
               child: Text(
-                'PREVIEW',
+                // agent ร่าง — owner approval
+                'ตัวอย่าง',
                 style: TextStyle(
                   color: data.fg,
                   fontWeight: FontWeight.w800,
@@ -1406,14 +1432,25 @@ class _ThemeCard extends StatelessWidget {
             ),
             if (data.active) ...[
               const SizedBox(height: 6),
-              Text(
-                '✓ ใช้งานอยู่',
-                style: TextStyle(
-                  color: AppColors.orange,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                  letterSpacing: 0.8,
-                ),
+              Row(
+                children: [
+                  Icon(
+                    Icons.check,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      'ใช้งานอยู่',
+                      style: TextStyle(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -1447,7 +1484,7 @@ class _UiZoomSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // agent ร่าง (2026-10-11) — the strings in this card await owner ratification.
-          const _SectionTitle('ขยายทั้งหน้าจอ · Zoom'),
+          const _SectionTitle('ขยายทั้งหน้าจอ'),
           const SizedBox(height: 4),
           Text(
             'ขยายทุกอย่างบนจอ ทั้งตัวอักษร ปุ่ม และรูป ให้ผู้สูงอายุอ่านง่าย',
@@ -1491,7 +1528,7 @@ class _UiZoomSection extends StatelessWidget {
             Text(
               'จอนี้ขยายได้สูงสุด ${max.toStringAsFixed(1)} เท่า',
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppColors.orange,
+                color: AppTones.of(context).warning,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -1518,7 +1555,7 @@ class _FontScaleSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _SectionTitle('ขนาดตัวอักษร · Font Size'),
+          const _SectionTitle('ขนาดตัวอักษร'),
           const SizedBox(height: 4),
           // ── Preset cards ──
           LayoutBuilder(
@@ -1560,10 +1597,9 @@ class _FontScaleSection extends StatelessWidget {
               Expanded(
                 child: SliderTheme(
                   data: SliderThemeData(
-                    activeTrackColor: AppColors.orange,
-                    inactiveTrackColor: AppColors.orange.withValues(alpha: 0.2),
-                    thumbColor: AppColors.orange,
-                    overlayColor: AppColors.orange.withValues(alpha: 0.12),
+                    inactiveTrackColor: theme.colorScheme.primary.withValues(
+                      alpha: 0.2,
+                    ),
                     trackHeight: 4,
                     thumbShape: const RoundSliderThumbShape(
                       enabledThumbRadius: 10,
@@ -1595,10 +1631,10 @@ class _FontScaleSection extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               decoration: BoxDecoration(
-                color: AppColors.orange.withValues(alpha: 0.1),
+                color: theme.colorScheme.primary.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: AppColors.orange.withValues(alpha: 0.3),
+                  color: theme.colorScheme.primary.withValues(alpha: 0.3),
                 ),
               ),
               child: Text(
@@ -1606,8 +1642,7 @@ class _FontScaleSection extends StatelessWidget {
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 16,
-                  color: AppColors.orange,
-                  letterSpacing: 0.5,
+                  color: theme.colorScheme.primary,
                 ),
               ),
             ),
@@ -1635,11 +1670,10 @@ class _FontScaleSection extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      'ตัวอย่าง · Preview',
+                      'ตัวอย่าง',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        letterSpacing: 1.0,
                         color: theme.colorScheme.secondary,
                       ),
                     ),
@@ -1678,7 +1712,7 @@ class _FontScaleSection extends StatelessWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 16,
-                        color: AppColors.orange,
+                        color: theme.colorScheme.onSurface,
                       ),
                     ),
                   ],
@@ -1727,13 +1761,13 @@ class _FontScalePresetCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
         decoration: BoxDecoration(
           color: active
-              ? AppColors.orange.withValues(alpha: 0.1)
+              ? theme.colorScheme.primary.withValues(alpha: 0.1)
               : theme.colorScheme.surfaceContainerHighest.withValues(
                   alpha: 0.5,
                 ),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: active ? AppColors.orange : theme.dividerColor,
+            color: active ? theme.colorScheme.primary : theme.dividerColor,
             width: active ? 2 : 1,
           ),
         ),
@@ -1743,15 +1777,19 @@ class _FontScalePresetCard extends StatelessWidget {
             Icon(
               icon,
               size: 22,
-              color: active ? AppColors.orange : theme.colorScheme.secondary,
+              color: active
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.secondary,
             ),
             const SizedBox(height: 6),
             Text(
               label,
               style: TextStyle(
                 fontWeight: FontWeight.w700,
-                fontSize: 12,
-                color: active ? AppColors.orange : theme.colorScheme.onSurface,
+                fontSize: 13,
+                color: active
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurface,
               ),
               textAlign: TextAlign.center,
             ),
@@ -1761,24 +1799,16 @@ class _FontScalePresetCard extends StatelessWidget {
                 valueText!,
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
-                  fontSize: 11,
+                  fontSize: 13,
                   color: active
-                      ? AppColors.orange
+                      ? theme.colorScheme.primary
                       : theme.colorScheme.secondary,
-                  letterSpacing: 0.5,
                 ),
               ),
             ],
             if (active) ...[
               const SizedBox(height: 4),
-              Text(
-                '✓',
-                style: TextStyle(
-                  color: AppColors.orange,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
-                ),
-              ),
+              Icon(Icons.check, size: 16, color: theme.colorScheme.primary),
             ],
           ],
         ),
@@ -1821,11 +1851,11 @@ class _BackupTabState extends State<_BackupTab> {
 
   // 02_API_SCREENS.md §8.1.1 — agent ร่าง, awaiting the owner.
   static const _serverRestoreNote =
-      '⚠️ การนำเข้าจะแทนที่ข้อมูลทั้งหมดของร้านบนเซิร์ฟเวอร์ (สินค้า ลูกค้า ช่าง บิล กะ ฯลฯ) '
+      'การนำเข้าจะแทนที่ข้อมูลทั้งหมดของร้านบนเซิร์ฟเวอร์ (สินค้า ลูกค้า ช่าง บิล กะ ฯลฯ) '
       'ด้วยข้อมูลในไฟล์ — ระบบเก็บสำเนาข้อมูลเดิมไว้บนเซิร์ฟเวอร์ก่อนแทนที่ · '
       'ต้องเป็นไฟล์ที่ส่งออกจากระบบนี้เท่านั้น';
   static String _serverRestoreConfirm(String shopName) =>
-      '⚠ ยืนยันการแทนที่ข้อมูลทั้งร้าน? พิมพ์ชื่อร้าน "$shopName" เพื่อยืนยัน';
+      'ยืนยันการแทนที่ข้อมูลทั้งร้าน? พิมพ์ชื่อร้าน "$shopName" เพื่อยืนยัน';
   static const _serverRestoreRunning = 'กำลังนำเข้าข้อมูล… กรุณาอย่าปิดหน้านี้';
   // Other devices keep the old rows: a pull brings new and changed rows, but
   // never removes the ones the replace deleted on the server.
@@ -2093,7 +2123,7 @@ class _BackupTabState extends State<_BackupTab> {
         final counts =
             (meta['recordCounts'] as Map?)?.cast<String, dynamic>() ?? {};
         return _ContentPane(
-          title: 'สำรอง / กู้คืนข้อมูล · Backup & Restore',
+          title: 'สำรอง / กู้คืนข้อมูล',
           // owner-ratified 2026-10-12
           subtitle: 'เก็บสำเนาข้อมูลร้านไว้เป็นไฟล์ หรือนำไฟล์สำรองกลับมาใช้',
           children: [
@@ -2106,12 +2136,12 @@ class _BackupTabState extends State<_BackupTab> {
                 runSpacing: 8,
                 children: [
                   _SubTabBtn(
-                    label: '💾 สำรองข้อมูล',
+                    label: 'สำรองข้อมูล',
                     active: _mode == 'backup',
                     onTap: () => setState(() => _mode = 'backup'),
                   ),
                   _SubTabBtn(
-                    label: '📥 กู้คืนข้อมูล',
+                    label: 'กู้คืนข้อมูล',
                     active: _mode == 'restore',
                     danger: true,
                     onTap: () => setState(() => _mode = 'restore'),
@@ -2132,7 +2162,7 @@ class _BackupTabState extends State<_BackupTab> {
     return [
       const _InfoBox(
         text:
-            '💡 ข้อมูลทั้งหมดเก็บในเครื่อง หากล้างข้อมูลหรือเปลี่ยนเครื่อง ข้อมูลจะหาย แนะนำสำรองทุกสัปดาห์',
+            'ข้อมูลทั้งหมดเก็บในเครื่อง หากล้างข้อมูลหรือเปลี่ยนเครื่อง ข้อมูลจะหาย แนะนำสำรองทุกสัปดาห์',
       ),
       AppCard(
         child: Column(
@@ -2144,8 +2174,9 @@ class _BackupTabState extends State<_BackupTab> {
             Center(
               child: AppButton(
                 label: toServer
-                    ? '⬇ ดาวน์โหลดไฟล์ backup (.zip)' // agent ร่าง
-                    : '⬇ ดาวน์โหลดไฟล์ backup (.json)',
+                    ? 'ดาวน์โหลดไฟล์ backup (.zip)' // agent ร่าง
+                    : 'ดาวน์โหลดไฟล์ backup (.json)',
+                icon: Icons.download,
                 onPressed: isDegraded || _exporting ? null : _handleExport,
               ),
             ),
@@ -2191,7 +2222,7 @@ class _BackupTabState extends State<_BackupTab> {
         danger: true,
         text: toServer
             ? _serverRestoreNote
-            : '⚠️ การกู้คืนจะแทนที่ข้อมูลทั้งหมด — ตรวจสอบไฟล์ให้ถูกต้องก่อนกด "กู้คืน"',
+            : 'การกู้คืนจะแทนที่ข้อมูลทั้งหมด — ตรวจสอบไฟล์ให้ถูกต้องก่อนกด "กู้คืน"',
       ),
       if (offline) ...[
         const _OfflineNote('ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถกู้คืนข้อมูลได้'),
@@ -2209,7 +2240,9 @@ class _BackupTabState extends State<_BackupTab> {
               Icon(
                 Icons.upload_file_rounded,
                 size: 44,
-                color: isDegraded ? AppColors.gray300 : AppColors.orange,
+                color: isDegraded
+                    ? AppColors.gray300
+                    : Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(height: 8),
               Text(
@@ -2252,7 +2285,7 @@ class _BackupTabState extends State<_BackupTab> {
               const SizedBox(height: 16),
               if (!_confirmRestore)
                 AppButton.danger(
-                  label: '📥 กู้คืนข้อมูลจากไฟล์นี้',
+                  label: 'กู้คืนข้อมูลจากไฟล์นี้',
                   fullWidth: true,
                   onPressed: isDegraded
                       ? null
@@ -2272,9 +2305,9 @@ class _BackupTabState extends State<_BackupTab> {
                       Text(
                         toServer
                             ? _serverRestoreConfirm(_shopName)
-                            : '⚠ ยืนยันการกู้คืน? ข้อมูลปัจจุบันจะถูกแทนที่',
+                            : 'ยืนยันการกู้คืน? ข้อมูลปัจจุบันจะถูกแทนที่',
                         style: TextStyle(
-                          color: AppColors.error,
+                          color: AppTones.of(context).danger,
                           fontWeight: FontWeight.w700,
                           fontSize: 16,
                         ),
@@ -2296,7 +2329,7 @@ class _BackupTabState extends State<_BackupTab> {
                         children: [
                           Expanded(
                             child: AppButton.danger(
-                              label: '✓ ยืนยัน',
+                              label: 'ยืนยัน',
                               onPressed:
                                   isDegraded || (toServer && !_nameConfirmed)
                                   ? null
@@ -2372,7 +2405,8 @@ class _SubTabBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final accent = danger ? AppColors.error : AppColors.orange;
+    final dangerTone = AppTones.of(context).danger;
+    final accent = danger ? dangerTone : theme.colorScheme.primary;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(6),
@@ -2388,7 +2422,7 @@ class _SubTabBtn extends StatelessWidget {
             color: active
                 ? accent
                 : (danger
-                      ? AppColors.error.withValues(alpha: 0.4)
+                      ? dangerTone.withValues(alpha: 0.4)
                       : theme.dividerColor),
             width: active ? 2 : 1,
           ),
@@ -2400,9 +2434,8 @@ class _SubTabBtn extends StatelessWidget {
             label,
             style: theme.textTheme.labelLarge?.copyWith(
               fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
               color: danger
-                  ? AppColors.error
+                  ? dangerTone
                   : (active
                         ? theme.colorScheme.onSurface
                         : theme.colorScheme.secondary),
@@ -2421,7 +2454,9 @@ class _InfoBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = danger ? AppColors.error : AppTones.of(context).muted;
+    final color = danger
+        ? AppTones.of(context).danger
+        : AppTones.of(context).muted;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
@@ -2437,7 +2472,7 @@ class _InfoBox extends StatelessWidget {
           fontSize: 13,
           height: 1.6,
           color: danger
-              ? AppColors.error
+              ? color
               : Theme.of(context).colorScheme.secondary,
         ),
       ),
@@ -2461,24 +2496,24 @@ class _RecordGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final entries = <List<dynamic>>[
-      ['📦 สินค้า', _n('products')],
-      ['👤 ลูกค้า', _n('customers')],
-      ['🧾 บิลขาย', _n('sales')],
-      ['🛒 ใบสั่งซื้อ', _n('purchaseOrders')],
-      ['🏭 ซัพพลายเออร์', _n('suppliers')],
-      ['📋 สต็อก log', _n('movements')],
-      ['🔧 ช่าง', _n('mechanics')],
-      ['↻ คืนสินค้า', _n('returns')],
-      ['💳 ชำระเครดิต', _n('creditPayments')],
-      ['🏷 ประเภท', _n('categories')],
-      ['💵 ลิ้นชัก', _n('cashDrawer')],
-      ['📝 ใบเสนอราคา', _n('quotes')],
-      ['⏸ บิลพัก', _n('parked')],
-      ['📚 ประวัติกะ', _n('shiftHistory')],
+      ['สินค้า', _n('products')],
+      ['ลูกค้า', _n('customers')],
+      ['บิลขาย', _n('sales')],
+      ['ใบสั่งซื้อ', _n('purchaseOrders')],
+      ['ซัพพลายเออร์', _n('suppliers')],
+      ['สต็อก log', _n('movements')],
+      ['ช่าง', _n('mechanics')],
+      ['คืนสินค้า', _n('returns')],
+      ['ชำระเครดิต', _n('creditPayments')],
+      ['ประเภท', _n('categories')],
+      ['ลิ้นชัก', _n('cashDrawer')],
+      ['ใบเสนอราคา', _n('quotes')],
+      ['บิลพัก', _n('parked')],
+      ['ประวัติกะ', _n('shiftHistory')],
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Two columns on a narrow card so labels like "🏭 ซัพพลายเออร์" fit.
+        // Two columns on a narrow card so labels like "ซัพพลายเออร์" fit.
         final cols = constraints.maxWidth < 360 ? 2 : 3;
         const gap = 10.0;
         final w = (constraints.maxWidth - gap * (cols - 1)) / cols;
@@ -2506,7 +2541,7 @@ class _RecordGrid extends StatelessWidget {
                       Text(
                         e[0] as String,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 13,
                           color: theme.colorScheme.secondary,
                         ),
                       ),
@@ -2536,7 +2571,8 @@ class _StatusBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = success ? AppColors.successLight : AppColors.error;
+    final tones = AppTones.of(context);
+    final color = success ? tones.success : tones.danger;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -2545,13 +2581,25 @@ class _StatusBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: color),
       ),
-      child: Text(
-        '${success ? '✓' : '✕'} $message',
-        style: TextStyle(
-          color: color,
-          fontWeight: FontWeight.w700,
-          fontSize: 14,
-        ),
+      child: Row(
+        children: [
+          Icon(
+            success ? Icons.check_circle_outline : Icons.error_outline,
+            size: 20,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2834,7 +2882,7 @@ class _ExportTabState extends State<_ExportTab> {
     ];
 
     return _ContentPane(
-      title: 'ส่งออกข้อมูล · Export to CSV',
+      title: 'ส่งออกข้อมูล',
       subtitle:
           'ดาวน์โหลดยอดขายและสต็อกเป็นไฟล์ CSV เปิดใน Excel ได้', // owner-ratified 2026-10-12
       children: [
@@ -2842,7 +2890,7 @@ class _ExportTabState extends State<_ExportTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _SectionTitle('ช่วงวันที่ · Date Range'),
+              const _SectionTitle('ช่วงวันที่'),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -2909,27 +2957,24 @@ class _ExportTabState extends State<_ExportTab> {
               ),
               const SizedBox(height: 16),
               _ExportRow(
-                title: '📋 ยอดขายรายบิล',
+                title: 'ยอดขายรายบิล',
                 desc: '1 แถว = 1 บิล · เลขที่, วันที่, ยอดรวม, วิธีชำระ',
                 meta: '$billCount แถว',
-                color: AppColors.orange,
                 onTap: _exportSummary,
               ),
               const SizedBox(height: 10),
               _ExportRow(
-                title: '📦 รายการสินค้าที่ขาย',
+                title: 'รายการสินค้าที่ขาย',
                 desc:
                     '1 แถว = 1 สินค้า · รหัส, จำนวน, ราคา, ต้นทุน, กำไร (คอลัมน์ ที่มาของต้นทุน บอกว่าเป็นต้นทุน ณ วันที่ขาย หรือต้นทุนปัจจุบัน)',
                 meta: '$itemCount แถว',
-                color: AppColors.orange,
                 onTap: _exportDetail,
               ),
               const SizedBox(height: 10),
               _ExportRow(
-                title: '🗂 สต็อกปัจจุบัน',
+                title: 'สต็อกปัจจุบัน',
                 desc: 'ไม่ขึ้นกับช่วงวันที่ · รหัส, ราคา, สต็อก, ซัพพลายเออร์',
                 meta: '${_products.length} รายการ',
-                color: AppTones.of(context).muted,
                 onTap: _exportInventory,
               ),
               if (_exported != null) ...[
@@ -3008,22 +3053,29 @@ class _RangeBtn extends StatelessWidget {
       borderRadius: BorderRadius.circular(6),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        constraints: const BoxConstraints(minHeight: 38),
-        alignment: Alignment.center,
+        constraints: const BoxConstraints(minHeight: 44),
         decoration: BoxDecoration(
-          color: active ? AppColors.orange : theme.colorScheme.surface,
+          color: active
+              ? theme.colorScheme.primary
+              : theme.colorScheme.surface,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: active ? AppColors.orange : theme.dividerColor,
+            color: active ? theme.colorScheme.primary : theme.dividerColor,
           ),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
-            letterSpacing: 0.6,
-            color: active ? AppColors.white : theme.colorScheme.secondary,
+        // Factor 1: hug the label in the Wrap, not one full-width bar each.
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+              color: active
+                  ? theme.colorScheme.onPrimary
+                  : theme.colorScheme.secondary,
+            ),
           ),
         ),
       ),
@@ -3061,8 +3113,7 @@ class _SummaryCell extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
-                letterSpacing: 0.8,
+                fontSize: 13,
                 color: theme.colorScheme.secondary,
               ),
             ),
@@ -3077,13 +3128,11 @@ class _ExportRow extends StatelessWidget {
   final String title;
   final String desc;
   final String meta;
-  final Color color;
   final VoidCallback onTap;
   const _ExportRow({
     required this.title,
     required this.desc,
     required this.meta,
-    required this.color,
     required this.onTap,
   });
 
@@ -3095,7 +3144,7 @@ class _ExportRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
+        border: Border.all(color: theme.dividerColor),
       ),
       child: _ActionRow(
         body: Column(
@@ -3119,21 +3168,17 @@ class _ExportRow extends StatelessWidget {
             Text(
               meta,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: color,
+                color: AppTones.of(context).muted,
               ),
             ),
           ],
         ),
-        action: FilledButton(
+        action: AppButton.secondary(
+          label: 'ดาวน์โหลด',
+          icon: Icons.download,
           onPressed: onTap,
-          style: FilledButton.styleFrom(
-            backgroundColor: color,
-            foregroundColor: AppColors.white,
-            minimumSize: const Size(0, 44),
-          ),
-          child: const Text('⬇ ดาวน์โหลด'),
         ),
       ),
     );

@@ -91,7 +91,11 @@ void openPlace(BuildContext context, NavPlace place, String location) {
 /// refused or stuck outbox items plus the รอตรวจ tab ([ReviewCountCubit]).
 class OwnerCountBadge extends StatelessWidget {
   final Widget child;
-  const OwnerCountBadge({super.key, required this.child});
+
+  /// Null = Material's own, which covers the last 12 px of [child]: fine on an
+  /// icon, not on a word.
+  final Offset? offset;
+  const OwnerCountBadge({super.key, required this.child, this.offset});
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +119,9 @@ class OwnerCountBadge extends StatelessWidget {
         if (count == 0) return child;
         return Badge.count(
           count: count,
+          offset: offset,
           backgroundColor: AppColors.error,
+          textColor: AppColors.white, // the dark theme's default is dark
           child: child,
         );
       },
@@ -236,7 +242,7 @@ class _PlaceSwitcherState extends State<PlaceSwitcher> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (screen.path == AppRoutes.ownerReview)
-                    OwnerCountBadge(child: label)
+                    OwnerCountBadge(offset: const Offset(17, -4), child: label)
                   else
                     label,
                   if (screen.path == AppRoutes.cashDrawer)

@@ -1,5 +1,5 @@
 // The close-drawer tab ("ปิดลิ้นชัก"): typing the counted cash used to make
-// the variance row appear ABOVE "🔒 ยืนยันปิดลิ้นชัก", pushing the button down
+// the variance row appear ABOVE "ยืนยันปิดลิ้นชัก", pushing the button down
 // ~60 px so a click aimed at it landed on the variance row. The row's space is
 // now reserved from the start (the #567 pay-button rule; owner 2026-10-03):
 // the button's rect must not move when a count is entered.
@@ -54,11 +54,11 @@ void main() {
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
-      await tester.tap(find.text('🔒 ปิดลิ้นชัก'));
+      await tester.tap(find.text('ปิดลิ้นชัก'));
       await tester.pumpAndSettle();
 
       final button = find.ancestor(
-        of: find.text('🔒 ยืนยันปิดลิ้นชัก'),
+        of: find.text('ยืนยันปิดลิ้นชัก'),
         matching: find.byType(AppButton),
       );
       final before = tester.getRect(button);

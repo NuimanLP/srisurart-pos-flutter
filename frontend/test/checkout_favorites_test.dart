@@ -155,7 +155,7 @@ void main() {
           await tester.tap(find.text('ทั้งหมด'));
           await tester.pumpAndSettle(const Duration(milliseconds: 100));
           if (target.stock > 0) {
-            await tester.tap(find.text(target.name).first);
+            await tester.tap(find.text(target.nameTH).first);
             await tester.pumpAndSettle(const Duration(milliseconds: 100));
             expect(cart.state.map((l) => l.productId), [target.id]);
           }
@@ -229,7 +229,7 @@ void main() {
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         expect(await FavoritesRepository(db).getFavorites(), {first.id});
         // The out-of-stock overlay takes this tap; the cart stays empty.
-        await tester.tap(find.text(first.name).first, warnIfMissed: false);
+        await tester.tap(find.text(first.nameTH).first, warnIfMissed: false);
         await tester.pumpAndSettle(const Duration(milliseconds: 100));
         expect(cart.state, isEmpty);
       },

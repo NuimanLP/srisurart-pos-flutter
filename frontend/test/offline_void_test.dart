@@ -358,7 +358,7 @@ void main() {
   });
 
   group('ReturnsScreen UI for Offline Void (Slice 11-c / #276)', () {
-    testWidgets('shows "✕ ยกเลิกบิลออฟไลน์" only on soldOffline bills in Degraded mode', (tester) async {
+    testWidgets('shows "ยกเลิกบิลออฟไลน์" only on soldOffline bills in Degraded mode', (tester) async {
       setWideViewport(tester);
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
@@ -429,30 +429,30 @@ void main() {
       await tester.tap(find.text('RC-OFF-01'));
       await tester.pumpAndSettle();
 
-      // "✕ ยกเลิกบิลออฟไลน์" should be visible
-      expect(find.text('✕ ยกเลิกบิลออฟไลน์'), findsOneWidget);
-      expect(find.text('✕ ยกเลิกบิลทั้งบิล'), findsNothing);
+      // "ยกเลิกบิลออฟไลน์" should be visible
+      expect(find.text('ยกเลิกบิลออฟไลน์'), findsOneWidget);
+      expect(find.text('ยกเลิกบิลทั้งบิล'), findsNothing);
 
       // Select online bill
       await tester.tap(find.text('RC-ON-01'));
       await tester.pumpAndSettle();
 
       // Online bill in Degraded mode must NOT show offline void button
-      expect(find.text('✕ ยกเลิกบิลออฟไลน์'), findsNothing);
-      expect(find.text('✕ ยกเลิกบิลทั้งบิล'), findsNothing);
+      expect(find.text('ยกเลิกบิลออฟไลน์'), findsNothing);
+      expect(find.text('ยกเลิกบิลทั้งบิล'), findsNothing);
 
       // Switch to Online mode
       fakeSync.emitStatus(SyncStatus.online);
       await tester.pumpAndSettle();
 
-      // In Online mode, standard "✕ ยกเลิกบิลทั้งบิล" shows for bills
-      expect(find.text('✕ ยกเลิกบิลทั้งบิล'), findsOneWidget);
+      // In Online mode, standard "ยกเลิกบิลทั้งบิล" shows for bills
+      expect(find.text('ยกเลิกบิลทั้งบิล'), findsOneWidget);
       // Outlined, so it does not outweigh the return button (UX plan item 12).
       expect(
-        find.widgetWithText(OutlinedButton, '✕ ยกเลิกบิลทั้งบิล'),
+        find.widgetWithText(OutlinedButton, 'ยกเลิกบิลทั้งบิล'),
         findsOneWidget,
       );
-      expect(find.text('✕ ยกเลิกบิลออฟไลน์'), findsNothing);
+      expect(find.text('ยกเลิกบิลออฟไลน์'), findsNothing);
     });
 
     testWidgets('cancelling offline bill enforces mandatory reason and marks bill voided', (tester) async {
@@ -499,12 +499,18 @@ void main() {
       await tester.tap(find.text('RC-OFF-99'));
       await tester.pumpAndSettle();
 
-      // Tap "✕ ยกเลิกบิลออฟไลน์"
-      await tester.tap(find.text('✕ ยกเลิกบิลออฟไลน์'));
+      // Tap "ยกเลิกบิลออฟไลน์"
+      await tester.tap(find.text('ยกเลิกบิลออฟไลน์'));
       await tester.pumpAndSettle();
 
-      // Dialog opens
-      expect(find.text('ยกเลิกบิลออฟไลน์'), findsOneWidget);
+      // Dialog opens (the button behind it now reads the same as its title)
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('ยกเลิกบิลออฟไลน์'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('เหตุผลในการยกเลิกบิล'), findsOneWidget);
 
       // Try confirming without reason -> validation error

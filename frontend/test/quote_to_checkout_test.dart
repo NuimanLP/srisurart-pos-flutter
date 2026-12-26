@@ -25,6 +25,16 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 
+/// Pumps until the quote is in the cart: the database answers in real time,
+/// and on a touch platform no focused field keeps the frames coming meanwhile.
+Future<void> settleLoaded(WidgetTester tester, CartCubit cart) async {
+  for (var i = 0; i < 50 && cart.state.isEmpty; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  }
+  await tester.pumpAndSettle(const Duration(milliseconds: 100));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -95,7 +105,7 @@ void main() {
         ),
       );
       // initState post-frame consumes the quote (async getAll + setState).
-      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await settleLoaded(tester, cartCubit);
 
       final cart = cartCubit.state;
       expect(cart, hasLength(1), reason: 'cart should contain the quote line');
@@ -168,7 +178,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await settleLoaded(tester, cartCubit);
 
       final cart = cartCubit.state;
       expect(cart, hasLength(1));
@@ -230,7 +240,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await settleLoaded(tester, cartCubit);
 
       expect(cartCubit.state, hasLength(1));
       expect(cartCubit.quoteId, qi.quote.id);

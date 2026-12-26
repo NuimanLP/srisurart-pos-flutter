@@ -34,6 +34,9 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
+
+import 'support/checkout_actions.dart';
 
 class _MockTokenStorage implements TokenStorage {
   @override
@@ -191,31 +194,13 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
     // Pick mechanic
-    await tester.enterText(
-      find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
-      mech.nameTH ?? mech.name,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(mech.nameTH ?? mech.name).last);
-    await tester.pumpAndSettle();
+    await pickBillMechanic(tester, mech.nameTH ?? mech.name);
 
     // Tap credit payment
-    await tester.tap(
-      find
-          .byWidgetPredicate(
-            (w) => w is Text && (w.data ?? '').startsWith('เครดิตช่าง'),
-          )
-          .last,
-    );
-    await tester.pumpAndSettle();
+    await openPayment(tester, PaymentMethod.credit);
 
     // Tap Pay button
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is Text && (w.data ?? '').startsWith('ชำระเงิน  '),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await confirmPayment(tester);
 
     // If over limit, confirm or cancel dialog
     if (find.text('ยืนยัน').evaluate().isNotEmpty) {
