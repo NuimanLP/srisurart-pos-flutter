@@ -210,16 +210,22 @@ export class ReturnsService {
   ): Promise<CreateReturnResult> {
     const { tenantId, manager } = currentRequestContext();
 
+    const sale = await this.lockSale(manager, tenantId, dto.saleId);
     // The client's `id` is a natural idempotency key, as on `POST /sales`: a retry that
     // lost its Idempotency-Key must replay the credit note, not hit the primary key as a
-    // 500 — and must do it before `lockSale`, because a full return has auto-voided the
-    // bill and the replay would otherwise read `409 SALE_VOIDED`.
+    // 500. After the lock, so that a first request still running has finished and its
+    // note is seen here, not as `OVER_REFUND`; before the voided check, because a full
+    // return has auto-voided the bill.
     if (dto.id) {
       const existing = await this.existingReturn(manager, tenantId, dto.id, dto);
       if (existing) return existing;
     }
-
-    const sale = await this.lockSale(manager, tenantId, dto.saleId);
+    if (sale.voided) {
+      throw new HttpException(
+        { code: 'SALE_VOIDED', message: 'Bill already voided' },
+        HttpStatus.CONFLICT,
+      );
+    }
     // The DTO whitelists the three refund methods but cannot see the bill, and only a
     // bill naming a mechanic has a tab to deduct from — the Returns screen offers the
     // option on no other (`returns_screen.dart:904`). Without this check the credit
@@ -609,12 +615,6 @@ export class ReturnsService {
       [tenantId, saleId],
     )) as LockedSale[];
     if (rows.length === 0) throw saleNotFound();
-    if (rows[0].voided) {
-      throw new HttpException(
-        { code: 'SALE_VOIDED', message: 'Bill already voided' },
-        HttpStatus.CONFLICT,
-      );
-    }
     return rows[0];
   }
 

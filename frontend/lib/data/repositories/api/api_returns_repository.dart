@@ -99,6 +99,9 @@ class ApiReturnsRepository implements ReturnsRepository {
   /// `id` (#452) are what make the second press a replay of the first.
   final PendingWrites _pending = PendingWrites();
 
+  /// What was sent under each open note id and got no verdict ([_whatOf]).
+  final Map<String, Set<String>> _sent = {};
+
   /// Same rule as `ApiSalesRepository._isDegraded` (08 §5): Degraded or
   /// Syncing, or anything already queued → a new write joins the outbox.
   bool get _isDegraded {
@@ -138,6 +141,7 @@ class ApiReturnsRepository implements ReturnsRepository {
         return ret;
       }
 
+      (_sent[id] ??= {}).add(_whatOf(input));
       final Map<String, dynamic> res;
       try {
         res =
@@ -154,7 +158,10 @@ class ApiReturnsRepository implements ReturnsRepository {
           final known = await _noteOnServer(input.saleId, id);
           if (known != null) throw await _alreadyRecorded(known);
         }
-        if (isVerdict(e)) _close(input, id);
+        // A 401/403 is about who asks: it says nothing of an earlier press.
+        if (isVerdict(e) && e.statusCode != 401 && e.statusCode != 403) {
+          _close(input, id);
+        }
         rethrow;
       } catch (e) {
         // The web token store could not be opened for the 401 → refresh: the
@@ -192,6 +199,7 @@ class ApiReturnsRepository implements ReturnsRepository {
   void _close(ReturnInput input, String id) {
     _noteIds.closeWhere((saleId) => saleId == input.saleId);
     _pending.closeWhere((key) => key.startsWith('$id|'));
+    _sent.remove(id);
   }
 
   Future<ReturnAlreadyRecorded> _alreadyRecorded(ReturnWithItems note) async {
@@ -249,6 +257,14 @@ class ApiReturnsRepository implements ReturnsRepository {
         await docNumberService?.commitServerIssued(known.ret.cnNo);
         if (!_isOf(known, input)) throw ReturnAlreadyRecorded(known);
         return known.ret;
+      }
+      // Something else was sent under this id and may be recorded. The server
+      // would refuse this one when it is pushed, after the cash went out.
+      if ((_sent[id] ?? const {}).any((what) => what != _whatOf(input))) {
+        throw const PosException(
+          'EARLIER_REFUND_UNCLEAR',
+          'รายการคืนก่อนหน้าของบิลนี้ยังไม่ทราบผล กรุณารอให้ระบบกลับมาออนไลน์ แล้วลองใหม่',
+        );
       }
       final openShift =
           await (db.select(db.shifts)
@@ -459,6 +475,12 @@ class ApiReturnsRepository implements ReturnsRepository {
     input.saleId,
     input.refundMethod,
     input.reason ?? '',
+    for (final i in input.items) '${i.productId}x${i.qty}@${wireMoney(i.price)}',
+  ].join('|');
+
+  /// The parts of a refund the server compares under one id: not the reason.
+  String _whatOf(ReturnInput input) => [
+    input.refundMethod,
     for (final i in input.items) '${i.productId}x${i.qty}@${wireMoney(i.price)}',
   ].join('|');
 

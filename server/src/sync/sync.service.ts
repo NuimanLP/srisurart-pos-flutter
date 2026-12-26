@@ -382,7 +382,7 @@ export class SyncService {
         }[];
         if (rows.length === 0) return null;
         const row = rows[0];
-        if (row.sale_id !== op.saleId) {
+        if (row.sale_id !== op.saleId || row.refund_method !== op.refundMethod) {
           throw new ClientIdReusedException(op.type, id);
         }
 

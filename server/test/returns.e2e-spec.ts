@@ -809,6 +809,19 @@ describe('POST /returns (e2e)', () => {
       expect(await returnCount()).toBe(1);
       expect(await stockOf(testId('p1'))).toBe(stock);
     });
+
+    it('while the first is still running, the other is CLIENT_ID_REUSED too, not OVER_REFUND', async () => {
+      const back = (qty: number) => ({
+        id: returnId,
+        ...credit(testId('s_reuse'), [
+          { productId: testId('p1'), name: 'Oil Filter', qty, price: '85.00' },
+        ]),
+      });
+      const both = await Promise.all([post(back(1)), post(back(2))]);
+      expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(both.find((r) => r.status === 409)!.body.error.code).toBe('CLIENT_ID_REUSED');
+      expect(await returnCount()).toBe(1);
+    });
   });
 
   it('a backoffice device may not credit goods back', async () => {
