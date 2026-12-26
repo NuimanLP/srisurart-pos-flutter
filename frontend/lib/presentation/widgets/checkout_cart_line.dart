@@ -1,7 +1,7 @@
-// CheckoutCartLine — one line of the bill: Thai name and amount on top; part
-// number, unit price and the quantity buttons under them. With a mechanic on
-// the bill the unit price becomes a button (price override). Owned by
-// CheckoutScreen; values in, callbacks out.
+// CheckoutCartLine — one line of the bill: Thai name and amount on top; the
+// English name, part number, unit price and the quantity buttons under them.
+// With a mechanic on the bill the unit price becomes a button (price override).
+// Owned by CheckoutScreen; values in, callbacks out.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +18,18 @@ import 'scan_keys.dart';
 /// The name staff read first: Thai, or the English one when there is no Thai.
 String thaiNameFirst(String? nameTH, String name) =>
     (nameTH ?? '').trim().isEmpty ? name : nameTH!;
+
+/// The English name under the Thai one, or null when it is already on top. The
+/// Thai name is often the kind of part only ("น้ำมันเครื่อง Castrol 1 ลิตร"): the
+/// grade and the model are in the English one.
+String? englishNameUnder(String? nameTH, String name) =>
+    name.trim().isEmpty || thaiNameFirst(nameTH, name).trim() == name.trim()
+    ? null
+    : name;
+
+/// Shown beside a ฿0 price: it can be sold, but is most likely not priced yet.
+// agent ร่าง — owner approval
+const noPriceYet = 'ยังไม่ตั้งราคา';
 
 class CheckoutCartLine extends StatelessWidget {
   const CheckoutCartLine({
@@ -54,6 +66,7 @@ class CheckoutCartLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final muted = TextStyle(fontSize: 13, color: AppTones.of(context).muted);
     final priceControl = !readOnly && (canEditPrice || item.overridden);
+    final english = englishNameUnder(item.nameTH, item.name);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       decoration: BoxDecoration(
@@ -96,6 +109,21 @@ class CheckoutCartLine extends StatelessWidget {
               ),
             ],
           ),
+          if (english != null)
+            Text(
+              english,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: muted,
+            ),
+          if (item.price == 0 && !item.overridden)
+            Text(
+              noPriceYet,
+              style: muted.copyWith(
+                fontWeight: FontWeight.w600,
+                color: AppTones.of(context).warning,
+              ),
+            ),
           if (priceControl && item.partNo != null)
             Text(item.partNo!, style: muted),
           Row(

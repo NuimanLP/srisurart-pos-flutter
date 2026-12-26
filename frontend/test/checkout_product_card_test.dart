@@ -25,6 +25,7 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/checkout_cart_line.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_product_card.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 
@@ -205,6 +206,80 @@ void main() {
         expect(networkUrl(tester, cardImage), '$_base/img/$_tenant/${_key}_t.webp');
       },
     );
+  });
+
+  // Two oils with one Thai name differ only in the English one (test copy with
+  // 386 products, 2026-12-26).
+  testWidgets('card and bill line show the English name under the Thai one, and a missing price', (
+    tester,
+  ) async {
+    ProductRow row(String id, String name, String nameTH, double price) => ProductRow(
+      id: id,
+      partNo: id,
+      name: name,
+      nameTH: nameTH,
+      category: 'น้ำมัน',
+      brand: 'Valvoline',
+      price: price,
+      cost: 0,
+      stock: 5,
+      minStock: 1,
+    );
+    Future<void> pump(ProductRow p) => tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Column(
+            children: [
+              SizedBox(
+                width: 150,
+                height: posCardExtent(TextScaler.noScaling),
+                child: CheckoutProductCard(
+                  product: p,
+                  categoryColor: Colors.green,
+                  qtyInCart: 0,
+                  isFavorite: false,
+                  thumbUrl: null,
+                  previewUrl: null,
+                  onAdd: () {},
+                  onToggleFavorite: () {},
+                ),
+              ),
+              CheckoutCartLine(
+                item: CartLine(
+                  productId: p.id,
+                  partNo: p.partNo,
+                  name: p.name,
+                  nameTH: p.nameTH,
+                  price: p.price,
+                  originalPrice: p.price,
+                  cost: p.cost,
+                  qty: 1,
+                ),
+                product: p,
+                readOnly: false,
+                canEditPrice: false,
+                editingPrice: false,
+                onQty: (_) {},
+                onEditPrice: () {},
+                onCommitPrice: (_) {},
+                onResetPrice: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await pump(row('A', 'Valvoline SynPower 5W-30 1 L', 'น้ำมันเครื่อง Valvoline', 385));
+    expect(find.textContaining('SynPower 5W-30', findRichText: true), findsNWidgets(2));
+    expect(find.textContaining(noPriceYet, findRichText: true), findsNothing);
+
+    // No Thai name: the English one is on top and not repeated.
+    await pump(row('B', 'PINK-', '', 0));
+    expect(find.textContaining('PINK-', findRichText: true), findsNWidgets(2));
+    expect(find.textContaining(noPriceYet, findRichText: true), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a lost picture shows the placeholder, never an error', (tester) async {

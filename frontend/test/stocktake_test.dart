@@ -37,6 +37,7 @@ import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'api_customers_repository_test.dart' show InMemoryTokenStorage;
 import 'support/fake_sync_facade.dart';
+import 'support/key_typing.dart';
 
 /// The real Drift repository, except that [failOn] refuses its adjustment.
 class _FailingRepo extends ProductsRepository {
@@ -431,6 +432,62 @@ void main() {
         expect(await _stock(db, a.id), a.stock + 2);
         expect(await _stock(db, b.id), 0);
         expect(await _stock(db, c.id), c.stock);
+        expect(tester.takeException(), isNull);
+        await db.close();
+      });
+    });
+
+    testWidgets('a scan opens the count box of its product, and is never a '
+        'count', (tester) async {
+      setSize(tester, const Size(1180, 820));
+      final db = AppDatabase(NativeDatabase.memory());
+      await tester.runAsync(() async {
+        await pumpScreen(tester, db);
+        final all = await ProductsRepository(db).getAll();
+        final a = all.first, b = all.last;
+        await openStocktake(tester);
+        String countOf(ProductRow p) =>
+            tester.widget<TextField>(countField(p.id)).controller!.text;
+        Future<void> scan(String code, {int leaked = 0}) async {
+          // The browser puts the first [leaked] characters in the box, before
+          // the burst is known to be a scan.
+          for (final (i, c) in code.split('').indexed) {
+            await typeKeys(tester, c, gap: scannerGap);
+            if (i >= leaked) continue;
+            final v = tester.testTextInput.editingState!['text'] as String;
+            tester.testTextInput.enterText('$v$c');
+          }
+          await typeKeys(tester, '\n');
+          await settle(tester);
+        }
+
+        Future<void> count(String n) async {
+          tester.testTextInput.enterText(n); // into the box with the focus
+          await settle(tester);
+          await keyPause(tester, 1000);
+        }
+
+        await scan(b.partNo); // nothing has the focus
+        expect(countField(a.id), findsNothing);
+        await count('7');
+        expect(countOf(b), '7');
+
+        await scan(a.partNo); // into the count box of b
+        expect(countOf(a), '');
+        await count('3');
+        await scan('8850999321017', leaked: 3); // no such product
+        expect(countOf(a), '3');
+        expect(find.text('ไม่พบรหัส: 8850999321017'), findsOneWidget);
+
+        await scan(b.partNo); // counted already: selected, typing replaces it
+        expect(countOf(b), '7');
+        expect(
+          tester.widget<TextField>(countField(b.id)).controller!.selection,
+          const TextSelection(baseOffset: 0, extentOffset: 1),
+        );
+        await count('9');
+        expect(countOf(b), '9');
+        expect(find.textContaining('นับแล้ว 2 รายการ'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await db.close();
       });
