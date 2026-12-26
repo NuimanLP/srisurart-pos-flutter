@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/errors/pos_exception.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/utils/money.dart';
 import '../../domain/models/aggregates.dart';
@@ -71,9 +72,13 @@ class _UnclearSaleDialogState extends State<UnclearSaleDialog> {
       _done(await widget.resend());
     } catch (e) {
       // Not sent, for whatever reason, says nothing of the first time.
-      if (mounted) {
-        await _check(why: ServerErrorResolver.resolveCounterError(e));
-      }
+      if (!mounted) return;
+      // Its key is used up: by an answer that was lost, and that is asked again
+      // now. It says more than this refusal.
+      final settled = e is PosException && e.code == 'IDEMPOTENCY_KEY_REUSED';
+      await _check(
+        why: settled ? null : ServerErrorResolver.resolveCounterError(e),
+      );
     }
   }
 

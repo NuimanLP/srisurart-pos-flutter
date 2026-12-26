@@ -83,9 +83,16 @@ class ApiSalesRepository implements SalesRepository {
   /// press after a lost reply from becoming a second bill.
   late final UnclearSaleStore _store = UnclearSaleStore(db);
 
-  /// The bill this page is waiting for right now. It has an entry already, but
-  /// is not unclear yet.
-  String? _sending;
+  /// The bills this page is waiting for right now, the question after a lost
+  /// answer included. They have an entry already, but nobody is asked about them
+  /// yet. More than one: the next person may sell while the last one's still runs.
+  final _sending = <String>{};
+
+  void _sent(String id) {
+    _sending.remove(id);
+    // [watchUnclearSales] left it out until now.
+    db.notifyUpdates({TableUpdate.onTable(db.appMeta)});
+  }
 
   /// The bills this page has sent, less those that the server answered: known
   /// from the sending itself, because the entry may be gone by the time somebody
@@ -150,6 +157,7 @@ class ApiSalesRepository implements SalesRepository {
           stored: attempt.again,
         );
       }
+      _sending.add(attempt.id);
       try {
         return await _send(attempt, input);
       } catch (_) {
@@ -167,21 +175,18 @@ class ApiSalesRepository implements SalesRepository {
         if (found.recorded != null) return found.recorded!.sale;
         if (found.why != null) throw PosException('SALE_VOIDED', found.why!);
         rethrow; // not recorded: it is a plain failure
+      } finally {
+        _sent(attempt.id);
       }
     }).whenComplete(_publishUnclear);
   }
 
   /// Sends [attempt], whose entry is on the device.
   Future<SaleRow> _send(UnclearSaleEntry attempt, SaleInput input) async {
-    _sending = attempt.id;
     _unanswered.add(attempt.id);
-    try {
-      final sale = await _sendOnce(attempt, input);
-      _unanswered.remove(attempt.id);
-      return sale;
-    } finally {
-      _sending = null;
-    }
+    final sale = await _sendOnce(attempt, input);
+    _unanswered.remove(attempt.id);
+    return sale;
   }
 
   Future<SaleRow> _sendOnce(UnclearSaleEntry attempt, SaleInput input) async {
@@ -328,7 +333,7 @@ class ApiSalesRepository implements SalesRepository {
   @override
   Future<UnclearSale?> unclearSale({Set<String>? selling}) async {
     final open = (await _store.readAllOrDrop()).where(
-      (e) => e.id != _sending && (selling == null || _sells(e, selling)),
+      (e) => !_sending.contains(e.id) && (selling == null || _sells(e, selling)),
     );
     return open.isEmpty ? null : _unclearOf(open.first);
   }
@@ -336,7 +341,10 @@ class ApiSalesRepository implements SalesRepository {
   @override
   Stream<List<UnclearSale>> watchUnclearSales() => _store.watch().map((all) {
     unawaited(_publishUnclear());
-    return [for (final e in all) _unclearOf(e)];
+    return [
+      for (final e in all)
+        if (!_sending.contains(e.id)) _unclearOf(e),
+    ];
   });
 
   static UnclearSale _unclearOf(UnclearSaleEntry e) {
@@ -445,7 +453,12 @@ class ApiSalesRepository implements SalesRepository {
     } else {
       final again = await _store.sendAgain(id);
       if (again == null) return _check(id); // another tab has ended it since
-      await _send(again, input);
+      _sending.add(id);
+      try {
+        await _send(again, input);
+      } finally {
+        _sent(id);
+      }
     }
     return _resultOf((await _look(id)).$1!);
   }).whenComplete(_publishUnclear);
@@ -463,7 +476,7 @@ class ApiSalesRepository implements SalesRepository {
   /// `ApiShiftsRepository.closeShift` refuses on (08 §11).
   Future<void> _publishUnclear() async {
     try {
-      _open = (await _store.readAll()).any((e) => e.id != _sending);
+      _open = (await _store.readAll()).any((e) => !_sending.contains(e.id));
     } catch (_) {
       _open = true;
     }

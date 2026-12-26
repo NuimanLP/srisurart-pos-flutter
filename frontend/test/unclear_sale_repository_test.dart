@@ -630,6 +630,65 @@ void main() {
       expect((await check(till))!.sale.receiptNo, 'RC-1');
     });
 
+    // `UnclearSaleStore._decode` of the release before (main e4a7e263). It drops
+    // what it cannot read, and the goods could then be sold again.
+    test('a page of the version before can read it, and takes every sending '
+        'for a new one', () async {
+      server
+        ..nextPost = down
+        ..onSettle = down;
+      final till = open();
+      await failure(() => till.saveSale(input(id: 'x')));
+      Future<String> readThere() async {
+        final row = await (db.select(
+          db.appMeta,
+        )..where((t) => t.key.equals('unclear_sale:x'))).getSingle();
+        final json = jsonDecode(row.value) as Map<String, dynamic>;
+        expect(json['id'] as String, 'x');
+        expect(json['key'] as String, server.posts.first.headers['Idempotency-Key']);
+        expect(json['body'] as Map<String, dynamic>, contains('items'));
+        expect(json['cart'] as Map<String, dynamic>?, isNull);
+        expect(json['since'] as String?, isNull); // its wait starts from nothing
+        expect(json['gone'] as bool, isFalse); // it can still arrive
+        return json['send'] as String;
+      }
+
+      final first = await readThere();
+      server.nextPost = down;
+      await failure(() => till.resendUnclearSale('x'));
+      // That page ends an entry only while `send` is what it was when it asked.
+      expect(await readThere(), isNot(first));
+    });
+
+    test('sent again by a page of the version before, and refused here: it '
+        'stays', () async {
+      final answer = Completer<void>();
+      server
+        ..nextPost = (req) async {
+          await answer.future;
+          return FakeSalesServer.error(409, 'INSUFFICIENT_STOCK');
+        }
+        ..onSettle = down;
+      final till = open();
+      final sold = failure(() => till.saveSale(input(id: 'x')));
+      await pumpEventQueue();
+      final row = await (db.select(
+        db.appMeta,
+      )..where((t) => t.key.equals('unclear_sale:x'))).getSingle();
+      await put(
+        jsonEncode({
+          ...(jsonDecode(row.value) as Map)..remove('again'),
+          'id': 'x',
+          'send': 'some-uuid',
+          'gone': false,
+        }),
+      );
+      answer.complete();
+      await sold;
+      expect(till.wasLeftUnclear('x'), isTrue);
+      expect(await till.hasUnclearSale(), isTrue);
+    });
+
     test('cannot be written: nothing is sent', () async {
       await db.customStatement(
         "CREATE TRIGGER full BEFORE INSERT ON app_meta BEGIN SELECT RAISE(ABORT, 'full'); END",

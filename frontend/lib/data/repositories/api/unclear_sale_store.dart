@@ -18,6 +18,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../../core/errors/pos_exception.dart';
+import '../../../core/utils/ids.dart';
 import '../../db/database.dart';
 
 class UnclearSaleEntry {
@@ -119,6 +120,13 @@ class UnclearSaleStore {
             'body': e.body,
             'cart': e.cart,
             'again': e.again,
+            // Only for a page of the release before (#870) that is still open: it
+            // drops an entry without them, and would sell the goods again. `send`
+            // is new for every sending, or it could end one that it never saw.
+            // To be removed one release after this one.
+            'id': e.id,
+            'send': newUuid(),
+            'gone': false,
           }),
         ),
       );
@@ -167,7 +175,8 @@ class UnclearSaleStore {
         key: json['key'] as String,
         body: map(json['body']),
         cart: map(json['cart']),
-        again: json['again'] == true,
+        // Missing: written by that page, which may have sent it again.
+        again: json['again'] != false,
       );
     } catch (_) {
       return null;

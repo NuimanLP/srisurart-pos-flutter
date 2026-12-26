@@ -666,6 +666,93 @@ void main() {
     });
   });
 
+  for (final early in [true, false]) {
+    testWidgets('signed out while the server is asked by itself, and it was not '
+        'recorded; the next person is there ${early ? 'before' : 'after'} the '
+        'answer: told so, and the bill is parked', (tester) async {
+      await run(tester, () async {
+        final answer = Completer<void>();
+        server
+          ..nextPost = lost
+          ..onSettle = (req) async {
+            await answer.future;
+            return server.settle(req);
+          };
+        await sell(tester, a);
+        onSellScreen.value = false;
+        await wait(tester);
+        cart.signedOut();
+        if (early) {
+          onSellScreen.value = true;
+          await wait(tester);
+          expect(dialog, findsNothing);
+          expect(banner, findsNothing);
+        }
+        answer.complete();
+        await wait(tester);
+        if (!early) {
+          onSellScreen.value = true;
+          await wait(tester);
+        }
+        expect(
+          find.textContaining('ขายไม่สำเร็จ (บิล ${baht(a.price)})'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('ไว้ใน "บิลที่พัก" แล้ว'), findsOneWidget);
+        expect(find.textContaining('ในอีกแท็บหนึ่ง'), findsNothing);
+        await press(tester, 'ตกลง');
+        expect(find.textContaining('พัก (1)'), findsOneWidget);
+        expect(cart.state, isEmpty);
+        expect(await ParkedRepository(db).getParked(), hasLength(1));
+        expect(server.settles, hasLength(1));
+      });
+    });
+  }
+
+  testWidgets('signed out while the server is asked by itself, and it cannot '
+      'say: the next person is asked, and nothing is parked', (tester) async {
+    await run(tester, () async {
+      final answer = Completer<void>();
+      server
+        ..nextPost = server.commitThen504
+        ..onSettle = (req) async {
+          await answer.future;
+          return down(req);
+        };
+      await sell(tester, a);
+      onSellScreen.value = false;
+      await wait(tester);
+      cart.signedOut();
+      onSellScreen.value = true;
+      await wait(tester);
+      answer.complete();
+      await wait(tester);
+      expect(dialog, findsOneWidget);
+      await press(tester, 'ไว้ทีหลัง');
+      expect(banner, findsOneWidget);
+      expect(await ParkedRepository(db).getParked(), isEmpty);
+    });
+  });
+
+  testWidgets('"not recorded" was lost, and the bill is sent again: said once, '
+      'without a word about keys', (tester) async {
+    await run(tester, () async {
+      server
+        ..nextPost = lost
+        ..onSettle = (req) async {
+          server.settle(req);
+          return http.Response('', 504);
+        };
+      await sell(tester, a);
+      server.onSettle = null;
+      await press(tester, 'ส่งบิลเดิมอีกครั้ง');
+      expect(find.textContaining('ระบบไม่ได้บันทึกบิลนี้'), findsOneWidget);
+      expect(find.textContaining('ขายใหม่ได้'), findsOneWidget);
+      expect(find.textContaining('คีย์'), findsNothing);
+      expect(bill(), [a.id]);
+    });
+  });
+
   testWidgets('the screen goes away while a put-off bill is asked about, and it '
       'was not recorded: it is given back, and said', (tester) async {
     await run(tester, () async {

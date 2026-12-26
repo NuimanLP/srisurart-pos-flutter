@@ -121,6 +121,12 @@ class CartCubit extends Cubit<List<CartLine>> {
   /// the bill, when nobody knows yet whether it was recorded.
   ({String text, bool sold, UnclearSale? unclear})? saveNote;
 
+  /// Sets [saveNote], and tells the screen that is open by now, if any.
+  void tell(({String text, bool sold, UnclearSale? unclear}) note) {
+    saveNote = note;
+    emit(List.of(state));
+  }
+
   /// These very lines, as the bill they were sent as, when its answer was lost.
   /// They must not be sold before that bill's fate is known, whoever finds it
   /// out: another tab may, and then nothing else on this device tells. The goods

@@ -204,6 +204,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _refreshAfterSale();
       _warn(note.text, info: true);
     } else if (note != null) {
+      unawaited(_refreshParked()); // it may be there now
       unawaited(_sayFailure(_showFailed(note.text, note.unclear)));
     } else if (opened) {
       // Of this cart, or left by a page that was refreshed.
@@ -948,6 +949,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _handleCheckout() async {
     final salesRepo = context.read<SalesRepository>();
     final settingsRepo = context.read<SettingsRepository>();
+    final parkedRepo = context.read<ParkedRepository>();
     final cartCubit = _cart;
     if (_submitting || cartCubit.state.isEmpty) return;
     final subtotal = _subtotal;
@@ -1078,12 +1080,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         text += '\n\n${_takeNotAdded(cartCubit)}';
       }
       if (!mounted) {
-        cartCubit.saveNote = (
-          // agent ร่าง — owner approval (บิล ฿…)
-          text: 'ขายไม่สำเร็จ (บิล ${baht(total)}): $text',
-          sold: false,
-          unclear: unclear,
-        );
+        // agent ร่าง — owner approval (บิล ฿…)
+        text = 'ขายไม่สำเร็จ (บิล ${baht(total)}): $text';
+        // Signed out meanwhile: the cart is gone from the till, not the customer.
+        if (unclear == null && sent != null && !cartCubit.isSaving(cart)) {
+          text = await _giveBack(
+            UnclearSale(sent!.id!, sent),
+            text,
+            cartCubit,
+            parkedRepo,
+          );
+        }
+        cartCubit.tell((text: text, sold: false, unclear: unclear));
         return;
       }
       unawaited(_loadProducts());

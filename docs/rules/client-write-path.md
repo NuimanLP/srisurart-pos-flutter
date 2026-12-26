@@ -38,6 +38,9 @@
   credit…) says nothing of the first request; nor does an entry that another tab removed. A page
   knows that its own send was left without a result from the sending (`wasLeftUnclear`,
   `CartCubit.unclear`), never from the entry being there.
+  Two releases share the entries while an old page is still open, and a page drops an entry that it
+  cannot read (the goods can then be sold twice): a field that the live release reads stays written
+  for one more release (`UnclearSaleStore.write`).
   🔴 The answer "not recorded" can be lost too, and the bill then be kept offline as sold: that
   `sale.create` push takes the key over from the settle (`SyncService.takeSettledKey`). It is safe
   only because a till that did get the answer never queues that bill: `_saveOffline` refuses when
