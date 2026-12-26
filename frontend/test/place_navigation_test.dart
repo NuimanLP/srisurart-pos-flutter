@@ -691,7 +691,8 @@ void main() {
     });
   });
 
-  testWidgets('ช่าง lists who owes money first, largest balance on top', (
+  testWidgets('ช่าง opens on who owes, largest balance on top; a search looks '
+      'through everyone', (
     tester,
   ) async {
     await withApp(
@@ -710,6 +711,20 @@ void main() {
         double y(int i) => tester.getTopLeft(find.text(rows[i].code).first).dy;
         expect(find.byType(MechanicsScreen), findsOneWidget);
         expect(y(2), lessThan(y(1)));
+        expect(find.text(rows[0].code), findsNothing, reason: 'owes nothing');
+
+        final search = find.descendant(
+          of: find.byType(MechanicsScreen),
+          matching: find.byType(TextField),
+        );
+        await tapAndSettle(tester, find.text('มียอดค้าง (2)'));
+        await tester.enterText(search, rows[0].code);
+        await tester.pumpAndSettle();
+        expect(find.text(rows[0].code), findsWidgets);
+        await tester.enterText(search, '');
+        await tester.pumpAndSettle();
+
+        await tapAndSettle(tester, find.text('ทั้งหมด (${rows.length})'));
         expect(y(1), lessThan(y(0)));
       },
     );
