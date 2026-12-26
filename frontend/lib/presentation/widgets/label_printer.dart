@@ -14,6 +14,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/settings_repository.dart';
@@ -315,7 +316,7 @@ class _LabelPrinterState extends State<LabelPrinter> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '🏷 พิมพ์ป้ายราคา · Print Shelf Labels',
+                          'พิมพ์ป้ายราคา',
                           style: theme.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
@@ -396,10 +397,6 @@ class _LabelPrinterState extends State<LabelPrinter> {
                         child: const Text('ยกเลิก'),
                       ),
                       FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.orange,
-                          foregroundColor: AppColors.white,
-                        ),
                         onPressed: _selected.isEmpty ? null : _print,
                         icon: const Icon(Icons.print),
                         label: const Text('พิมพ์ป้ายราคา'),
@@ -443,15 +440,15 @@ class _LabelPrinterState extends State<LabelPrinter> {
               _selChip('ล้าง', () => setState(() => _selected = {})),
               _selChip(
                 searching
-                    ? '⚠ สต็อกต่ำ (ทั้งหมด $lowCount)' // owner-ratified 2026-10-12
-                    : '⚠ สต็อกต่ำ',
+                    ? 'สต็อกต่ำ (ทั้งหมด $lowCount)' // owner-ratified 2026-10-12
+                    : 'สต็อกต่ำ',
                 () => setState(
                   () => _selected = widget.products
                       .where((p) => p.stock <= p.minStock)
                       .map((p) => p.id)
                       .toSet(),
                 ),
-                color: AppColors.warning,
+                color: AppTones.of(context).warning,
               ),
             ],
           ),
@@ -478,7 +475,7 @@ class _LabelPrinterState extends State<LabelPrinter> {
                   child: Container(
                     decoration: BoxDecoration(
                       color: on
-                          ? AppColors.orange.withValues(alpha: 0.1)
+                          ? theme.colorScheme.primary.withValues(alpha: 0.1)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(6),
                     ),
@@ -492,7 +489,7 @@ class _LabelPrinterState extends State<LabelPrinter> {
                         Icon(
                           on ? Icons.check_box : Icons.check_box_outline_blank,
                           size: 18,
-                          color: AppColors.orange,
+                          color: theme.colorScheme.primary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -509,9 +506,9 @@ class _LabelPrinterState extends State<LabelPrinter> {
                               ),
                               Text(
                                 p.partNo,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.orange,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: AppTones.of(context).muted,
                                 ),
                               ),
                             ],
@@ -521,7 +518,6 @@ class _LabelPrinterState extends State<LabelPrinter> {
                           '฿${LabelPrinter.priceText(p.price)}',
                           style: const TextStyle(
                             fontWeight: FontWeight.w800,
-                            color: AppColors.orange,
                           ),
                         ),
                       ],
@@ -578,7 +574,7 @@ class _LabelPrinterState extends State<LabelPrinter> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _colTitle('ตัวอย่างป้าย · Preview', theme),
+          _colTitle('ตัวอย่างป้าย', theme),
           const SizedBox(height: 8),
           Expanded(
             child: printProducts.isEmpty
@@ -640,7 +636,7 @@ class _LabelPrinterState extends State<LabelPrinter> {
         minimumSize: const Size(0, 32),
       ),
       onPressed: onTap,
-      child: Text(label, style: const TextStyle(fontSize: 12)),
+      child: Text(label, style: const TextStyle(fontSize: 13)),
     );
   }
 }

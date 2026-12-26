@@ -101,12 +101,12 @@ class _DeviceEnrolmentDialogState extends State<DeviceEnrolmentDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'กรอกรหัสผูกเครื่องที่เจ้าของร้านออกให้จากระบบ เพื่อเปิดสิทธิ์การขายและบันทึกเงินสดหน้าร้าน (ADR-0004)',
+              'กรอกรหัสผูกเครื่องที่เจ้าของร้านออกให้จากระบบ เพื่อเปิดสิทธิ์การขายและบันทึกเงินสดหน้าร้าน',
               style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
             ),
             const SizedBox(height: 16),
             AppTextField(
-              label: 'รหัสผูกเครื่อง (Enrolment Code)',
+              label: 'รหัสผูกเครื่อง',
               // #462 เจ้าของโปรเจกต์รับรอง 2026-10-07 — เดิม "6 หลัก" ไม่ตรงกับโค้ด 8 ตัวอักษร hex ที่ server ออกจริง
               // (devices.service.ts createIn)
               hint: 'เช่น 3F9A0C1B (8 ตัวอักษร)',

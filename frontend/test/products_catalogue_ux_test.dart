@@ -189,7 +189,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('เลือกทั้งหมด (ทั้งหมด $total)'), findsOneWidget);
-      expect(find.textContaining('⚠ สต็อกต่ำ (ทั้งหมด '), findsOneWidget);
+      expect(find.textContaining('สต็อกต่ำ (ทั้งหมด '), findsOneWidget);
       await db.close();
     });
   });

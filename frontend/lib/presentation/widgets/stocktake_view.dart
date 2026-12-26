@@ -34,6 +34,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/network/server_error_resolver.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../../core/utils/ids.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
@@ -481,8 +482,8 @@ class _StocktakePageState extends State<StocktakePage> {
   }
 
   Color? _stockColor(ProductRow p) => switch (stockLevel(p)) {
-    StockLevel.out => AppColors.error,
-    StockLevel.low => AppColors.warning,
+    StockLevel.out => AppTones.of(context).danger,
+    StockLevel.low => AppTones.of(context).warning,
     StockLevel.ok => null,
   };
 
@@ -503,7 +504,10 @@ class _StocktakePageState extends State<StocktakePage> {
                 ),
                 Text(
                   p.partNo,
-                  style: const TextStyle(color: AppColors.orange, fontSize: 13),
+                  style: TextStyle(
+                    color: AppTones.of(context).muted,
+                    fontSize: 13,
+                  ),
                 ),
                 Text(
                   'ในระบบ ${p.stock}', // agent ร่าง
@@ -552,8 +556,8 @@ class _StocktakePageState extends State<StocktakePage> {
   String _signed(int d) => d > 0 ? '+$d' : (d == 0 ? '0' : '−${-d}');
 
   Color? _diffColor(int? d) => d == null || d == 0
-      ? AppColors.successLight
-      : (d > 0 ? AppColors.navyLight : AppColors.error);
+      ? AppTones.of(context).success
+      : (d > 0 ? null : AppTones.of(context).danger);
 
   // ── Step 3–4: review and apply ─────────────────────────────────────────────
   Widget _review(ThemeData theme, bool isDegraded) {
@@ -589,7 +593,7 @@ class _StocktakePageState extends State<StocktakePage> {
                   key: ValueKey('stocktake-line-${l.product.id}'),
                   contentPadding: EdgeInsets.zero,
                   leading: l.product.id == failedId
-                      ? const Icon(Icons.error, color: AppColors.error)
+                      ? Icon(Icons.error, color: AppTones.of(context).danger)
                       : null,
                   title: Text(l.product.name),
                   subtitle: Text(
@@ -628,9 +632,9 @@ class _StocktakePageState extends State<StocktakePage> {
         _bottomBar(
           theme,
           isDegraded
-              ? const Text(
+              ? Text(
                   'ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้',
-                  style: TextStyle(color: AppColors.error),
+                  style: TextStyle(color: AppTones.of(context).danger),
                 )
               : Text(
                   _applying
@@ -699,7 +703,7 @@ class _StocktakePageState extends State<StocktakePage> {
             for (final l in _applied)
               Text(
                 // agent ร่าง
-                '✓ ${l.product.name} (${l.product.partNo}) → ${l.counted}',
+                '${l.product.name} (${l.product.partNo}) → ${l.counted}',
               ),
           ],
         ],
