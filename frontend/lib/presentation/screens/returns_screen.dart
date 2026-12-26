@@ -29,6 +29,7 @@ import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
+import '../../data/repositories/return_plan.dart' show refundMoney;
 import '../../data/repositories/returns_repository.dart';
 import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/settings_repository.dart';
@@ -72,6 +73,9 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
   // Created in initState/_refreshAll — never inline in build.
   late Future<_ReturnsData> _dataFuture;
 
+  /// Every credit note, as last loaded.
+  List<ReturnWithItems> _notes = const [];
+
   @override
   void initState() {
     super.initState();
@@ -83,6 +87,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     final returnsRepo = context.read<ReturnsRepository>();
     final sales = await salesRepo.getSales();
     final returns = await returnsRepo.getReturns();
+    _notes = returns;
     return (sales: sales, returns: returns);
   }
 
@@ -143,26 +148,18 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
     ];
   }
 
-  double _refundSubtotal(List<ReturnLineInput> items) =>
-      items.fold<double>(0, (s, i) => s + i.price * i.qty);
-
-  double _refundTotal(List<ReturnLineInput> items) {
-    final s = _selected!;
-    final sub = _refundSubtotal(items);
-    final ratio = s.sale.subtotal > 0
-        ? (s.sale.discount) / s.sale.subtotal
-        : 0.0;
-    final disc = round2(sub * ratio);
-    return round2(sub - disc);
-  }
-
-  double _refundDiscount(List<ReturnLineInput> items) {
-    final s = _selected!;
-    final sub = _refundSubtotal(items);
-    final ratio = s.sale.subtotal > 0
-        ? (s.sale.discount) / s.sale.subtotal
-        : 0.0;
-    return round2(sub * ratio);
+  ({double subtotal, double discount, double total}) _refundMoney(
+    List<ReturnLineInput> items,
+  ) {
+    final sale = _selected!.sale;
+    return refundMoney(
+      sale: sale,
+      items: items,
+      earlier: [
+        for (final n in _notes)
+          if (n.ret.saleId == sale.id) n.ret,
+      ],
+    );
   }
 
   Future<void> _submit(Map<String, int> refunded) async {
@@ -182,7 +179,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
       );
       if (!ok) return;
     }
-    final total = _refundTotal(items);
+    final total = _refundMoney(items).total;
     if (!mounted) return;
     final ok = await showConfirm(
       context,
@@ -336,12 +333,14 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
           onTopOf: onTopOf,
         ),
       );
-      ReturnRow cn;
+      ReturnWithItems cn;
       try {
-        cn = await create();
+        cn = _cnFromRow(await create(), items);
       } on ReturnAlreadyRecorded catch (e) {
         if (!mounted) return;
-        cn = await _moreGivenBack(e.note) ? await create(onTopOf: e.note.id) : e.note;
+        cn = await _moreGivenBack(e.note)
+            ? _cnFromRow(await create(onTopOf: e.note.id), items)
+            : e.cn;
       }
       if (!mounted) return;
       setState(() {
@@ -351,7 +350,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
         _reasonCtl.text = '';
       });
       _refreshAll();
-      await _showCreditNote(_cnFromRow(cn, items));
+      await _showCreditNote(cn);
     } catch (e) {
       if (mounted) _toast('เกิดข้อผิดพลาด: ${_msg(e)}');
     } finally {
@@ -373,8 +372,9 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
         content: Text(
           // agent ร่าง — owner approval
           'ใบลดหนี้เลขที่ ${note.cnNo}\n'
-          'ยอดคืน ${baht(note.refundTotal)} (${note.refundMethod})\n\n'
-          'ถ้ายังไม่ได้คืนเงินให้ลูกค้า ให้คืนตามใบลดหนี้นี้',
+          'ยอดคืน ${baht(note.refundTotal)} (${note.refundMethod})'
+          // Nothing is paid out when it comes off the mechanic's tab.
+          '${note.refundMethod == 'หักจากเครดิต' ? '' : '\n\nถ้ายังไม่ได้คืนเงินให้ลูกค้า ให้คืนตามใบลดหนี้นี้'}',
         ),
         actions: [
           TextButton(
@@ -505,9 +505,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
                       onMethod: (m) => setState(() => _refundMethod = m),
                       onReason: (r) => _reason = r,
                       refundItems: _refundItems,
-                      refundSubtotal: _refundSubtotal,
-                      refundDiscount: _refundDiscount,
-                      refundTotal: _refundTotal,
+                      refundMoney: _refundMoney,
                       onSubmit: _submit,
                       onVoid: _voidWholeBill,
                       onVoidOffline: () => _voidSaleOffline(_selected!),
@@ -1044,9 +1042,10 @@ class _RefundDetail extends StatefulWidget {
   final ValueChanged<String> onMethod;
   final ValueChanged<String> onReason;
   final List<ReturnLineInput> Function() refundItems;
-  final double Function(List<ReturnLineInput>) refundSubtotal;
-  final double Function(List<ReturnLineInput>) refundDiscount;
-  final double Function(List<ReturnLineInput>) refundTotal;
+  final ({double subtotal, double discount, double total}) Function(
+    List<ReturnLineInput>,
+  )
+  refundMoney;
   final Future<void> Function(Map<String, int>) onSubmit;
   final Future<void> Function(Map<String, int>) onVoid;
   final VoidCallback onVoidOffline;
@@ -1064,9 +1063,7 @@ class _RefundDetail extends StatefulWidget {
     required this.onMethod,
     required this.onReason,
     required this.refundItems,
-    required this.refundSubtotal,
-    required this.refundDiscount,
-    required this.refundTotal,
+    required this.refundMoney,
     required this.onSubmit,
     required this.onVoid,
     required this.onVoidOffline,
@@ -1101,9 +1098,9 @@ class _RefundDetailState extends State<_RefundDetail> {
         final refundedLoaded = snap.connectionState == ConnectionState.done;
 
         final items = widget.refundItems();
-        final sub = widget.refundSubtotal(items);
-        final disc = widget.refundDiscount(items);
-        final total = widget.refundTotal(items);
+        final (subtotal: sub, discount: disc, :total) = widget.refundMoney(
+          items,
+        );
 
         final methods = <String>[
           'เงินสด',

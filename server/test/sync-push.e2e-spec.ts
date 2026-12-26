@@ -533,6 +533,13 @@ describe('POST /sync/push (e2e)', () => {
         response: { id: testId('cp_s2'), amount: '500.00', balanceAfter: firstCp.response.balanceAfter },
       });
 
+      // The same id with another refund method is another credit note, as on `POST /returns`.
+      const other = await push({
+        outboxRemaining: 0,
+        ops: [{ ...ret, opId: testId('op_s2_ret_m'), idempotencyKey: 'k_s2_ret_m', payload: { ...retPayload, refundMethod: 'โอน' } }],
+      });
+      expect(other.body.data.results[0]).toMatchObject({ status: 'rejected', code: 'CLIENT_ID_REUSED' });
+
       // Unknown ids + the same bad bodies: the parser's refusal, as before.
       const fresh = await push({
         outboxRemaining: 0,

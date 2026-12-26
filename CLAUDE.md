@@ -157,7 +157,9 @@ idiomatic replacement for the JS snapshot/rollback):
   clamp-to-0 on sale; underflow throws); `pointsGranted = (total/10).floor()`; update customer
   spend+points and mechanic stats (credit when `paymentMethod == เครดิตช่าง`).
 - **createReturn** — over-refund guard (qty ≤ sold − already-refunded); proportional
-  discount/points/mechanic reversal; credit-balance reduced ONLY for `หักจากเครดิต`; auto-void
+  discount/points/mechanic reversal — the discount is counted over all credit notes of the
+  bill together (`refundMoney` = the server's `refundAmounts`; departs from db.js), so a bill
+  given back piece by piece adds up to the bill; credit-balance reduced ONLY for `หักจากเครดิต`; auto-void
   the parent sale on full return.
 - **receivePO** — weighted-average cost `round2((oldQty·oldCost + newQty·newCost)/total)`.
 - **openShift** — deliberately departs from db.js here (its "same day → return the open

@@ -831,6 +831,64 @@ void main() {
         });
       }
 
+      // 1 back in cash read 502; what the server made of it is not known.
+      for (final (what, method, qty, queued) in [
+        ('another method', 'โอน', 1, false),
+        ('other goods', 'เงินสด', 2, false),
+        ('only another reason', 'เงินสด', 1, true),
+      ]) {
+        test('unclear, then $what with no connection: '
+            '${queued ? 'queued' : 'refused, nothing written'}', () async {
+          var online = true;
+          final repo = offlineRepo((_) async {
+            if (!online) throw http.ClientException('socket dropped');
+            return http.Response(_err('BAD_GATEWAY', 'x'), 502);
+          });
+          await seedDevice();
+          await openShift();
+          await expectLater(repo.createReturn(oneBack), throwsA(isA<PosException>()));
+          online = false;
+          final before = await stock();
+          Future<ReturnRow> changed() => repo.createReturn(
+            ReturnInput(
+              saleId: oneBack.saleId,
+              refundMethod: method,
+              reason: 'อื่นๆ',
+              items: [
+                ReturnLineInput(
+                  productId: 'tp1',
+                  name: 'Brake Pad',
+                  qty: qty,
+                  price: 100,
+                  originalQty: 5,
+                ),
+              ],
+            ),
+          );
+          if (queued) {
+            await changed();
+            expect(await ops(), hasLength(1));
+            return;
+          }
+          // Once by the dropped connection, once more with the till offline.
+          for (var press = 0; press < 2; press++) {
+            await expectLater(
+              changed(),
+              throwsA(
+                isA<PosException>().having(
+                  (e) => e.code,
+                  'code',
+                  'EARLIER_REFUND_UNCLEAR',
+                ),
+              ),
+            );
+          }
+          expect(await ops(), isEmpty);
+          expect(await db.select(db.returns).get(), isEmpty);
+          expect(await stock(), before);
+        });
+      }
+
       test('the answer is lost: it is not refunded again offline', () async {
         final repo = offlineRepo((_) async {
           await pulled();

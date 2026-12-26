@@ -39,7 +39,17 @@ void main() {
       final qty = ((body['items'] as List).single as Map)['qty'] as int;
       Map<String, dynamic>? note() =>
           server.returns.where((r) => r['id'] == body['id']).firstOrNull;
-      if (note() == null) {
+      if (note() case final made?) {
+        final same =
+            made['refundMethod'] == body['refundMethod'] &&
+            ((made['items'] as List).single as Map)['qty'] == qty;
+        if (!same) {
+          return FakeHistoryServer.json(409, {
+            'status': 'error',
+            'error': {'code': 'CLIENT_ID_REUSED', 'message': 'x'},
+          });
+        }
+      } else {
         final back = server.returns.fold(
           0,
           (n, r) => n + ((r['items'] as List).single['qty'] as int),
@@ -51,7 +61,10 @@ void main() {
           });
         }
         server.giveBack(body['id'] as String, 'one', DateTime.now(), qty: qty);
-        note()!['cnNo'] = 'CN-${server.returns.length}';
+        note()!
+          ..['cnNo'] = 'CN-${server.returns.length}'
+          ..['refundMethod'] = body['refundMethod']
+          ..['reason'] = body['reason'];
       }
       if (loseAnswer) {
         loseAnswer = false;
@@ -188,6 +201,60 @@ void main() {
     await press(tester, submit);
     await press(tester, submit);
     expect(dialog, findsNothing);
+    expect(find.text('พิมพ์ใบลดหนี้'), findsOneWidget);
+    expect(find.textContaining('CN-1'), findsWidgets);
+    expect(server.returns, hasLength(1));
+  });
+
+  // Before the pull the server is the one that knows the first note.
+  for (final pulled in [false, true]) {
+    for (final (what, change) in [
+      ('the method', (WidgetTester t) => tap(t, find.text('โอน').first)),
+      ('the goods', (WidgetTester t) => tap(t, find.text('+'))),
+    ]) {
+      testWidgets('$what changed after the error${pulled ? ', note pulled' : ''}: '
+          'still asks, and makes no second note', (tester) async {
+        await show(tester);
+        await chooseOne(tester);
+        await press(tester, submit);
+        expect(server.returns, hasLength(1));
+        if (pulled) await pull(tester);
+
+        await change(tester);
+        await press(tester, find.textContaining(RegExp(r'คืน \d รายการ')));
+        expect(dialog, findsOneWidget);
+        expect(find.textContaining('CN-1'), findsOneWidget);
+        expect(server.returns, hasLength(1));
+
+        // The note as it was made, not what was asked for now.
+        await tap(tester, find.text('เปิดใบลดหนี้'));
+        expect(find.text('พิมพ์ใบลดหนี้'), findsOneWidget);
+        expect(find.textContaining('฿107'), findsWidgets);
+        expect(server.returns, hasLength(1));
+      });
+    }
+  }
+
+  testWidgets('the method changed, and the customer gives back more', (
+    tester,
+  ) async {
+    await show(tester);
+    await chooseOne(tester);
+    await press(tester, submit);
+    await tap(tester, find.text('โอน').first);
+    await press(tester, submit);
+    await tap(tester, find.text('ลูกค้าคืนเพิ่มอีก'));
+    expect(find.textContaining('CN-2'), findsWidgets);
+    expect(server.returns.map((r) => r['refundMethod']), ['เงินสด', 'โอน']);
+  });
+
+  testWidgets('only the reason changed: the first note', (tester) async {
+    await show(tester);
+    await chooseOne(tester);
+    await press(tester, submit);
+    await tester.enterText(find.byType(TextField).last, 'ชำรุด');
+    await settle(tester);
+    await press(tester, submit);
     expect(find.text('พิมพ์ใบลดหนี้'), findsOneWidget);
     expect(find.textContaining('CN-1'), findsWidgets);
     expect(server.returns, hasLength(1));
