@@ -37,7 +37,8 @@ class UnclearSaleEntry {
   /// False: the server said that it has no such bill. The entry stays all the
   /// same, because a request that is still on its way can arrive after that
   /// answer: the next sale goes out under this SAME id and key, whatever is on
-  /// it, so the server can record only one of the two.
+  /// it, so the server can record only one of the two. (Offline only for the
+  /// same goods: see `ApiSalesRepository._claim`.)
   final bool unclear;
 
   UnclearSaleEntry released() => UnclearSaleEntry(
@@ -82,9 +83,10 @@ class UnclearSaleStore {
     }
   }
 
+  /// An unreadable entry counts: it was one.
   Future<bool> isUnclear() async {
     final value = await _value().getSingleOrNull();
-    return value != null && (_decode(value.value)?.unclear ?? false);
+    return value != null && (_decode(value.value)?.unclear ?? true);
   }
 
   Stream<UnclearSaleEntry?> watch() => _value().watchSingleOrNull().map(
@@ -116,6 +118,13 @@ class UnclearSaleStore {
         if ((await read())?.id != id) return;
         next == null ? await remove() : await write(next);
       });
+
+  /// Marks [e] unclear again, unless the entry is another bill's by now: an
+  /// entry gives way only when its bill was settled, so [e] then is, too.
+  Future<void> reopen(UnclearSaleEntry e) => db.transaction(() async {
+    final now = await read();
+    if (now == null || now.id == e.id) await write(e);
+  });
 
   SimpleSelectStatement<$AppMetaTable, AppMetaRow> _value() =>
       db.select(db.appMeta)..where((t) => t.key.equals(appMetaKey));

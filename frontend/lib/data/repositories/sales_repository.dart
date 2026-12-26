@@ -41,6 +41,10 @@ class SalesRepository {
   /// locally in one transaction and never parks one.
   bool get hasParkedAttempt => false;
 
+  /// [hasParkedAttempt] as the device has it stored, whichever tab or page put
+  /// it there; a read that fails counts as yes.
+  Future<bool> hasUnclearSale() async => false;
+
   /// The bill whose result is unknown, or null. While there is one, [saveSale]
   /// refuses every other bill that could be the same goods again; [selling]
   /// asks for a bill with these products. The Drift build never has one: it

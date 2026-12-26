@@ -82,7 +82,7 @@ class _ParkedSales extends SalesRepository {
   _ParkedSales(super.db, {required this.parked});
   final bool parked;
   @override
-  bool get hasParkedAttempt => parked;
+  Future<bool> hasUnclearSale() async => parked;
 }
 
 void main() {

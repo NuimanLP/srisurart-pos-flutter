@@ -32,6 +32,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
@@ -193,6 +194,11 @@ class ApiSalesRepository implements SalesRepository {
         rethrow;
       }
 
+      if (before != null && _isOtherBill(res, input)) {
+        await _store.reopen(attempt);
+        throw _unclearRefusal;
+      }
+
       // 🔴 The entry goes in the transaction that writes the bill. If the patch
       // throws, the bill is committed but the counter still sees a failure, so
       // it is exactly as unresolved as after a lost socket.
@@ -218,7 +224,10 @@ class ApiSalesRepository implements SalesRepository {
   ///    it first ([checkUnclearSale], [queueUnclearSale]);
   ///  - released (the server had no such bill) → this bill under that pair, so a
   ///    late first request and this one cannot both be recorded: the loser gets
-  ///    `409 IDEMPOTENCY_KEY_REUSED`.
+  ///    `409 IDEMPOTENCY_KEY_REUSED`. Once the server has dropped the key (24 h)
+  ///    it knows the bill by its id and total only: [_isOtherBill] catches that.
+  ///    `/sync/push` cannot tell the two apart either, and its reply is not seen
+  ///    here, so offline only the same goods go under the released pair.
   Future<(UnclearSaleEntry, UnclearSaleEntry?)> _claim(
     SaleInput input, {
     required bool offline,
@@ -234,15 +243,15 @@ class ApiSalesRepository implements SalesRepository {
           if (_mustSettleFirst(before, {
             for (final i in input.items) i.productId,
           }, offline: offline)) {
-            throw const PosException(
-              'SALE_UNCLEAR',
-              // agent ร่าง — owner approval
-              'ยังไม่รู้ว่าบิลก่อนหน้านี้บันทึกแล้วหรือยัง '
-                  'กรุณาตรวจสอบบิลนั้นก่อนขายต่อ',
-            );
+            throw _unclearRefusal;
           }
         }
-        final free = before != null && !before.unclear ? before : null;
+        final free =
+            before != null &&
+                !before.unclear &&
+                (!offline || mapEquals(_goods(before.body), _goodsOf(input)))
+            ? before
+            : null;
         final id = free?.id ?? newUuid();
         final next = UnclearSaleEntry(
           id: id,
@@ -269,6 +278,35 @@ class ApiSalesRepository implements SalesRepository {
     }
   }
 
+  static const _unclearRefusal = PosException(
+    'SALE_UNCLEAR',
+    // agent ร่าง — owner approval
+    'ยังไม่รู้ว่าบิลก่อนหน้านี้บันทึกแล้วหรือยัง กรุณาตรวจสอบบิลนั้นก่อนขายต่อ',
+  );
+
+  /// Whether the server answered with a bill of other goods than [input]'s: an
+  /// earlier one under the same id with, by chance, the same total. The stock
+  /// movements are the reply's only quantities; without them there is no telling.
+  static bool _isOtherBill(Map<String, dynamic> res, SaleInput input) {
+    final moved = res['movements'];
+    if (moved is! List || moved.isEmpty) return false;
+    return !mapEquals({
+      for (final m in moved) '${m['productId']}': -(m['delta'] as int),
+    }, _goodsOf(input));
+  }
+
+  static Map<String, int> _goods(Map<String, dynamic> body) =>
+      _goodsOf(_inputFromWire(body));
+
+  /// Product id → quantity.
+  static Map<String, int> _goodsOf(SaleInput input) {
+    final goods = <String, int>{};
+    for (final i in input.items) {
+      goods.update(i.productId, (n) => n + i.qty, ifAbsent: () => i.qty);
+    }
+    return goods;
+  }
+
   /// Offline the shop goes on selling, but not the goods of the unclear bill:
   /// those would be the second bill for them.
   static bool _mustSettleFirst(
@@ -289,7 +327,7 @@ class ApiSalesRepository implements SalesRepository {
   ) async {
     // The pair is taken: an earlier request under it did arrive.
     if (e.code == 'IDEMPOTENCY_KEY_REUSED' || e.code == 'SALE_ID_REUSED') {
-      return _store.write(attempt);
+      return _store.reopen(attempt);
     }
     if (!isVerdict(e)) return;
     // Turned away at the door (session, device), before the bill was looked at.
@@ -308,6 +346,15 @@ class ApiSalesRepository implements SalesRepository {
         attempt.id,
         before != null && before.unclear ? before : attempt.released(),
       );
+
+  @override
+  Future<bool> hasUnclearSale() async {
+    try {
+      return await _store.isUnclear();
+    } catch (_) {
+      return true;
+    }
+  }
 
   @override
   Future<UnclearSale?> unclearSale({Set<String>? selling}) async {
@@ -405,11 +452,7 @@ class ApiSalesRepository implements SalesRepository {
   /// button and the status pill count it as unsent — the same rule
   /// `ApiShiftsRepository.closeShift` refuses on (08 §11).
   Future<void> _publishUnclear() async {
-    try {
-      _hasUnclear = await _store.isUnclear();
-    } catch (_) {
-      return; // told of by the sell screen or the next sale
-    }
+    _hasUnclear = await hasUnclearSale();
     _sync?.setParkedWrites(_hasUnclear ? 1 : 0);
   }
 
