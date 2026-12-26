@@ -50,7 +50,8 @@ class BillsScreen extends StatefulWidget {
 class _BillsScreenState extends State<BillsScreen> {
   _Period _period = _Period.today;
   DateTime? _pickedDay;
-  String _search = '';
+  /// Kept here: turning the iPad builds the search box anew.
+  final _search = TextEditingController();
   BillEntry? _selected;
 
   /// The days the list on screen was loaded for: a till left open past midnight
@@ -59,6 +60,7 @@ class _BillsScreenState extends State<BillsScreen> {
   BillList? _list;
   Object? _error;
   int _loadNo = 0;
+  bool _loading = false;
 
   SyncFacade? _sync;
   StreamSubscription<SyncStatus>? _syncSub;
@@ -74,7 +76,7 @@ class _BillsScreenState extends State<BillsScreen> {
     } on ProviderNotFoundException {
       // Screen tests.
     }
-    _wasAway = _sync?.currentStatus == SyncStatus.degraded;
+    _wasAway = _sync != null && _sync!.currentStatus != SyncStatus.online;
     _syncSub = _sync?.status.listen((status) {
       if (status == SyncStatus.degraded) _wasAway = true;
       if (status == SyncStatus.online && _wasAway) {
@@ -88,6 +90,7 @@ class _BillsScreenState extends State<BillsScreen> {
   @override
   void dispose() {
     _syncSub?.cancel();
+    _search.dispose();
     super.dispose();
   }
 
@@ -113,6 +116,7 @@ class _BillsScreenState extends State<BillsScreen> {
       _from = days.from;
       _to = days.to;
       _error = null;
+      _loading = true;
       if (!keepList) _list = null;
     });
     try {
@@ -123,6 +127,7 @@ class _BillsScreenState extends State<BillsScreen> {
       );
       if (!mounted || loadNo != _loadNo) return;
       setState(() {
+        _loading = false;
         _list = list;
         final id = _selected?.bill.sale.id;
         _selected =
@@ -132,6 +137,7 @@ class _BillsScreenState extends State<BillsScreen> {
     } catch (e) {
       if (!mounted || loadNo != _loadNo) return;
       setState(() {
+        _loading = false;
         _error = e;
         _list = null;
       });
@@ -176,7 +182,7 @@ class _BillsScreenState extends State<BillsScreen> {
   }
 
   List<BillEntry> _matching(List<BillEntry> bills) {
-    final q = _search.trim().toLowerCase();
+    final q = _search.text.trim().toLowerCase();
     if (q.isEmpty) return bills;
     bool has(String? v) => (v ?? '').toLowerCase().contains(q);
     return [
@@ -260,7 +266,9 @@ class _BillsScreenState extends State<BillsScreen> {
                       minWidth: 48,
                       minHeight: 48,
                     ),
-                    onPressed: () => _load(askServer: true),
+                    onPressed: _loading
+                        ? null
+                        : () => _load(keepList: true, askServer: true),
                   ),
                 ],
               ),
@@ -292,7 +300,8 @@ class _BillsScreenState extends State<BillsScreen> {
               SearchField(
                 // agent ร่าง — owner approval
                 hint: 'เลขที่บิล / ชื่อลูกค้า / ชื่อช่าง',
-                onChanged: (q) => setState(() => _search = q),
+                controller: _search,
+                onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: 8),
               Text(
@@ -352,7 +361,7 @@ class _BillsScreenState extends State<BillsScreen> {
   }
 
   Widget _nothing() {
-    final searching = _search.trim().isNotEmpty;
+    final searching = _search.text.trim().isNotEmpty;
     // agent ร่าง — owner approval
     return EmptyState(
       icon: searching ? Icons.search_off : Icons.receipt_long,

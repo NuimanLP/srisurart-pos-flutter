@@ -184,7 +184,10 @@ class ApiBillsRepository extends BillsRepository {
     final sale = s.bill.sale;
     return BillEntry(
       SaleWithItems(
-        sale.copyWith(voided: sale.voided || l.bill.sale.voided),
+        sale.copyWith(
+          voided: sale.voided || l.bill.sale.voided,
+          voidReason: Value(sale.voidReason ?? l.bill.sale.voidReason),
+        ),
         s.bill.items,
       ),
       returned: {

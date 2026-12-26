@@ -103,6 +103,7 @@ void main() {
             paymentMethod: 'เงินสด',
             date: date,
             voided: Value(voided),
+            voidReason: Value(voided ? 'ลูกค้าเปลี่ยนใจ' : null),
           ),
         );
     await db
@@ -238,6 +239,7 @@ void main() {
     expect(ids(list), ['offline', 'voidedHere', 'returnedHere']);
     expect(list.bills.map((b) => b.notOnServer), [true, false, false]);
     expect(list.bills[1].bill.sale.voided, isTrue);
+    expect(list.bills[1].bill.sale.voidReason, 'ลูกค้าเปลี่ยนใจ');
     expect(list.bills[1].bill.sale.total, 900.25, reason: 'server figures');
     expect(list.bills[2].returnedQty, 2);
   });

@@ -152,6 +152,28 @@ void main() {
 
   Finder card(String id) => find.byKey(Key('bill-$id'));
 
+  testWidgets('turning the iPad keeps the search text and its filter', (
+    t,
+  ) async {
+    await pump(
+      t,
+      _FakeBills([
+        entry(_sale('a', date: at(0, 9), mechanic: 'บอย')),
+        entry(_sale('b', date: at(0, 8))),
+      ]),
+    );
+    await t.enterText(find.byType(TextField), 'บอย');
+    await t.pumpAndSettle();
+    expect(card('b'), findsNothing);
+    t.view.physicalSize = _portrait;
+    await t.pumpAndSettle();
+    expect(card('b'), findsNothing);
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      'บอย',
+    );
+  });
+
   testWidgets('opens on today; the other days are one tap away', (t) async {
     final repo = _FakeBills([
       entry(_sale('now', date: at(0, 0))),
