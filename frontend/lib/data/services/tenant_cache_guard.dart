@@ -126,6 +126,6 @@ class TenantCacheGuard {
   /// goods could be sold a second time when the shop signs in here again.
   Future<bool> hasLocalWork() async =>
       await db.hasUnsentWork() ||
-      await UnclearSaleStore(db).isUnclear() ||
+      await UnclearSaleStore(db).exists() ||
       (await (db.select(db.parkedSales)..limit(1)).get()).isNotEmpty;
 }

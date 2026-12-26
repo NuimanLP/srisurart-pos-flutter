@@ -5,8 +5,11 @@
 // that writes the bill into the cache: whenever the page dies in between, the
 // next one still knows that a bill may exist, and under which id.
 //
+// 🔴 One id is one body, for ever. An entry is never handed to another cart: it
+// ends when its bill is recorded or surely not, and the next bill has a new id.
+//
 // A tenant switch deletes it with the rest of AppMeta, and is refused while
-// [UnclearSaleEntry.unclear] (`TenantCacheGuard.hasLocalWork`).
+// there is one (`TenantCacheGuard.hasLocalWork`).
 
 import 'dart:convert';
 
@@ -20,8 +23,8 @@ class UnclearSaleEntry {
     required this.id,
     required this.key,
     required this.body,
+    required this.sentAt,
     this.cart,
-    this.unclear = true,
   });
 
   /// The bill id and `Idempotency-Key` it was sent under.
@@ -31,23 +34,14 @@ class UnclearSaleEntry {
   /// The request body, exactly as sent.
   final Map<String, dynamic> body;
 
+  /// When it was last sent.
+  final DateTime sentAt;
+
   /// The cart as a parked bill's payload, to give it back to the cashier.
   final Map<String, dynamic>? cart;
 
-  /// False: the server said that it has no such bill. The entry stays all the
-  /// same, because a request that is still on its way can arrive after that
-  /// answer: the next sale goes out under this SAME id and key, whatever is on
-  /// it, so the server can record only one of the two. (Offline only for the
-  /// same goods: see `ApiSalesRepository._claim`.)
-  final bool unclear;
-
-  UnclearSaleEntry released() => UnclearSaleEntry(
-    id: id,
-    key: key,
-    body: body,
-    cart: cart,
-    unclear: false,
-  );
+  UnclearSaleEntry sentAgain(DateTime at) =>
+      UnclearSaleEntry(id: id, key: key, body: body, sentAt: at, cart: cart);
 }
 
 class UnclearSaleStore {
@@ -78,16 +72,14 @@ class UnclearSaleStore {
     try {
       return await read();
     } on PosException {
-      await remove();
+      await (db.delete(db.appMeta)..where((t) => t.key.equals(appMetaKey)))
+          .go();
       rethrow;
     }
   }
 
-  /// An unreadable entry counts: it was one.
-  Future<bool> isUnclear() async {
-    final value = await _value().getSingleOrNull();
-    return value != null && (_decode(value.value)?.unclear ?? true);
-  }
+  /// Whether there is one, readable or not.
+  Future<bool> exists() async => await _value().getSingleOrNull() != null;
 
   Stream<UnclearSaleEntry?> watch() => _value().watchSingleOrNull().map(
     (row) => row == null ? null : _decode(row.value),
@@ -102,29 +94,23 @@ class UnclearSaleStore {
             'id': e.id,
             'key': e.key,
             'body': e.body,
+            'sentAt': e.sentAt.toIso8601String(),
             'cart': e.cart,
-            'unclear': e.unclear,
           }),
         ),
       );
 
-  Future<void> remove() =>
-      (db.delete(db.appMeta)..where((t) => t.key.equals(appMetaKey))).go();
-
-  /// Replaces the entry (null: removes it), but only while it is still the one
-  /// for bill [id]: another tab may have settled that and gone on.
-  Future<void> settle(String id, UnclearSaleEntry? next) =>
+  /// Removes the entry, but only while it is still the one for bill [id] — and,
+  /// with [sentAt], was not sent again since: another tab may have done either.
+  /// False: it was left.
+  Future<bool> settle(String id, {DateTime? sentAt}) =>
       db.transaction(() async {
-        if ((await read())?.id != id) return;
-        next == null ? await remove() : await write(next);
+        final e = await read();
+        if (e?.id != id || (sentAt != null && e!.sentAt != sentAt)) return false;
+        await (db.delete(db.appMeta)..where((t) => t.key.equals(appMetaKey)))
+            .go();
+        return true;
       });
-
-  /// Marks [e] unclear again, unless the entry is another bill's by now: an
-  /// entry gives way only when its bill was settled, so [e] then is, too.
-  Future<void> reopen(UnclearSaleEntry e) => db.transaction(() async {
-    final now = await read();
-    if (now == null || now.id == e.id) await write(e);
-  });
 
   SimpleSelectStatement<$AppMetaTable, AppMetaRow> _value() =>
       db.select(db.appMeta)..where((t) => t.key.equals(appMetaKey));
@@ -136,8 +122,8 @@ class UnclearSaleStore {
         id: json['id'] as String,
         key: json['key'] as String,
         body: json['body'] as Map<String, dynamic>,
+        sentAt: DateTime.parse(json['sentAt'] as String),
         cart: json['cart'] as Map<String, dynamic>?,
-        unclear: json['unclear'] as bool,
       );
     } catch (_) {
       return null;

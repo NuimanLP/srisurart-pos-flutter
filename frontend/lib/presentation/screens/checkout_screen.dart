@@ -97,8 +97,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   // No shift is open and this build refuses a sale without one.
   bool _blockedByNoShift = false;
   StreamSubscription<bool>? _noShiftSub;
-  // A bill was sent and its answer was lost (API build), and it has been put
-  // off: the banner. [_settling] while it is being asked about.
+  // A bill was sent and its answer was lost (API build). [_settling] while it
+  // is being asked about.
   UnclearSale? _unclear;
   StreamSubscription<UnclearSale?>? _unclearSub;
   bool _settling = false;
@@ -1156,13 +1156,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// Says [text], a failed sale — or, when that did not say whether the bill
   /// was recorded, finds out.
   Future<void> _failed(String text) async {
-    if (!await _settleUnclear(why: text) && mounted) await _alert(text);
+    if (!await _settleUnclear() && mounted) await _alert(text);
   }
 
   /// Finds out about the bill whose result is unknown, when there is one that
   /// stands in the way of [selling] (null: of anything). True when there was,
   /// whatever became of it: the caller stops, and the cashier starts again.
-  Future<bool> _settleUnclear({String? why, Set<String>? selling}) async {
+  Future<bool> _settleUnclear({Set<String>? selling}) async {
     if (_settling) return true;
     _settling = true;
     final sales = context.read<SalesRepository>();
@@ -1186,19 +1186,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
 
       Future<SaleWithItems?> check() => ask(sales.checkUnclearSale);
-      Future<SaleWithItems?> queue() => ask(sales.queueUnclearSale);
+      Future<SaleWithItems?> resend() => ask(sales.resendUnclearSale);
       final result = await showDialog<UnclearSaleResult>(
         context: context,
         barrierDismissible: false,
-        builder: (_) =>
-            UnclearSaleDialog(sale: open, check: check, queue: queue),
+        builder: (_) => UnclearSaleDialog(
+          sale: open,
+          check: check,
+          resend: resend,
+          isSettled: () async => !await sales.hasUnclearSale(),
+        ),
       );
       if (!mounted) return true;
       final bill = result?.recorded;
       if (bill != null) {
         await _unclearRecorded(open, bill);
       } else if (result != null) {
-        await _unclearNotRecorded(open, why);
+        await _unclearNotRecorded(open, result.why);
       } else if (open.input.cart != null && _holdsInput(open.input)) {
         // Put off: kept with the open question, not in the cart, where it could
         // be changed, parked or sold beside it.
@@ -1219,7 +1223,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _unclearRecorded(UnclearSale open, SaleWithItems bill) async {
     final settingsRepo = context.read<SettingsRepository>();
-    final parkedRepo = context.read<ParkedRepository>();
     final sale = bill.sale;
     // agent ร่าง — owner approval (both notices)
     final done = 'บิล ${sale.receiptNo} ${baht(sale.total)} บันทึกแล้ว';
@@ -1230,13 +1233,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _warn('$done\nถ้าของในตะกร้านี้เป็นชุดเดียวกัน อย่าขายซ้ำ');
     }
     _refreshAfterSale();
-    // Given back as not recorded, and then the request arrived after all.
-    for (final pk in await parkedRepo.getParked()) {
-      if (_decodeBlob(pk)['unclearId'] == sale.id) {
-        await parkedRepo.deleteParked(pk.id);
-      }
-    }
-    unawaited(_refreshParked());
     final settings = await settingsRepo.getSettings();
     if (!mounted) return;
     final cashText = open.input.cart?['cash'];
@@ -1271,20 +1267,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         [
           ?why,
           // agent ร่าง — owner approval
-          'ตรวจสอบแล้ว บิล $total ยังไม่ถูกบันทึก ขายอีกครั้งได้',
+          'บิล $total ไม่ได้บันทึก ขายใหม่ได้',
         ].join('\n\n'),
       );
     }
     // Not in the cart any more: given back as a parked bill, to sell or delete.
-    await context.read<ParkedRepository>().parkPayload({
-      ...cart,
-      'unclearId': open.id,
-    });
+    await context.read<ParkedRepository>().parkPayload(cart);
     unawaited(_refreshParked());
     if (!mounted) return;
     await _alert(
-      // agent ร่าง — owner approval
-      'ตรวจสอบแล้ว บิล $total ยังไม่ถูกบันทึก เก็บไว้ใน "บิลที่พัก" แล้ว',
+      [
+        ?why,
+        // agent ร่าง — owner approval
+        'บิล $total ไม่ได้บันทึก เก็บไว้ใน "บิลที่พัก" แล้ว',
+      ].join('\n\n'),
     );
   }
 
@@ -1424,7 +1420,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // Before the questions: the credit one reads a balance that the unclear
     // bill may already have raised.
     final selling = {for (final l in _cart.state) l.productId};
-    if (await _settleUnclear(selling: selling) || !mounted) return false;
+    if (_unclear != null && await _settleUnclear(selling: selling)) return false;
+    if (!mounted) return false;
     // #476: a session that is not a `pos` device can neither sell nor open
     // the shift the local pre-check would ask for — say the real reason first.
     if (isNotPosSession(context)) {

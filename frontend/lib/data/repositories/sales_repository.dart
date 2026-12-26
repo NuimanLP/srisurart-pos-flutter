@@ -29,9 +29,6 @@ import '../../domain/models/aggregates.dart';
 import '../db/database.dart';
 import '../db/product_stamp.dart';
 
-/// The code of the exception that says: no answer, because of the connection.
-const saleCheckOffline = 'SALE_CHECK_OFFLINE';
-
 class SalesRepository {
   final AppDatabase db;
   SalesRepository(this.db);
@@ -54,14 +51,15 @@ class SalesRepository {
   Stream<UnclearSale?> watchUnclearSale() => Stream.value(null);
 
   /// Asks the server about [unclearSale]. The bill, now also in the cache, when
-  /// it was recorded; null when it was not. Throws while that is still unknown,
-  /// with the code [saleCheckOffline] when the server cannot be reached.
+  /// it was recorded; null when it was surely not, and never will be. Throws
+  /// while that is still unknown.
   Future<SaleWithItems?> checkUnclearSale() async => null;
 
-  /// Offline only: keeps [unclearSale] as an offline bill under its own id and
-  /// key, so the server records it once whether or not it already has it. Back
-  /// online it is [checkUnclearSale].
-  Future<SaleWithItems?> queueUnclearSale() async => null;
+  /// Sends [unclearSale] once more, the same request under the same id and key,
+  /// so the server records it once whether or not it already has it; offline it
+  /// becomes an offline bill, likewise under its own id. Throws like [saveSale];
+  /// a refusal settles it: then there is no [unclearSale] any more.
+  Future<SaleWithItems?> resendUnclearSale() async => null;
 
   /// True while [saveSale] would refuse every bill because no shift is open.
   /// The Drift build sells without a shift, so never here.
