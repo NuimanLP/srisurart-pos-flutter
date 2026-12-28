@@ -151,8 +151,16 @@ List<RepositoryProvider> repositoryProviders(
     await Future.wait(futures);
   };
 
-  // A pull that was cut short goes on by itself, with the next good probe.
+  // A pull that was cut short goes on by itself, with the next good probe. The
+  // bills at most every 30 s: each run reads the newest pages again first.
+  final sinceBills = Stopwatch()..start();
   Future<void> finishPulls() async {
+    if (billHistory != null &&
+        billHistory.failed &&
+        sinceBills.elapsed >= const Duration(seconds: 30)) {
+      sinceBills.reset();
+      unawaited(billHistory.run());
+    }
     final p = productsRepo;
     final c = customersRepo;
     final m = mechanicsRepo;

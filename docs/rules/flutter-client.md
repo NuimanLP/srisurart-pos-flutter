@@ -22,6 +22,7 @@
   `HEAD`, which no worker answers. `test/service_worker_test.dart` runs the real file in Node.
 - **A products/customers/mechanics pull waits out a 429** (`SinglePull.page`: same page, 5 tries, Retry-After). One that still
   ends short sets `pullCutShort`, and the next good health probe goes on with it (`onOnlineProbe`); a 4xx verdict does not.
+  A bill history that `failed` is started again there too, at most every 30 s.
 - **Icons are tree-shaken** (the shipped icon font holds only the icons the code names): an `IconData` built at run time fails the build.
 - **A table that can reach hundreds of rows uses `LazyDataTable`**, not `DataTable`, which builds every row before the first frame
   (2,000 products: 10 s frozen). Its columns need widths that do not depend on the content.
