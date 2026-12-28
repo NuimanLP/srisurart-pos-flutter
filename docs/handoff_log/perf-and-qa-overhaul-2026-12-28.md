@@ -83,6 +83,12 @@ Two delays, both GitHub's: a finished secret scan stayed "in progress" (50 minut
 ### 9. QA overhaul, reports
 **Speed, looks, accessibility** (in): product bugs found: B1 shelf labels print without Thai text (`label_printer.dart:122` sets no PDF font); B2 one `GET /categories` per category when the sell screen opens; B3 a 6-digit price is cut on the sell card at large text. A wrong total on the printed receipt passed all 129 related tests. Picks: print checks for every paper, a budget of built rows and of requests per screen, a web build budget, large text with the real fonts, a few pictures made on the runner.
 
+**Pipeline, deploy, restore** (in), tried on a throwaway stack with the real compose files and playbook:
+- 🔴 `deploy/scripts/restore-db.sh:223`: the data comes back right, but the shop stays down afterwards (`docker compose start` → `missing dependency migrate`). By hand until it is fixed: `docker compose up -d --no-deps <services>`. Its own test asserts the broken command.
+- 🔴 A release whose worker keeps crashing, or whose login answers 500, counts as a good deploy and is not rolled back. A read-only smoke test in the playbook (21 s) caught both.
+- Rollback after a crashing API, a missing `index.html` or a bad migration works and keeps the data. A restore gives identical rows and files; pictures and sale photos have to be unpacked by hand.
+- 2 of the last 50 runs hung at checkout. Picks: git's low-speed limits, a deploy/rollback/restore rehearsal in CI, `flutter test` on 3 runners, no second test run on `main` for a tree already tested.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
