@@ -30,6 +30,10 @@ class _Server {
   int? hangAt;
   final hang = Completer<void>();
   int? refuseFrom, refuseUntil;
+
+  /// Set: each page is given only after this many refusals.
+  int refusalsPerPage = 0;
+  int refusals = 0;
   String? retryAfter;
 
   void add(int n) {
@@ -103,9 +107,12 @@ class _Server {
       },
     };
     if (n == hangAt) await hang.future;
-    if (refuseFrom != null &&
-        n >= refuseFrom! &&
-        n < (refuseUntil ?? n + 1)) {
+    final every = refusalsPerPage > 0 && n % (refusalsPerPage + 1) != 0;
+    if (every) refusals++;
+    if (every ||
+        refuseFrom != null &&
+            n >= refuseFrom! &&
+            n < (refuseUntil ?? n + 1)) {
       return http.Response(
         jsonEncode({
           'error': {'code': 'RATE_LIMITED', 'message': 'x'},
@@ -228,13 +235,25 @@ void main() {
         expect(await count(), 3);
       });
 
-      test('429 for good: gives up after 5 tries', () async {
+      test('a 429 on every page: 10 s of waiting for the whole pull', () async {
+        server
+          ..add(4000)
+          ..refusalsPerPage = 3
+          ..retryAfter = '2';
+        await make()();
+        // 2-3 s each time.
+        expect(server.refusals, inInclusiveRange(4, 6));
+        expect(await count(), inInclusiveRange(200, 400));
+      });
+
+      test('429 for good: gives up after 10 s of waiting', () async {
         server
           ..add(450)
           ..refuseFrom = 2;
         await make()();
         expect(await count(), 200);
-        expect(server.requests, hasLength(6));
+        // 1-2 s each time.
+        expect(server.requests.length, inInclusiveRange(7, 11));
       });
 
       test('the cache is reset during the wait: no more requests', () async {

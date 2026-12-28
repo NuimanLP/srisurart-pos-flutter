@@ -20,8 +20,8 @@
   outside `/api/`, `/health/ready` included: the app said "online" with the server stopped and queued no sale. A new file
   the app needs offline goes in `PRECACHE_ASSETS` or a build folder; a new server path needs nothing. The probe is a
   `HEAD`, which no worker answers. `test/service_worker_test.dart` runs the real file in Node.
-- **A products/customers/mechanics pull waits out a 429** (`SinglePull.page`: same page, 5 tries, a Retry-After of up to 3 s;
-  a longer one ends the pull, because the pay button waits for it). One that still
+- **A products/customers/mechanics pull waits out a 429** (`SinglePull.page`: the same page again after
+  Retry-After or 1-2 s; at most 10 s of waiting for the whole pull, because the pay button waits for it). One that still
   ends short sets `pullCutShort`, and the next good health probe goes on with it (`onOnlineProbe`); a 4xx verdict does not.
   A bill history that `failed` is started again there too, at most every 30 s.
 - **Icons are tree-shaken** (the shipped icon font holds only the icons the code names): an `IconData` built at run time fails the build.

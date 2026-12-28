@@ -23,8 +23,11 @@ class SinglePull {
   /// One second; tests make it shorter.
   @visibleForTesting
   static Duration second = const Duration(seconds: 1);
-  static const _tries = 5;
-  static const _longestWait = 3;
+
+  /// 🔴 How long one pull may wait for 429s, all its pages together: the pay
+  /// button waits for the products pull. [cutShort] brings the rest.
+  static const _patience = 10;
+  double _waited = 0;
 
   final _sinceFailure = Stopwatch();
   Duration _notBefore = Duration.zero;
@@ -53,6 +56,7 @@ class SinglePull {
     _running = done.future;
     _generation = _db.cacheGeneration;
     _cutShort = null;
+    _waited = 0;
     try {
       await pull();
     } finally {
@@ -63,25 +67,19 @@ class SinglePull {
 
   /// Reads one page. A 429 (nginx allows 30 requests a second per address, the
   /// API 300 a minute per shop) is waited out and the same page asked for again:
-  /// as long as Retry-After says, else 1-2 s. Gives up after [_tries], or when the
-  /// cache was reset since [generation].
-  ///
-  /// 🔴 A Retry-After above [_longestWait] (the API's is up to 60) ends the pull:
-  /// the pay button waits for this one. [cutShort] brings the rest.
+  /// as long as Retry-After says, else 1-2 s. Gives up when that would be more than
+  /// [_patience] (the API's Retry-After is up to 60), or when the cache was reset
+  /// since [generation].
   Future<T> page<T>(int generation, Future<T> Function() read) async {
-    for (var tries = 1; ; tries++) {
+    while (true) {
       try {
         return await read();
       } on ApiException catch (e) {
-        if (e.statusCode != 429 ||
-            tries == _tries ||
-            (e.retryAfterSeconds ?? 0) > _longestWait) {
-          rethrow;
-        }
         // The jitter keeps devices that were refused together apart.
-        await Future<void>.delayed(
-          second * ((e.retryAfterSeconds ?? 1) + Random().nextDouble()),
-        );
+        final wait = (e.retryAfterSeconds ?? 1) + Random().nextDouble();
+        if (e.statusCode != 429 || _waited + wait > _patience) rethrow;
+        _waited += wait;
+        await Future<void>.delayed(second * wait);
         if (_db.cacheGeneration != generation) rethrow;
       }
     }
