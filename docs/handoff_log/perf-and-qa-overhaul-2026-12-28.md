@@ -6,7 +6,7 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 
 - **Live on the Pi:** `c64cc1d3` (release #879). None of the work below is live yet.
 - **`develop`:** `299096ce` = #881 + #882 + #883 + #884.
-- **Release is held** for offline detection only (see 6, branch `fix/offline-detection`, in progress). The two money bugs from the senior review (see 5) are fixed in #884.
+- **Release running since 2026-12-29 00:05:** #885 (offline detection, see 7) → `develop` → `main` → backup → Pi. Each step stops the next one if it fails. Check `gh pr list`, `/sw.js` on the Pi (the build's SHA is in its cache name) and the deploy log in the scratchpad (`ansible-<sha>.log`).
 
 ## Next, in this order
 
@@ -66,6 +66,15 @@ To do later, all older than this work:
 - A re-enrolled till does not see the shift that is open on the server.
 - A bill given back in parts can leave a few points, because each part rounds down.
 - 9 to 11 answers of 401 on every reload, before the token is refreshed.
+
+### 7. #885 offline detection (reviewed)
+- `sw.js` answers only for files of the web build (allow-list); the probe is a `HEAD`, which no worker answers. Offline shows 2 to 6.5 s after the API stops; a sale then queues and arrives once.
+- A proxy's HTML page is never shown to the cashier.
+- A pull waits out a 429, at most 10 s for the whole pull, because the pay button waits for it. What is missing comes with a later health probe.
+- Browser round on the merged build (with #884): price changed during the first load, unknown part then pay, pay with the API down: all right. The tab-open-during-a-deploy check ran on `4e652252`, before the last change to the 429 wait.
+- 🔴 **A till that is open during the deploy keeps the old fault until someone presses "อัปเดตเลย".**
+- The printed credit statement is right on a new device (200 of 200 recomputed): it does not use the payments. Only the "รับชำระ" count and history on the mechanic's page are empty there.
+- Left: when a pull ends short while the sell screen is open, that screen keeps the shorter product list until it is opened again.
 
 ## On this PC
 
