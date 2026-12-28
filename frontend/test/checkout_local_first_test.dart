@@ -16,30 +16,40 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/data/db/database.dart';
+import 'package:srisurart_pos/data/repositories/parked_repository.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/checkout_bill_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
+import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 
 import 'pull_sync_test.dart' show InMemoryTokenStorage;
 import 'support/checkout_actions.dart';
 
 const _t0 = '2026-09-20T10:00:00.000Z';
 
-Map<String, dynamic> _wire(int i, {int stock = 5, String price = '10.00'}) => {
+Map<String, dynamic> _wire(
+  int i, {
+  int stock = 5,
+  String price = '10.00',
+  String cost = '5.00',
+  bool deleted = false,
+}) => {
   'id': 'p$i',
   'partNo': 'PN-$i',
   'name': 'part $i',
   'nameTH': 'อะไหล่ $i',
   'category': 'เบรก',
   'price': price,
-  'cost': '5.00',
+  'cost': cost,
   'stock': stock,
   'minStock': 0,
   'updatedAt': _t0,
+  'deletedAt': deleted ? _t0 : null,
 };
 
 void main() {
@@ -60,6 +70,8 @@ void main() {
   late Map<String, List<Map<String, dynamic>>> server;
   late List<String> asked;
 
+  late ValueNotifier<bool> onSellScreen;
+
   /// Set: the mechanics wait for this one as well.
   Completer<void>? mechanicsAnswer;
 
@@ -68,6 +80,7 @@ void main() {
     Future<void> Function() body, {
     int local = 40,
     Map<int, int> stock = const {},
+    Duration timeout = ApiClient.defaultReadTimeout,
   }) async {
     tester.view.physicalSize = const Size(1210, 834);
     tester.view.devicePixelRatio = 1.0;
@@ -83,7 +96,9 @@ void main() {
     server = {};
     asked = [];
     mechanicsAnswer = null;
+    onSellScreen = ValueNotifier(true);
     final client = ApiClient(
+      readTimeout: timeout,
       baseUrl: 'http://test',
       tokenStorage: InMemoryTokenStorage(),
       httpClient: MockClient((req) async {
@@ -158,7 +173,15 @@ void main() {
               BlocProvider<PendingQuoteCubit>.value(value: quotes),
               BlocProvider<CartCubit>.value(value: cart),
             ],
-            child: const MaterialApp(home: Scaffold(body: CheckoutScreen())),
+            child: MaterialApp(
+              home: Scaffold(
+                body: ValueListenableBuilder(
+                  valueListenable: onSellScreen,
+                  builder: (_, on, _) =>
+                      on ? const CheckoutScreen() : const Text('ANOTHER PAGE'),
+                ),
+              ),
+            ),
           ),
         ),
       );
@@ -241,7 +264,8 @@ void main() {
       expect(at().pixels, before);
       expect(tester.widget<TextField>(checkoutSearch).controller!.text, 'part');
       expect(cart.state.single.qty, 1);
-      expect(cart.state.single.price, 10);
+      // Put on the bill before the answer: at the price of the server.
+      expect(cart.state.single.price, 12);
     });
   });
 
@@ -506,31 +530,36 @@ void main() {
     });
   });
 
+  /// Two of p1 at 10.
+  void stageQuote() {
+    final now = DateTime.now();
+    quotes.set(
+      QuoteWithItems(
+        QuoteRow(
+          id: 'q1',
+          quoteNo: 'QT-1',
+          status: 'open',
+          date: now,
+          validUntil: now.add(const Duration(days: 3)),
+          total: 20,
+        ),
+        const [
+          QuoteItemRow(
+            rowId: 1,
+            quoteId: 'q1',
+            productId: 'p1',
+            name: 'part 1',
+            qty: 2,
+            price: 10,
+          ),
+        ],
+      ),
+    );
+  }
+
   testWidgets('a staged quote still waits for the server', (tester) async {
     await run(tester, () async {
-      final now = DateTime.now();
-      quotes.set(
-        QuoteWithItems(
-          QuoteRow(
-            id: 'q1',
-            quoteNo: 'QT-1',
-            status: 'open',
-            date: now,
-            validUntil: now.add(const Duration(days: 3)),
-            total: 20,
-          ),
-          const [
-            QuoteItemRow(
-              rowId: 1,
-              quoteId: 'q1',
-              productId: 'p1',
-              name: 'part 1',
-              qty: 2,
-              price: 10,
-            ),
-          ],
-        ),
-      );
+      stageQuote();
       await wait(tester);
       expect(cart.state, isEmpty);
       server['products'] = [_wire(1, stock: 1)];
@@ -552,6 +581,440 @@ void main() {
       expect(asked, containsAll(['settings', 'payment-accounts']));
       expect(asked, isNot(contains('sales')));
       expect(asked, isNot(contains('returns')));
+    });
+  });
+
+  // ── A bill that is begun before the server has answered ──
+
+  final paying = find.byType(PaymentStep);
+  final notice = find.byKey(const Key('checkout-warning'));
+  Finder said(String text) =>
+      find.descendant(of: notice, matching: find.textContaining(text));
+
+  Future<void> pay(WidgetTester tester) async {
+    await tester.tap(checkoutPay, warnIfMissed: false);
+    await wait(tester);
+  }
+
+  Future<void> answerWith(
+    WidgetTester tester,
+    List<Map<String, dynamic>> products,
+  ) async {
+    server['products'] = products;
+    answer.complete();
+    await wait(tester);
+  }
+
+  List<(String?, int, double)> bill() => [
+    for (final l in cart.state) (l.partNo, l.qty, l.price),
+  ];
+
+  Future<void> closeDialog(WidgetTester tester) async {
+    await tester.tap(find.text('ตกลง'));
+    await wait(tester);
+  }
+
+  for (final (name, price, baht) in [
+    ('up', 12.0, '฿12'),
+    ('down', 8.5, '฿8.5'),
+  ]) {
+    testWidgets('price $name on the server: the bill takes it and says so, and '
+        'payment waits for a second press', (tester) async {
+      await run(tester, () async {
+        await wait(tester);
+        await scan(tester, 'PN-3');
+        await pay(tester);
+        expect(paying, findsNothing);
+        await answerWith(tester, [
+          _wire(3, price: price.toStringAsFixed(2), cost: '6.00'),
+        ]);
+        final line = cart.state.single;
+        expect((line.price, line.originalPrice, line.cost), (price, price, 6));
+        expect(line.overridden, isFalse);
+        expect(said('อะไหล่ 3'), findsOneWidget);
+        expect(said('฿10'), findsOneWidget);
+        expect(said(baht), findsOneWidget);
+        expect(paying, findsNothing);
+        await pay(tester);
+        expect(paying, findsOneWidget);
+        expect(tester.widget<PaymentStep>(paying).total, price);
+      });
+    });
+  }
+
+  testWidgets('a price changed by hand stays; reset, it is the price of the '
+      'server', (tester) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      cart.setPrice('p3', 11);
+      await pay(tester);
+      await answerWith(tester, [_wire(3, price: '12.00')]);
+      expect(
+        (cart.state.single.price, cart.state.single.originalPrice),
+        (11, 10),
+      );
+      expect(notice, findsNothing);
+      expect(paying, findsOneWidget);
+      await tester.tap(find.text('กลับ'));
+      await wait(tester);
+      tester
+          .widget<CheckoutBillPane>(find.byType(CheckoutBillPane))
+          .onResetPrice(cart.state.single);
+      await wait(tester);
+      expect(
+        (cart.state.single.price, cart.state.single.originalPrice),
+        (12, 12),
+      );
+      expect(said('฿12'), findsOneWidget);
+    });
+  });
+
+  testWidgets('the line of a quote keeps its price', (tester) async {
+    await run(tester, () async {
+      // Loaded earlier; the screen was left and opened again.
+      cart.setLines(const [
+        CartLine(
+          productId: 'p3',
+          partNo: 'PN-3',
+          name: 'part 3',
+          price: 10,
+          originalPrice: 10,
+          cost: 5,
+          qty: 1,
+        ),
+      ], quoteId: 'q1');
+      await wait(tester);
+      await scan(tester, 'PN-3'); // one more, at the price of the quote
+      await pay(tester);
+      await answerWith(tester, [_wire(3, price: '12.00')]);
+      expect(bill(), [('PN-3', 2, 10)]);
+      expect(cart.quoteId, 'q1');
+      expect(paying, findsOneWidget);
+    });
+  });
+
+  testWidgets('a parked bill recalled meanwhile keeps its price', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await ParkedRepository(db).parkSale(
+        const ParkedInput(
+          items: [],
+          extra: {
+            'lines': [
+              {
+                'productId': 'p3',
+                'partNo': 'PN-3',
+                'name': 'part 3',
+                'price': 10,
+                'originalPrice': 10,
+                'cost': 5,
+                'qty': 1,
+              },
+            ],
+          },
+        ),
+      );
+      await wait(tester);
+      final row = (await ParkedRepository(db).getParked()).single;
+      tester
+          .widget<CheckoutBillPane>(find.byType(CheckoutBillPane))
+          .onResume(row);
+      await wait(tester);
+      await answerWith(tester, [_wire(3, price: '12.00')]);
+      expect(bill(), [('PN-3', 1, 10)]);
+      expect(notice, findsNothing);
+    });
+  });
+
+  testWidgets('the same part scanned before and held until the answer: one '
+      'line, one price', (tester) async {
+    await run(tester, stock: {3: 1}, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-3');
+      expect(bill(), [('PN-3', 1, 10)]);
+      await answerWith(tester, [_wire(3, price: '12.00')]);
+      expect(bill(), [('PN-3', 2, 12)]);
+      expect(said('฿12'), findsOneWidget);
+      await scan(tester, 'PN-3');
+      expect(bill(), [('PN-3', 3, 12)]);
+    });
+  });
+
+  testWidgets('a part deleted on the server leaves the bill, and it is said', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-4');
+      await pay(tester);
+      await answerWith(tester, [_wire(3, deleted: true)]);
+      expect(bill(), [('PN-4', 1, 10)]);
+      expect(said('อะไหล่ 3: ไม่พบในสต็อกแล้ว'), findsOneWidget);
+      expect(paying, findsNothing);
+    });
+  });
+
+  testWidgets('pay reacts at once, and opens by itself when nothing changed', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await tester.tap(checkoutPay);
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: checkoutPay,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      await pay(tester); // nobody waits for a second one
+      await pay(tester);
+      expect(paying, findsNothing);
+      await answerWith(tester, [_wire(3)]);
+      expect(paying, findsOneWidget);
+      expect(notice, findsNothing);
+      await tester.tap(find.text('กลับ'));
+      await wait(tester);
+      expect(paying, findsNothing, reason: 'opened once');
+    });
+  });
+
+  testWidgets('the server hangs: payment opens with what is on the device', (
+    tester,
+  ) async {
+    await run(tester, timeout: const Duration(milliseconds: 1500), () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await pay(tester);
+      expect(paying, findsNothing);
+      for (var i = 0; i < 12 && paying.evaluate().isEmpty; i++) {
+        await wait(tester);
+      }
+      expect(paying, findsOneWidget);
+      expect(bill(), [('PN-3', 1, 10)]);
+    });
+  });
+
+  testWidgets('a held scan that is found goes on this bill before payment', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-99');
+      await pay(tester);
+      await answerWith(tester, [_wire(99, price: '20.00')]);
+      expect(bill(), [('PN-3', 1, 10), ('PN-99', 1, 20)]);
+      expect(paying, findsNothing);
+      expect(said('อะไหล่ 99'), findsOneWidget);
+      expect(said('฿30'), findsOneWidget);
+      await pay(tester);
+      expect(tester.widget<PaymentStep>(paying).total, 30);
+    });
+  });
+
+  testWidgets('a new price and a held part are both said', (tester) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-99');
+      await pay(tester);
+      await answerWith(tester, [_wire(3, price: '12.00'), _wire(99)]);
+      expect(said('อะไหล่ 3'), findsOneWidget);
+      expect(said('อะไหล่ 99'), findsOneWidget);
+      expect(paying, findsNothing);
+    });
+  });
+
+  testWidgets('a held scan that nobody has stops the payment', (tester) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'NOPE');
+      await pay(tester);
+      await answerWith(tester, const []);
+      expect(notFound, findsOneWidget);
+      expect(paying, findsNothing);
+      await closeDialog(tester);
+      await pay(tester);
+      expect(paying, findsOneWidget);
+    });
+  });
+
+  testWidgets('a held scan that is sold out stops the payment', (tester) async {
+    await run(tester, stock: {2: 0}, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-2');
+      await pay(tester);
+      await answerWith(tester, [_wire(2, stock: 0)]);
+      expect(bill(), [('PN-3', 1, 10)]);
+      expect(said('เหลือเพียง 0'), findsOneWidget);
+      expect(paying, findsNothing);
+    });
+  });
+
+  testWidgets('the bill is changed while payment waits: pay again', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await pay(tester);
+      await scan(tester, 'PN-4');
+      await answerWith(tester, const []);
+      expect(paying, findsNothing);
+      await pay(tester);
+      expect(tester.widget<PaymentStep>(paying).total, 20);
+    });
+  });
+
+  testWidgets('parked meanwhile: the held scan is said and not on the next '
+      'bill; recalled, the bill has the new price', (tester) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-99');
+      await pay(tester);
+      await tester.tap(find.text('พักบิล'));
+      await wait(tester);
+      expect(cart.state, isEmpty);
+      expect(find.textContaining('ยังไม่ได้เพิ่ม: PN-99'), findsOneWidget);
+      await closeDialog(tester);
+      await answerWith(tester, [_wire(3, price: '12.00'), _wire(99)]);
+      expect(cart.state, isEmpty);
+      expect(paying, findsNothing);
+      final row = (await ParkedRepository(db).getParked()).single;
+      tester
+          .widget<CheckoutBillPane>(find.byType(CheckoutBillPane))
+          .onResume(row);
+      await wait(tester);
+      expect(bill(), [('PN-3', 1, 12)]);
+      expect(said('฿12'), findsOneWidget);
+    });
+  });
+
+  testWidgets('cleared meanwhile: nothing of it is on the next bill', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-99');
+      await pay(tester);
+      tester.widget<CheckoutBillPane>(find.byType(CheckoutBillPane)).onClear();
+      await wait(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'ล้างรายการ'));
+      await wait(tester);
+      expect(cart.state, isEmpty);
+      await answerWith(tester, [_wire(99)]);
+      expect(cart.state, isEmpty);
+      expect(paying, findsNothing);
+    });
+  });
+
+  testWidgets('another bill is recalled meanwhile: the held scan is said, and '
+      'not on that one', (tester) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await tester.tap(find.text('พักบิล'));
+      await wait(tester);
+      await scan(tester, 'PN-4');
+      await scan(tester, 'PN-99');
+      final row = (await ParkedRepository(db).getParked()).single;
+      tester
+          .widget<CheckoutBillPane>(find.byType(CheckoutBillPane))
+          .onResume(row);
+      await wait(tester);
+      await answerWith(tester, [_wire(99)]);
+      expect(bill(), [('PN-3', 1, 10)]);
+      expect(find.textContaining('ยังไม่ได้เพิ่ม: PN-99'), findsOneWidget);
+      await closeDialog(tester);
+    });
+  });
+
+  testWidgets('a quote takes the place of the bill meanwhile: the held scan is '
+      'said, and not on the quote', (tester) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-99');
+      stageQuote();
+      await answerWith(tester, [_wire(99)]);
+      expect(bill(), [('PN-1', 2, 10)]);
+      expect(find.textContaining('ยังไม่ได้เพิ่ม: PN-99'), findsOneWidget);
+      await closeDialog(tester);
+    });
+  });
+
+  testWidgets('left meanwhile: back on the same bill, with the price and the '
+      'part of the server; payment is asked for again', (tester) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-99');
+      await pay(tester);
+      onSellScreen.value = false;
+      await wait(tester);
+      await answerWith(tester, [_wire(3, price: '12.00'), _wire(99)]);
+      expect(bill(), [('PN-3', 1, 10)]);
+      onSellScreen.value = true;
+      await wait(tester);
+      expect(bill(), [('PN-3', 1, 12), ('PN-99', 1, 10)]);
+      expect(said('฿12'), findsOneWidget);
+      expect(paying, findsNothing);
+    });
+  });
+
+  testWidgets('signed out meanwhile: nothing is left for the next person', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      await scan(tester, 'PN-99');
+      await pay(tester);
+      cart.signedOut();
+      await wait(tester);
+      await answerWith(tester, [_wire(3, price: '12.00'), _wire(99)]);
+      expect(cart.state, isEmpty);
+      expect(notice, findsNothing);
+      expect(paying, findsNothing);
+    });
+  });
+
+  testWidgets('no quote is made of prices that are not checked yet', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await wait(tester);
+      await scan(tester, 'PN-3');
+      tester.widget<CheckoutBillPane>(find.byType(CheckoutBillPane)).onQuote();
+      await wait(tester);
+      expect(await db.select(db.quotes).get(), isEmpty);
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(asked, isNot(contains('quotes')));
+    });
+  });
+
+  testWidgets('a search that finds nothing yet is loading, not "no products"', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await wait(tester);
+      await tester.enterText(checkoutSearch, 'ลูกปืน');
+      await wait(tester);
+      expect(find.text('ไม่พบสินค้า'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await answerWith(tester, const []);
+      expect(find.text('ไม่พบสินค้า'), findsOneWidget);
     });
   });
 }

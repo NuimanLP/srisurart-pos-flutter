@@ -31,7 +31,12 @@ void main() {
   setUp(() {
     db = AppDatabase(NativeDatabase.memory(), seedDemoData: false);
     server = FakeHistoryServer();
-    history = BillHistorySync(db, server.api, pace: Duration.zero);
+    history = BillHistorySync(
+      db,
+      server.api,
+      pace: Duration.zero,
+      goodFor: Duration.zero, // every run goes out
+    );
   });
   tearDown(() => db.close());
 
@@ -405,6 +410,55 @@ void main() {
     expect(await history.run(), isFalse);
     expect(history.upToDate, isFalse);
     expect(await ids(), ['a']);
+  });
+
+  group('asked again soon after a good run', () {
+    Future<bool> asks(Future<void> Function() run) async {
+      server.requests.clear();
+      await run();
+      return server.requests.isNotEmpty;
+    }
+
+    setUp(() async {
+      server.sell('a', today);
+      history = BillHistorySync(db, server.api, pace: Duration.zero);
+      expect(await history.run(), isTrue);
+    });
+
+    test('nothing goes out, unless it must be current', () async {
+      expect(await asks(() async => expect(await history.run(), isTrue)), isFalse);
+      server.sell('b', today);
+      expect(await asks(() => history.run(current: true)), isTrue);
+      expect(await ids(), ['a', 'b']);
+      expect(await asks(history.run), isFalse);
+    });
+
+    test('a minute later it goes out', () async {
+      history = BillHistorySync(
+        db,
+        server.api,
+        pace: Duration.zero,
+        goodFor: const Duration(milliseconds: 50),
+      );
+      await history.run();
+      expect(await asks(history.run), isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(await asks(history.run), isTrue);
+    });
+
+    test('after a failure it goes out', () async {
+      server.intercept = (_) async => throw http.ClientException('offline');
+      expect(await history.run(current: true), isFalse);
+      server.intercept = null;
+      expect(await asks(history.run), isTrue);
+      expect(history.upToDate, isTrue);
+    });
+
+    test('after a cache reset or an owner import it goes out', () async {
+      await db.resetAfterServerImport();
+      expect(await asks(history.run), isTrue);
+      expect(await ids(), ['a']);
+    });
   });
 
   group('the server and the device do not have the same bills', () {

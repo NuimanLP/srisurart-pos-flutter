@@ -185,7 +185,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Widget _underNotice(Widget body) => Column(
     children: [
-      BillHistoryNotice(onUpdated: _countBills),
+      BillHistoryNotice(
+        text: customerBillsIncomplete,
+        onUpdated: _countBills,
+      ),
       Expanded(child: body),
     ],
   );
