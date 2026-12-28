@@ -54,6 +54,8 @@ Fix: payment waits for the first load; lines added in that window take the new p
 In the same PR: fewer bill refreshes, no "ไม่พบสินค้า" while loading, clearer notice on mechanics and customers, a sideways scrollbar on wide tables.
 Known limit, left: each row of the lazy table is its own table for a screen reader.
 
+**Fix: #884**, reviewed and approved 2026-12-28, merges when CI is green. The new Thai strings are marked `agent ร่าง` for the owner. Known and left: when the server has less stock than is on the bill, the cashier learns it only when the server refuses the sale.
+
 ### 6. Browser check of `develop` against a real API (test copy)
 Passed: a new device ends with the server's exact counts and sums (91 s, 14 MB for everything); cash, customer and credit sales; two browsers at once; a discounted bill refunded in three parts to the satang; long lists.
 Failed: **with the API down, the web app stays "online" and does not queue the sale.** `sw.js` skips only `/api/`, so it replays its first good `/health/ready`. Old bug (#273); **the live `sw.js` has it too** (checked 2026-12-28). No bill was lost or doubled: the cashier got the "ยังไม่รู้ว่าบิล…" dialog, with nginx's HTML page printed in it.
