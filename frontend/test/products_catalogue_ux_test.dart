@@ -19,6 +19,7 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/ui_zoom_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 void main() {
@@ -89,7 +90,7 @@ void main() {
     final db = AppDatabase(NativeDatabase.memory());
     await tester.runAsync(() async {
       await pumpScreen(tester, db);
-      expect(find.byType(DataTable), findsOneWidget);
+      expect(find.byType(LazyDataTable), findsOneWidget);
       expect(find.byKey(const Key('products-card-list')), findsNothing);
       await db.close();
     });

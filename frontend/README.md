@@ -66,7 +66,7 @@ browser does support that feature, `flutter run -d chrome` should work normally.
 regardless of this local gap — production web builds target browsers where this isn't an issue,
 and #266 tracks the fix.
 
-`flutter build web --no-tree-shake-icons` is the command that produces the deployed artifact
+`flutter build web` is the command that produces the deployed artifact
 (`.github/workflows/flutter.yml` runs this in CI); it doesn't require a browser to succeed.
 
 ## Windows (desktop, local dev only)

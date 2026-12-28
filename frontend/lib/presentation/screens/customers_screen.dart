@@ -22,19 +22,14 @@ import '../../data/repositories/sales_repository.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_text_field.dart';
+import '../widgets/bill_history_notice.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/instant_keyboard_inset.dart';
+import '../widgets/lazy_data_table.dart';
 import '../widgets/loading_view.dart';
 import '../widgets/search_field.dart';
 import '../widgets/sync_status_builder.dart';
-
-/// Combined snapshot: customers + sales (for the per-customer bill count).
-class _CustomersData {
-  final List<CustomerRow> customers;
-  final Map<String, int> billCountByCustomer;
-  const _CustomersData(this.customers, this.billCountByCustomer);
-}
 
 class CustomersScreen extends StatefulWidget {
   const CustomersScreen({super.key});
@@ -47,7 +42,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
   String _search = '';
   // Created in initState/_refresh — never inline in build — so a rebuild
   // (e.g. typing in the search box) doesn't refetch.
-  late Future<_CustomersData> _dataFuture;
+  late Future<List<CustomerRow>> _dataFuture;
+
+  /// How many bills each customer has.
+  Map<String, int> _billCount = const {};
 
   @override
   void initState() {
@@ -55,18 +53,17 @@ class _CustomersScreenState extends State<CustomersScreen> {
     _dataFuture = _loadData();
   }
 
-  /// Loads customers + indexes sales by customerId once → O(1) bill-count lookup.
-  Future<_CustomersData> _loadData() async {
-    final customersRepo = context.read<CustomersRepository>();
-    final salesRepo = context.read<SalesRepository>();
-    final customers = await customersRepo.getCustomers();
-    final sales = await salesRepo.getSales();
-    final billCount = <String, int>{};
-    for (final s in sales) {
-      final cid = s.sale.customerId;
-      if (cid != null) billCount[cid] = (billCount[cid] ?? 0) + 1;
-    }
-    return _CustomersData(customers, billCount);
+  Future<List<CustomerRow>> _loadData() async {
+    final customers = await context.read<CustomersRepository>().getCustomers();
+    await _countBills();
+    return customers;
+  }
+
+  /// Also when bills have come in: the list, the search and the scroll stay.
+  Future<void> _countBills() async {
+    if (!mounted) return;
+    final n = await context.read<SalesRepository>().countBillsByCustomer();
+    if (mounted) setState(() => _billCount = n);
   }
 
   void _refresh() => setState(() {
@@ -124,9 +121,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SyncStatusBuilder(
+      body: _underNotice(SyncStatusBuilder(
         builder: (context, status, isDegraded) {
-          return FutureBuilder<_CustomersData>(
+          return FutureBuilder<List<CustomerRow>>(
             future: _dataFuture,
             builder: (context, snap) {
               if (snap.connectionState != ConnectionState.done) {
@@ -143,16 +140,16 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   ),
                 );
               }
-              final data = snap.data!;
-              final filtered = _filter(data.customers);
-              final totalSpend = data.customers.fold<double>(
+              final customers = snap.data!;
+              final filtered = _filter(customers);
+              final totalSpend = customers.fold<double>(
                 0,
                 (s, c) => s + c.totalSpend,
               );
               return Column(
                 children: [
                   _TopBar(
-                    customerCount: data.customers.length,
+                    customerCount: customers.length,
                     totalSpend: totalSpend,
                     onSearch: (v) => setState(() => _search = v),
                     onAdd: () => _openEditor(),
@@ -160,7 +157,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   Expanded(
                     // A search with no match is not "no customers yet".
                     child: filtered.isEmpty
-                        ? (data.customers.isEmpty
+                        ? (customers.isEmpty
                               ? const EmptyState(
                                   icon: Icons.people_outline,
                                   message: 'ยังไม่มีลูกค้า',
@@ -171,7 +168,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 ))
                         : _CustomersTable(
                             customers: filtered,
-                            billCountByCustomer: data.billCountByCustomer,
+                            billCountByCustomer: _billCount,
                             onEdit: (c) => _openEditor(customer: c),
                             onDelete: _handleDelete,
                             isDegraded: isDegraded,
@@ -182,9 +179,16 @@ class _CustomersScreenState extends State<CustomersScreen> {
             },
           );
         },
-      ),
+      )),
     );
   }
+
+  Widget _underNotice(Widget body) => Column(
+    children: [
+      BillHistoryNotice(onUpdated: _countBills),
+      Expanded(child: body),
+    ],
+  );
 }
 
 class _TopBar extends StatelessWidget {
@@ -325,44 +329,39 @@ class _CustomersTable extends StatelessWidget {
         if (constraints.maxWidth < _tableBreakpoint) {
           return _buildCardList(context);
         }
-        return _buildTable(context, constraints.maxWidth);
+        return _buildTable(context);
       },
     );
   }
 
-  Widget _buildTable(BuildContext context, double availableWidth) {
+  Widget _buildTable(BuildContext context) {
     final theme = Theme.of(context);
     final headerStyle = theme.textTheme.labelMedium?.copyWith(
       fontWeight: FontWeight.w700,
       color: theme.colorScheme.secondary,
     );
-    return SingleChildScrollView(
-      scrollDirection: Axis.vertical,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: availableWidth),
-          child: DataTable(
-            headingTextStyle: headerStyle,
-            columnSpacing: 28,
-            horizontalMargin: 18,
-            columns: const [
-              DataColumn(label: Text('รหัส')),
-              DataColumn(label: Text('ชื่อ')),
-              DataColumn(label: Text('เบอร์โทร')),
-              DataColumn(label: Text('ที่อยู่')),
-              DataColumn(label: Text('แต้ม')),
-              DataColumn(label: Text('ยอดซื้อรวม')),
-              DataColumn(label: Text('จำนวนบิล')),
-              DataColumn(label: Text('')),
-            ],
-            rows: [
-              for (final c in customers)
-                _buildRow(context, theme, c, billCountByCustomer[c.id] ?? 0),
-            ],
-          ),
-        ),
-      ),
+    TableColumnWidth w(double min, double fraction) =>
+        lazyColumnWidth(context, min, fraction);
+    return LazyDataTable(
+      headingTextStyle: headerStyle,
+      columnSpacing: 28,
+      horizontalMargin: 18,
+      minWidth: 960,
+      columns: [
+        DataColumn(label: const Text('รหัส'), columnWidth: w(98, .09)),
+        const DataColumn(label: Text('ชื่อ'), columnWidth: FlexColumnWidth()),
+        DataColumn(label: const Text('เบอร์โทร'), columnWidth: w(124, .12)),
+        DataColumn(label: const Text('ที่อยู่'), columnWidth: w(180, .17)),
+        DataColumn(label: const Text('แต้ม'), columnWidth: w(74, .07)),
+        DataColumn(label: const Text('ยอดซื้อรวม'), columnWidth: w(118, .11)),
+        DataColumn(label: const Text('จำนวนบิล'), columnWidth: w(98, .1)),
+        DataColumn(label: const Text(''), columnWidth: w(200, .15)),
+      ],
+      rowCount: customers.length,
+      rowBuilder: (i) {
+        final c = customers[i];
+        return _buildRow(context, theme, c, billCountByCustomer[c.id] ?? 0);
+      },
     );
   }
 

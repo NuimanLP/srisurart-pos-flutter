@@ -16,6 +16,7 @@
 // selected (wide); on narrow screens the detail opens as a full-screen sheet.
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart' show SynchronousFuture, ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -31,6 +32,7 @@ import '../../data/repositories/settings_repository.dart';
 import '../../domain/models/aggregates.dart';
 import '../../domain/reports/credit_statement.dart';
 import '../widgets/app_button.dart';
+import '../widgets/bill_history_notice.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/instant_keyboard_inset.dart';
@@ -44,6 +46,14 @@ import '../widgets/sync_status_builder.dart';
 Color _credit(BuildContext c) => AppTones.of(c).warning; // ยอดค้าง / ลดให้ช่าง
 Color _green(BuildContext c) => AppTones.of(c).success; // รับชำระ / ส่วนต่าง
 Color _red(BuildContext c) => AppTones.of(c).danger; // เกินวงเงิน
+
+Widget _underNotice(Object? period, VoidCallback onUpdated, Widget body) =>
+    Column(
+      children: [
+        BillHistoryNotice(period: period, onUpdated: onUpdated),
+        Expanded(child: body),
+      ],
+    );
 
 class MechanicsScreen extends StatefulWidget {
   const MechanicsScreen({super.key});
@@ -60,7 +70,9 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
   // Created in initState/_refresh — never inline in build.
   late Future<List<MechanicRow>> _mechanicsFuture;
   late Future<List<CreditPaymentRow>> _creditPaymentsFuture;
-  late Future<List<SaleWithItems>> _salesFuture;
+  // A notifier: the narrow detail page is another route, and new bills must
+  // reach it too.
+  late final ValueNotifier<Future<List<SaleWithItems>>> _sales;
   late Future<List<PendingCreditPaymentRow>> _pendingFuture;
 
   @override
@@ -70,8 +82,20 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
     _creditPaymentsFuture = context
         .read<MechanicsRepository>()
         .getCreditPayments();
-    _salesFuture = context.read<SalesRepository>().getSales();
+    _sales = ValueNotifier(context.read<SalesRepository>().getSales());
     _pendingFuture = _pendingAfter(_mechanicsFuture);
+  }
+
+  @override
+  void dispose() {
+    _sales.dispose();
+    super.dispose();
+  }
+
+  /// Bills have come in: only the account history changes, once they are read.
+  Future<void> _showNewBills() async {
+    final sales = await context.read<SalesRepository>().getSales();
+    if (mounted) _sales.value = SynchronousFuture(sales);
   }
 
   /// Read after [mechanics] settles: `getMechanics` sends the queue first, so an
@@ -117,7 +141,8 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SyncStatusBuilder(
+      // Another mechanic also asks for new bills.
+      body: _underNotice(_selectedId, _showNewBills, SyncStatusBuilder(
         builder: (context, status, isDegraded) {
           return FutureBuilder<List<MechanicRow>>(
             future: _mechanicsFuture,
@@ -157,7 +182,7 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
                       width: 420,
                       child: _DetailPanel(
                         mechanic: selected,
-                        salesFuture: _salesFuture,
+                        sales: _sales,
                         paymentsFuture: _creditPaymentsFuture,
                         onClose: () => setState(() => _selectedId = null),
                         onPayCredit: () => _openPayCredit(selected),
@@ -168,7 +193,7 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
             },
           );
         },
-      ),
+      )),
     );
   }
 
@@ -353,7 +378,7 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
           builder: (_) => _DetailSheet(
             mechanicId: m.id,
             mechanicsFuture: _mechanicsFuture,
-            salesFuture: _salesFuture,
+            sales: _sales,
             paymentsFuture: _creditPaymentsFuture,
             onPayCredit: _openPayCredit,
           ),
@@ -446,7 +471,7 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
         _creditPaymentsFuture = context
             .read<MechanicsRepository>()
             .getCreditPayments();
-        _salesFuture = context.read<SalesRepository>().getSales();
+        _sales.value = context.read<SalesRepository>().getSales();
         _pendingFuture = _pendingAfter(_mechanicsFuture);
       });
     }
@@ -1128,13 +1153,13 @@ class _MechanicRowTile extends StatelessWidget {
 class _DetailSheet extends StatelessWidget {
   final String mechanicId;
   final Future<List<MechanicRow>> mechanicsFuture;
-  final Future<List<SaleWithItems>> salesFuture;
+  final ValueListenable<Future<List<SaleWithItems>>> sales;
   final Future<List<CreditPaymentRow>> paymentsFuture;
   final Future<void> Function(MechanicRow) onPayCredit;
   const _DetailSheet({
     required this.mechanicId,
     required this.mechanicsFuture,
-    required this.salesFuture,
+    required this.sales,
     required this.paymentsFuture,
     required this.onPayCredit,
   });
@@ -1143,7 +1168,8 @@ class _DetailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('รายละเอียดช่าง')),
-      body: FutureBuilder<List<MechanicRow>>(
+      // The list's own notice, still there under this page, hands on the bills.
+      body: _underNotice(null, () {}, FutureBuilder<List<MechanicRow>>(
         future: mechanicsFuture,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
@@ -1158,12 +1184,12 @@ class _DetailSheet extends StatelessWidget {
           }
           return _DetailPanel(
             mechanic: m,
-            salesFuture: salesFuture,
+            sales: sales,
             paymentsFuture: paymentsFuture,
             onPayCredit: () => onPayCredit(m),
           );
         },
-      ),
+      )),
     );
   }
 }
@@ -1173,7 +1199,7 @@ class _DetailSheet extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 class _DetailPanel extends StatelessWidget {
   final MechanicRow mechanic;
-  final Future<List<SaleWithItems>> salesFuture;
+  final ValueListenable<Future<List<SaleWithItems>>> sales;
   final Future<List<CreditPaymentRow>> paymentsFuture;
 
   /// Null on the narrow page, whose app bar already has a back button.
@@ -1182,7 +1208,7 @@ class _DetailPanel extends StatelessWidget {
 
   const _DetailPanel({
     required this.mechanic,
-    required this.salesFuture,
+    required this.sales,
     required this.paymentsFuture,
     this.onClose,
     required this.onPayCredit,
@@ -1291,7 +1317,7 @@ class _DetailPanel extends StatelessWidget {
           // History.
           _AccountHistory(
             mechanic: m,
-            salesFuture: salesFuture,
+            sales: sales,
             paymentsFuture: paymentsFuture,
           ),
         ],
@@ -1550,18 +1576,20 @@ class _StatementButtonState extends State<_StatementButton> {
 // ─────────────────────────────────────────────────────────────────────────────
 class _AccountHistory extends StatelessWidget {
   final MechanicRow mechanic;
-  final Future<List<SaleWithItems>> salesFuture;
+  final ValueListenable<Future<List<SaleWithItems>>> sales;
   final Future<List<CreditPaymentRow>> paymentsFuture;
   const _AccountHistory({
     required this.mechanic,
-    required this.salesFuture,
+    required this.sales,
     required this.paymentsFuture,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return FutureBuilder<List<SaleWithItems>>(
+    return ValueListenableBuilder(
+      valueListenable: sales,
+      builder: (context, salesFuture, _) => FutureBuilder<List<SaleWithItems>>(
       future: salesFuture,
       builder: (context, salesSnap) {
         return FutureBuilder<List<CreditPaymentRow>>(
@@ -1633,6 +1661,7 @@ class _AccountHistory extends StatelessWidget {
           },
         );
       },
+      ),
     );
   }
 }

@@ -81,7 +81,7 @@ cd frontend
 flutter pub get
 dart analyze                              # NOT flutter analyze
 flutter test                              # unit + repository + smoke tests
-flutter build web --no-tree-shake-icons   # web build (replaces POS.html on the shop PC)
+flutter build web                         # web build (replaces POS.html on the shop PC)
 dart run build_runner build               # ONLY after Drift schema changes — ASCII path only
 ```
 

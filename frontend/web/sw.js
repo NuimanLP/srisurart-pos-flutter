@@ -24,14 +24,14 @@ const PRECACHE_ASSETS = [
   'icons/Icon-512.png',
   'icons/Icon-maskable-192.png',
   'icons/Icon-maskable-512.png',
-  'assets/fonts/Sarabun-Regular.ttf',
-  'assets/fonts/Sarabun-Medium.ttf',
-  'assets/fonts/Sarabun-SemiBold.ttf',
-  'assets/fonts/Sarabun-Bold.ttf',
-  'assets/fonts/BarlowCondensed-Bold.ttf',
+  'assets/assets/fonts/Sarabun-Regular.ttf',
+  'assets/assets/fonts/Sarabun-Medium.ttf',
+  'assets/assets/fonts/Sarabun-SemiBold.ttf',
+  'assets/assets/fonts/Sarabun-Bold.ttf',
+  'assets/assets/fonts/BarlowCondensed-Bold.ttf',
   'assets/FontManifest.json',
   'assets/AssetManifest.bin',
-  'assets/AssetManifest.json',
+  'assets/AssetManifest.bin.json',
 ];
 
 // Install: precache shell assets
