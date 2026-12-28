@@ -215,13 +215,13 @@ void main() {
         expect(server.requests[3], server.requests[1]);
       });
 
-      test('Retry-After is waited for', () async {
-        SinglePull.second = const Duration(milliseconds: 20);
+      test('a short Retry-After is waited for', () async {
+        SinglePull.second = const Duration(milliseconds: 100);
         server
           ..add(3)
           ..refuseFrom = 1
           ..refuseUntil = 2
-          ..retryAfter = '10';
+          ..retryAfter = '2';
         final waited = Stopwatch()..start();
         await make()();
         expect(waited.elapsedMilliseconds, greaterThanOrEqualTo(200));
@@ -314,6 +314,24 @@ void main() {
       );
     });
   }
+
+  test('a long Retry-After ends the pull: pay on the sell screen waits for it; '
+      'it goes on when the time is over', () async {
+    SinglePull.second = const Duration(milliseconds: 20);
+    server
+      ..add(450)
+      ..refuseFrom = 2
+      ..retryAfter = '16';
+    final repo = ApiProductsRepository(db, server.client);
+    final read = Stopwatch()..start();
+    expect(await repo.getAll(), hasLength(200));
+    expect(server.requests, hasLength(2));
+    if (read.elapsedMilliseconds < 320) {
+      expect(repo.pullCutShort, isFalse, reason: 'not before the time is over');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 330));
+    expect(repo.pullCutShort, isTrue);
+  });
 
   test('products: getAllFresh throws when the 429 does not pass', () async {
     server

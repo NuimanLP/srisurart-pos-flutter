@@ -24,10 +24,16 @@ class SinglePull {
   @visibleForTesting
   static Duration second = const Duration(seconds: 1);
   static const _tries = 5;
+  static const _longestWait = 3;
 
-  /// Whether the last pull of this cache ended before the last page for a reason
-  /// that passes (429, 5xx, no connection), so another one is worth starting.
-  bool get cutShort => _cutShort == _db.cacheGeneration;
+  final _sinceFailure = Stopwatch();
+  Duration _notBefore = Duration.zero;
+
+  /// Whether another pull is worth starting now: the last one of this cache ended
+  /// before the last page for a reason that passes (429, 5xx, no connection), and
+  /// the time its Retry-After named is over.
+  bool get cutShort =>
+      _cutShort == _db.cacheGeneration && _sinceFailure.elapsed >= _notBefore;
 
   /// Runs [pull], or waits for the one that is running instead. That one is good
   /// enough for a caller who wants what is on this device brought up to date; its
@@ -59,12 +65,19 @@ class SinglePull {
   /// API 300 a minute per shop) is waited out and the same page asked for again:
   /// as long as Retry-After says, else 1-2 s. Gives up after [_tries], or when the
   /// cache was reset since [generation].
+  ///
+  /// 🔴 A Retry-After above [_longestWait] (the API's is up to 60) ends the pull:
+  /// the pay button waits for this one. [cutShort] brings the rest.
   Future<T> page<T>(int generation, Future<T> Function() read) async {
     for (var tries = 1; ; tries++) {
       try {
         return await read();
       } on ApiException catch (e) {
-        if (e.statusCode != 429 || tries == _tries) rethrow;
+        if (e.statusCode != 429 ||
+            tries == _tries ||
+            (e.retryAfterSeconds ?? 0) > _longestWait) {
+          rethrow;
+        }
         // The jitter keeps devices that were refused together apart.
         await Future<void>.delayed(
           second * ((e.retryAfterSeconds ?? 1) + Random().nextDouble()),
@@ -79,7 +92,13 @@ class SinglePull {
     final passes = error is ApiException
         ? !isVerdict(error)
         : isTransportFailure(error) || error is TimeoutException;
-    if (passes && generation == _db.cacheGeneration) _cutShort = generation;
+    if (!passes || generation != _db.cacheGeneration) return;
+    _cutShort = generation;
+    _notBefore =
+        second * (error is ApiException ? error.retryAfterSeconds ?? 0 : 0);
+    _sinceFailure
+      ..reset()
+      ..start();
   }
 }
 
