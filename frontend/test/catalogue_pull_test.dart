@@ -10,10 +10,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
+import 'package:srisurart_pos/core/network/api_exception.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api_customers_repository.dart';
 import 'package:srisurart_pos/data/repositories/api_mechanics_repository.dart';
 import 'package:srisurart_pos/data/repositories/api_products_repository.dart';
+import 'package:srisurart_pos/data/sync/single_pull.dart';
 import 'package:srisurart_pos/data/sync/sync_service.dart';
 
 import 'pull_sync_test.dart' show InMemoryTokenStorage;
@@ -27,7 +29,12 @@ class _Server {
   /// Set: the request with this number (from 1) waits for it, or fails with 429.
   int? hangAt;
   final hang = Completer<void>();
-  int? refuseFrom;
+  int? refuseFrom, refuseUntil;
+
+  /// Set: each page is given only after this many refusals.
+  int refusalsPerPage = 0;
+  int refusals = 0;
+  String? retryAfter;
 
   void add(int n) {
     for (var i = 0; i < n; i++) {
@@ -100,13 +107,21 @@ class _Server {
       },
     };
     if (n == hangAt) await hang.future;
-    if (refuseFrom != null && n >= refuseFrom!) {
+    final every = refusalsPerPage > 0 && n % (refusalsPerPage + 1) != 0;
+    if (every) refusals++;
+    if (every ||
+        refuseFrom != null &&
+            n >= refuseFrom! &&
+            n < (refuseUntil ?? n + 1)) {
       return http.Response(
         jsonEncode({
           'error': {'code': 'RATE_LIMITED', 'message': 'x'},
         }),
         429,
-        headers: {'content-type': 'application/json'},
+        headers: {
+          'content-type': 'application/json',
+          'retry-after': ?retryAfter,
+        },
       );
     }
     return _json(body);
@@ -128,13 +143,17 @@ void main() {
   late _Server server;
 
   setUp(() async {
+    SinglePull.second = const Duration(milliseconds: 1);
     db = AppDatabase(NativeDatabase.memory());
     await db.delete(db.products).go();
     await db.delete(db.customers).go();
     await db.delete(db.mechanics).go();
     server = _Server();
   });
-  tearDown(() => db.close());
+  tearDown(() async {
+    SinglePull.second = const Duration(seconds: 1);
+    await db.close();
+  });
 
   Future<String?> cursor(String entity) async => (await (db.select(
     db.syncCursors,
@@ -190,6 +209,67 @@ void main() {
           expect(server.requests, hasLength(3));
         },
       );
+
+      test('a 429 in the middle: waits and asks for the same page', () async {
+        server
+          ..add(450)
+          ..refuseFrom = 2
+          ..refuseUntil = 4;
+        await make()();
+        expect(await count(), 450);
+        expect(server.requests, hasLength(6), reason: '4 pages, 2 refusals');
+        expect(server.requests[2], server.requests[1]);
+        expect(server.requests[3], server.requests[1]);
+      });
+
+      test('a short Retry-After is waited for', () async {
+        SinglePull.second = const Duration(milliseconds: 100);
+        server
+          ..add(3)
+          ..refuseFrom = 1
+          ..refuseUntil = 2
+          ..retryAfter = '2';
+        final waited = Stopwatch()..start();
+        await make()();
+        expect(waited.elapsedMilliseconds, greaterThanOrEqualTo(200));
+        expect(await count(), 3);
+      });
+
+      test('a 429 on every page: 10 s of waiting for the whole pull', () async {
+        server
+          ..add(4000)
+          ..refusalsPerPage = 3
+          ..retryAfter = '2';
+        await make()();
+        // 2-3 s each time.
+        expect(server.refusals, inInclusiveRange(4, 6));
+        expect(await count(), inInclusiveRange(200, 400));
+      });
+
+      test('429 for good: gives up after 10 s of waiting', () async {
+        server
+          ..add(450)
+          ..refuseFrom = 2;
+        await make()();
+        expect(await count(), 200);
+        // 1-2 s each time.
+        expect(server.requests.length, inInclusiveRange(7, 11));
+      });
+
+      test('the cache is reset during the wait: no more requests', () async {
+        SinglePull.second = const Duration(milliseconds: 50);
+        server
+          ..add(450)
+          ..refuseFrom = 2;
+        final pull = make()();
+        while (server.requests.length < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        await pumpEventQueue();
+        db.fenceCacheWrites();
+        await pull;
+        expect(server.requests, hasLength(2));
+      });
 
       test(
         'callers at the same time make one pull; a later one its own',
@@ -253,6 +333,90 @@ void main() {
       );
     });
   }
+
+  test('a long Retry-After ends the pull: pay on the sell screen waits for it; '
+      'it goes on when the time is over', () async {
+    SinglePull.second = const Duration(milliseconds: 20);
+    server
+      ..add(450)
+      ..refuseFrom = 2
+      ..retryAfter = '16';
+    final repo = ApiProductsRepository(db, server.client);
+    final read = Stopwatch()..start();
+    expect(await repo.getAll(), hasLength(200));
+    expect(server.requests, hasLength(2));
+    if (read.elapsedMilliseconds < 320) {
+      expect(repo.pullCutShort, isFalse, reason: 'not before the time is over');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 330));
+    expect(repo.pullCutShort, isTrue);
+  });
+
+  test('products: getAllFresh throws when the 429 does not pass', () async {
+    server
+      ..add(450)
+      ..refuseFrom = 2;
+    await expectLater(
+      ApiProductsRepository(db, server.client).getAllFresh(),
+      throwsA(
+        isA<PosException>().having((e) => e.code, 'code', 'RATE_LIMITED'),
+      ),
+    );
+  });
+
+  test('a pull that ended short goes on with the next good probe', () async {
+    server
+      ..add(450)
+      ..refuseFrom = 2;
+    var healthy = true;
+    final probes = MockClient(
+      (_) async => http.Response('', healthy ? 200 : 503),
+    );
+    // As repository_providers.dart wires it.
+    final customers = ApiCustomersRepository(db, server.client);
+    final sync = SyncService(
+      db: db,
+      apiClient: server.client,
+      tokenStorage: InMemoryTokenStorage(),
+      httpClient: probes,
+      autoStartHealthProbe: false,
+      onOnlineProbe: () async {
+        if (customers.pullCutShort) await customers.syncFromServer();
+      },
+    );
+    addTearDown(sync.dispose);
+
+    await customers.syncFromServer();
+    expect(customers.pullCutShort, isTrue);
+    server.refuseFrom = null;
+    healthy = false;
+    await sync.checkHealth();
+    await pumpEventQueue();
+    expect(customers.pullCutShort, isTrue, reason: 'the server is not there');
+    healthy = true;
+    await sync.checkHealth();
+    while ((await db.select(db.customers).get()).length < 450) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+
+    server.requests.clear();
+    await sync.checkHealth();
+    await pumpEventQueue();
+    expect(server.requests, isEmpty, reason: 'nothing left to finish');
+  });
+
+  test('a refusal is not a pull to finish later', () async {
+    final repo = ApiCustomersRepository(
+      db,
+      ApiClient(
+        baseUrl: 'http://test',
+        tokenStorage: InMemoryTokenStorage(),
+        httpClient: MockClient((_) async => http.Response('{}', 403)),
+      ),
+    );
+    await repo.syncFromServer();
+    expect(repo.pullCutShort, isFalse);
+  });
 
   test(
     'customers: a cursor saved with a page stays behind a protected row',

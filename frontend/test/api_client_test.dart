@@ -1178,6 +1178,32 @@ void main() {
     });
   });
 
+  // nginx answers for itself when the API does not: an HTML page, not our JSON.
+  for (final (status, sentence) in [
+    (502, 'เกิดข้อผิดพลาดในการเชื่อมต่อกับเซิร์ฟเวอร์'),
+    (504, 'เกิดข้อผิดพลาดในการเชื่อมต่อกับเซิร์ฟเวอร์'),
+    (429, 'ระบบกำลังทำงานหนัก กรุณารอสักครู่'),
+    (413, 'เกิดข้อผิดพลาด (UNKNOWN_ERROR)'),
+  ]) {
+    test('$status with an HTML page: the status is kept, the page is not shown',
+        () async {
+      final client = ApiClient(
+        baseUrl: 'http://example.com',
+        httpClient: MockClient((_) async => http.Response(
+            '<html>\r\n<head><title>$status</title></head></html>', status,
+            headers: {'content-type': 'text/html'})),
+        tokenStorage: tokenStorage,
+      );
+      final e = await client.post('/api/v1/sales').then<Object?>(
+          (_) => null, onError: (Object e) => e);
+      expect(e, isA<ApiException>().having((e) => e.statusCode, 'status', status));
+      e as ApiException;
+      expect(e.thaiMessage, sentence);
+      expect(posExceptionFromApi(e, keepServerTextOn5xx: true).message, sentence);
+      expect('$e', isNot(contains('<html>')));
+    });
+  }
+
   group('raw bytes (product images, backup zip)', () {
     test('sendBytes sends the bytes unencoded under its own Content-Type, with auth and extra headers',
         () async {

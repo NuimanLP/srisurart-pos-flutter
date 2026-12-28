@@ -16,6 +16,14 @@
   look: `flutter build web --no-web-resources-cdn` (CanvasKit from gstatic is blocked in the app's
   browser pane), serve `build/web`, and unregister the service worker + clear caches before re-checking a rebuild — `sw.js`
   otherwise serves the previous build.
+- 🔴 **`web/sw.js` answers only for files of the web build** (`isBuildFile`, an allow-list). Until 2026-12-28 it cached everything
+  outside `/api/`, `/health/ready` included: the app said "online" with the server stopped and queued no sale. A new file
+  the app needs offline goes in `PRECACHE_ASSETS` or a build folder; a new server path needs nothing. The probe is a
+  `HEAD`, which no worker answers. `test/service_worker_test.dart` runs the real file in Node.
+- **A products/customers/mechanics pull waits out a 429** (`SinglePull.page`: the same page again after
+  Retry-After or 1-2 s; at most 10 s of waiting for the whole pull, because the pay button waits for it). One that still
+  ends short sets `pullCutShort`, and the next good health probe goes on with it (`onOnlineProbe`); a 4xx verdict does not.
+  A bill history that `failed` is started again there too, at most every 30 s.
 - **Icons are tree-shaken** (the shipped icon font holds only the icons the code names): an `IconData` built at run time fails the build.
 - **A table that can reach hundreds of rows uses `LazyDataTable`**, not `DataTable`, which builds every row before the first frame
   (2,000 products: 10 s frozen). Its columns need widths that do not depend on the content.

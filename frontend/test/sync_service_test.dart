@@ -271,6 +271,8 @@ void main() {
 
       final mockClient = MockClient((request) async {
         if (request.url.path.endsWith('/health/ready')) {
+          // A HEAD: no service worker answers or stores it, an old one included.
+          expect(request.method, 'HEAD');
           healthCalls++;
           if (healthy) {
             return http.Response('{"status":"ok"}', 200);

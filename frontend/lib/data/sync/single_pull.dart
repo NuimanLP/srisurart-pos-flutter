@@ -2,10 +2,15 @@
 // repository, and each page is written together with its cursor.
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../../core/network/api_exception.dart';
+import '../../core/network/transport_failure.dart';
 import '../db/database.dart';
+import '../repositories/api/api_wire.dart' show isVerdict;
 
 class SinglePull {
   SinglePull(this._db);
@@ -13,6 +18,25 @@ class SinglePull {
   final AppDatabase _db;
   Future<void>? _running;
   int? _generation;
+  int? _cutShort;
+
+  /// One second; tests make it shorter.
+  @visibleForTesting
+  static Duration second = const Duration(seconds: 1);
+
+  /// 🔴 How long one pull may wait for 429s, all its pages together: the pay
+  /// button waits for the products pull. [cutShort] brings the rest.
+  static const _patience = 10;
+  double _waited = 0;
+
+  final _sinceFailure = Stopwatch();
+  Duration _notBefore = Duration.zero;
+
+  /// Whether another pull is worth starting now: the last one of this cache ended
+  /// before the last page for a reason that passes (429, 5xx, no connection), and
+  /// the time its Retry-After named is over.
+  bool get cutShort =>
+      _cutShort == _db.cacheGeneration && _sinceFailure.elapsed >= _notBefore;
 
   /// Runs [pull], or waits for the one that is running instead. That one is good
   /// enough for a caller who wants what is on this device brought up to date; its
@@ -31,12 +55,48 @@ class SinglePull {
     final done = Completer<void>();
     _running = done.future;
     _generation = _db.cacheGeneration;
+    _cutShort = null;
+    _waited = 0;
     try {
       await pull();
     } finally {
       if (identical(_running, done.future)) _running = null;
       done.complete();
     }
+  }
+
+  /// Reads one page. A 429 (nginx allows 30 requests a second per address, the
+  /// API 300 a minute per shop) is waited out and the same page asked for again:
+  /// as long as Retry-After says, else 1-2 s. Gives up when that would be more than
+  /// [_patience] (the API's Retry-After is up to 60), or when the cache was reset
+  /// since [generation].
+  Future<T> page<T>(int generation, Future<T> Function() read) async {
+    while (true) {
+      try {
+        return await read();
+      } on ApiException catch (e) {
+        // The jitter keeps devices that were refused together apart.
+        final wait = (e.retryAfterSeconds ?? 1) + Random().nextDouble();
+        if (e.statusCode != 429 || _waited + wait > _patience) rethrow;
+        _waited += wait;
+        await Future<void>.delayed(second * wait);
+        if (_db.cacheGeneration != generation) rethrow;
+      }
+    }
+  }
+
+  /// The pull that began at [generation] ended with [error].
+  void failed(int generation, Object error) {
+    final passes = error is ApiException
+        ? !isVerdict(error)
+        : isTransportFailure(error) || error is TimeoutException;
+    if (!passes || generation != _db.cacheGeneration) return;
+    _cutShort = generation;
+    _notBefore =
+        second * (error is ApiException ? error.retryAfterSeconds ?? 0 : 0);
+    _sinceFailure
+      ..reset()
+      ..start();
   }
 }
 
