@@ -335,6 +335,13 @@ class SyncService implements SyncFacade {
 
   // ── Push Loop & Head-of-Line Blocking (§8.4) ──────────────────────────────
 
+  /// Whether a [push] now would send anything.
+  Future<bool> hasSendableOps() async => findSendableOps(
+    await (db.select(
+      db.outboxOps,
+    )..orderBy([(t) => OrderingTerm.asc(t.createdAt)])).get(),
+  ).isNotEmpty;
+
   /// Single-flight push loop sending pending operations up to 50 at a time.
   Future<void> push() async {
     if (_isDisposed) return;

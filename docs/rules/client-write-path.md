@@ -91,8 +91,15 @@
   `ApiSettingsRepository.updateSettings` is `PATCH /settings` with an `Idempotency-Key`,
   refuses when Degraded, and writes Drift **only** from the server's accepted reply —
   never a local-first write, never on a failure; `pullFromServer` (`GET
-  /settings`) runs on app open/login and again from `triggerEntityPull`
-  (`SyncService.onPull`) on reconnect (#474, fixed).
+  /settings`) runs on app open/login, again from `triggerEntityPull`
+  (`SyncService.onPull`) on reconnect (#474, fixed), and when the sell screen opens or has sold.
+- **`getMechanics()` pushes only when the outbox holds something to send** (`SyncService.hasSendableOps`, the
+  rule of `push()` itself): a push ends with `triggerEntityPull`, a week of bills included, and the sell
+  screen reads the mechanics on every opening and after every sale. So nothing may count on that pull: a
+  screen that needs newer settings, suppliers, QR accounts or bills asks for them itself.
+- **The sell screen shows the device's rows first** (`getCached`), then the server's in their place. Until the
+  first answer a scan that finds nothing, or nothing in stock, waits; it is not told "ไม่พบรหัส". A staged
+  quote and a parked bill still wait for the server.
   🔴 **Do not wire `BootstrapService.bootstrap()` as it stands** — its product upsert
   skips the pending-outbox stock guard (08 §15), nulls `zone`, and its settings mapping
   reads `shopNameEN` where the server sends `shopNameEn` and ignores `quoteValidDays`

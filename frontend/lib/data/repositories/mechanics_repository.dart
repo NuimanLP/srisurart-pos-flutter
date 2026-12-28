@@ -29,6 +29,9 @@ class MechanicsRepository {
 
   Future<List<MechanicRow>> getMechanics() => db.select(db.mechanics).get();
 
+  /// See `ProductsRepository.getCached`.
+  Future<List<MechanicRow>?> getCached() async => null;
+
   /// Auto-assigns code (M###) and id; returns the new mechanic.
   ///
   /// Mirrors db.js addMechanic:

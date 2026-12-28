@@ -11,7 +11,7 @@ import 'scan_keys.dart';
 
 Future<CustomerRow?> pickCustomer(
   BuildContext context,
-  Future<List<CustomerRow>> customers,
+  Stream<List<CustomerRow>> customers,
 ) => showDialog<CustomerRow>(
   context: context,
   builder: (_) => ScanThrough(
@@ -29,7 +29,7 @@ Future<CustomerRow?> pickCustomer(
 
 Future<MechanicRow?> pickMechanic(
   BuildContext context,
-  Future<List<MechanicRow>> mechanics,
+  Stream<List<MechanicRow>> mechanics,
 ) => showDialog<MechanicRow>(
   context: context,
   builder: (_) => ScanThrough(
@@ -63,7 +63,8 @@ class _PartyPicker<T> extends StatefulWidget {
     required this.searched,
   });
 
-  final Future<List<T>> items;
+  /// Who is on this device, then the current list; it ends with the last one.
+  final Stream<List<T>> items;
   final IconData icon;
   final String hint;
   final String emptyText;
@@ -130,17 +131,17 @@ class _PartyPickerState<T> extends State<_PartyPicker<T>> {
     );
   }
 
-  Widget _results() => FutureBuilder<List<T>>(
-    future: widget.items,
+  Widget _results() => StreamBuilder<List<T>>(
+    stream: widget.items,
     builder: (context, snap) {
       final muted = AppTones.of(context).muted;
-      if (!snap.hasData && !snap.hasError) {
-        return const Center(child: CircularProgressIndicator());
-      }
       final list = [
         for (final x in snap.data ?? <T>[])
           if (_matches(x)) x,
       ];
+      if (list.isEmpty && snap.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
       if (list.isEmpty) {
         return Center(
           child: Padding(
