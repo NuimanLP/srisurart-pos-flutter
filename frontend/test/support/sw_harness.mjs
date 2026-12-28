@@ -34,10 +34,10 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
   self, caches, fetch: network, URL, Promise, console: { log() {}, warn() {} },
 });
 
-const waited = async (type) => { let p; on[type]({ waitUntil: (x) => (p = x) }); await p; };
+const waited = async (handler) => { let p; handler({ waitUntil: (x) => (p = x) }); await p; };
 const got = [];
 for (const [step, url] of JSON.parse(fs.readFileSync(0, 'utf8'))) {
-  if (step === 'install') { await waited('install'); await waited('activate'); continue; }
+  if (step === 'install') { await waited(on.install); await waited(on.activate); continue; }
   if (step === 'up' || step === 'down') { up = step === 'up'; continue; }
   const request = { url: new URL(url, `${origin}/`).href, method: step === 'head' ? 'HEAD' : 'GET', mode: step === 'navigate' ? 'navigate' : 'cors' };
   let reply;
