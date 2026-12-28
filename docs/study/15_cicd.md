@@ -542,7 +542,7 @@ Matching files: none
 ```yaml
       - name: flutter build web
         run: >-
-          flutter build web --no-tree-shake-icons
+          flutter build web
           --dart-define=USE_API_WRITES=true
           --dart-define=API_BASE_URL=
       - name: check web DB assets shipped

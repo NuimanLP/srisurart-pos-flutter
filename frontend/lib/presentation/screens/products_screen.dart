@@ -37,10 +37,13 @@ import '../../domain/models/aggregates.dart';
 import '../../domain/models/ai_product_suggestion.dart';
 import '../../domain/reports/net_sales.dart'
     show NetSales, PaymentGroup, TopItem, toReportLites;
+import '../../domain/search/product_search.dart';
 import '../widgets/barcode_scan_button.dart';
+import '../widgets/bill_history_notice.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/label_printer.dart';
+import '../widgets/lazy_data_table.dart';
 import '../widgets/low_stock_alert.dart' show StockLevel, stockLevel;
 import '../widgets/loading_view.dart';
 import '../widgets/money_input_formatters.dart';
@@ -238,6 +241,7 @@ class _StockTab extends StatefulWidget {
 
 class _StockTabState extends State<_StockTab> {
   List<ProductRow> _products = [];
+  ProductSearchIndex? _index; // of _products, built at the first search
   List<String> _categories = [];
   bool _loading = true;
 
@@ -301,6 +305,7 @@ class _StockTabState extends State<_StockTab> {
     if (!mounted) return;
     setState(() {
       _products = products;
+      _index = null;
       _categories = cats;
       _loading = false;
       // A product deleted elsewhere can no longer be selected.
@@ -319,6 +324,11 @@ class _StockTabState extends State<_StockTab> {
 
   List<ProductRow> get _filtered {
     final q = _search.toLowerCase();
+    // The sell screen's search, plus whatever plain text matching finds.
+    final hits = Set<ProductRow>.identity();
+    if (q.isNotEmpty) {
+      hits.addAll((_index ??= ProductSearchIndex(_products)).search(_search));
+    }
     return _products.where((p) {
       final zOk = _filterCat == 'All' || p.category == _filterCat;
       final sOk =
@@ -327,6 +337,7 @@ class _StockTabState extends State<_StockTab> {
           (_filterStatus == 'Out' && p.stock == 0);
       final searchOk =
           q.isEmpty ||
+          hits.contains(p) ||
           p.name.toLowerCase().contains(q) ||
           p.nameTH.contains(q) ||
           p.brand.toLowerCase().contains(q) ||
@@ -1027,68 +1038,90 @@ class _StockTabState extends State<_StockTab> {
                   clipBehavior: Clip.antiAlias,
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      return SingleChildScrollView(
-                        scrollDirection: Axis.vertical,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: constraints.maxWidth,
-                            ),
-                            child: DataTable(
-                              showCheckboxColumn: _selecting,
-                              onSelectAll: _selecting && !_busy
-                                  ? (on) =>
-                                        _selectAllFiltered(filtered, on == true)
-                                  : null,
-                              dataRowMinHeight: 70,
-                              dataRowMaxHeight: double.infinity,
-                              // Tighter than before so the action buttons
-                              // fit a 1280-1366 px screen without a sideways
-                              // scroll.
-                              horizontalMargin: 16,
-                              columnSpacing: 20,
-                              headingTextStyle: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: theme.colorScheme.onSurface,
-                                fontSize: 14,
+                      // Icon-only actions below this width so they stay on
+                      // screen (labels → tooltips).
+                      final compact = constraints.maxWidth < 1500;
+                      TableColumnWidth w(double min, [double fraction = 0]) =>
+                          lazyColumnWidth(context, min, fraction);
+                      final allOn = filtered.every(
+                        (p) => _selected.contains(p.id),
+                      );
+                      return LazyDataTable(
+                        dataRowMinHeight: 70,
+                        // Tighter than before so the action buttons
+                        // fit a 1280-1366 px screen without a sideways
+                        // scroll.
+                        horizontalMargin: 16,
+                        columnSpacing: 20,
+                        headingTextStyle: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.onSurface,
+                          fontSize: 14,
+                        ),
+                        minWidth: 1000,
+                        columns: [
+                          if (_selecting)
+                            DataColumn(
+                              columnWidth: const FixedColumnWidth(44),
+                              label: _rowCheckbox(
+                                allOn
+                                    ? true
+                                    : filtered.any(
+                                        (p) => _selected.contains(p.id),
+                                      )
+                                    ? null
+                                    : false,
+                                (_) => _selectAllFiltered(filtered, !allOn),
                               ),
-                              columns: const [
-                                DataColumn(label: Text('รหัสสินค้า')),
-                                DataColumn(label: Text('ชื่อสินค้า')),
-                                DataColumn(label: Text('ประเภท')),
-                                DataColumn(
-                                  label: Text('ราคาขาย'),
-                                  numeric: true,
-                                ),
-                                DataColumn(
-                                  label: Text('ราคาทุน'),
-                                  numeric: true,
-                                ),
-                                DataColumn(
-                                  label: Text('คงเหลือ'),
-                                  numeric: true,
-                                ),
-                                DataColumn(
-                                  label: Text('ขั้นต่ำ'),
-                                  numeric: true,
-                                ),
-                                DataColumn(label: Text('สถานะ')),
-                                DataColumn(label: Text('')),
-                              ],
-                              rows: filtered
-                                  .map(
-                                    (p) => _buildRow(
-                                      p,
-                                      isDegraded,
-                                      // Icon-only actions below this width so
-                                      // they stay on screen (labels → tooltips).
-                                      compact: constraints.maxWidth < 1500,
-                                    ),
-                                  )
-                                  .toList(),
                             ),
+                          DataColumn(
+                            label: const Text('รหัสสินค้า'),
+                            columnWidth: w(138, .13),
                           ),
+                          const DataColumn(
+                            label: Text('ชื่อสินค้า'),
+                            columnWidth: FlexColumnWidth(),
+                          ),
+                          DataColumn(
+                            label: const Text('ประเภท'),
+                            columnWidth: w(108, .1),
+                          ),
+                          DataColumn(
+                            label: const Text('ราคาขาย'),
+                            numeric: true,
+                            columnWidth: w(92, .08),
+                          ),
+                          DataColumn(
+                            label: const Text('ราคาทุน'),
+                            numeric: true,
+                            columnWidth: w(84, .08),
+                          ),
+                          DataColumn(
+                            label: const Text('คงเหลือ'),
+                            numeric: true,
+                            columnWidth: w(72, .07),
+                          ),
+                          DataColumn(
+                            label: const Text('ขั้นต่ำ'),
+                            numeric: true,
+                            columnWidth: w(60, .06),
+                          ),
+                          DataColumn(
+                            label: const Text('สถานะ'),
+                            columnWidth: w(110, .1),
+                          ),
+                          DataColumn(
+                            label: const Text(''),
+                            columnWidth: compact
+                                ? const FixedColumnWidth(186)
+                                : w(310, .2),
+                          ),
+                        ],
+                        rowCount: filtered.length,
+                        rowBuilder: (i) => _buildRow(
+                          filtered[i],
+                          isDegraded,
+                          compact: compact,
                         ),
                       );
                     },
@@ -1109,6 +1142,16 @@ class _StockTabState extends State<_StockTab> {
     );
   }
 
+  /// The checkbox of a table row, or of the heading (null = some are on).
+  Widget _rowCheckbox(bool? value, ValueChanged<bool?> onChanged) => SizedBox(
+    width: Checkbox.width,
+    child: Checkbox(
+      value: value,
+      tristate: value == null,
+      onChanged: _busy ? null : onChanged,
+    ),
+  );
+
   // Display only; asked for by the owner 2026-12-26.
   (String, Color) _stockStatus(ProductRow p) => switch (stockLevel(p)) {
     StockLevel.out => ('หมด', AppTones.of(context).danger),
@@ -1128,6 +1171,13 @@ class _StockTabState extends State<_StockTab> {
           ? (_busy ? null : (on) => _toggleOne(p.id, on))
           : (_) => _openEdit(p),
       cells: [
+        if (_selecting)
+          DataCell(
+            _rowCheckbox(
+              _selected.contains(p.id),
+              (on) => _toggleOne(p.id, on),
+            ),
+          ),
         DataCell(
           Text(
             p.partNo,
@@ -1344,12 +1394,14 @@ class _StockTabState extends State<_StockTab> {
           decoration: BoxDecoration(shape: BoxShape.circle, color: color),
         ),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
           ),
         ),
       ],
@@ -5224,20 +5276,15 @@ class _InvReportTabState extends State<_InvReportTab> {
   }
 
   Future<void> _load() async {
-    final salesRepo = context.read<SalesRepository>();
-    final returnsRepo = context.read<ReturnsRepository>();
     final productsRepo = context.read<ProductsRepository>();
     final movementsRepo = context.read<MovementsRepository>();
     final settingsRepo = context.read<SettingsRepository>();
-    final sales = await salesRepo.getSales();
-    final returns = await returnsRepo.getReturns();
     final products = await productsRepo.getAll();
     final movements = await movementsRepo.getMovements();
     final settings = await settingsRepo.getSettings();
+    await _loadBills();
     if (!mounted) return;
     setState(() {
-      _sales = sales;
-      _returns = returns;
       _products = products;
       _movements = movements;
       _taxRate = settings.taxRate;
@@ -5245,10 +5292,25 @@ class _InvReportTabState extends State<_InvReportTab> {
     });
   }
 
+  /// Also when bills have come in: the rest of the tab stays as it is.
+  Future<void> _loadBills() async {
+    if (!mounted) return;
+    final returnsRepo = context.read<ReturnsRepository>();
+    final sales = await context.read<SalesRepository>().getSales();
+    final returns = await returnsRepo.getReturns();
+    if (!mounted) return;
+    setState(() {
+      _sales = sales;
+      _returns = returns;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const LoadingView();
     final theme = Theme.of(context);
+    final padding = EdgeInsets.all(
+      MediaQuery.sizeOf(context).width < AppBreakpoints.compact ? 16 : 24,
+    );
     const sub = [
       ['daily', 'ยอดวันนี้'],
       ['monthly', 'กำไรเดือนนี้'],
@@ -5257,6 +5319,10 @@ class _InvReportTabState extends State<_InvReportTab> {
     ];
     return Column(
       children: [
+        BillHistoryNotice(period: _subTab, onUpdated: _loadBills),
+        if (_loading)
+          const Expanded(child: LoadingView())
+        else ...[
         Container(
           color: theme.colorScheme.surfaceContainerLow,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -5292,15 +5358,14 @@ class _InvReportTabState extends State<_InvReportTab> {
           ),
         ),
         Expanded(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(
-              MediaQuery.sizeOf(context).width < AppBreakpoints.compact
-                  ? 16
-                  : 24,
-            ),
-            child: _buildSub(theme),
-          ),
+          child: _subTab == 'movement' && _movements.isNotEmpty
+              ? Padding(padding: padding, child: _movement(theme))
+              : SingleChildScrollView(
+                  padding: padding,
+                  child: _buildSub(theme),
+                ),
         ),
+        ],
       ],
     );
   }
@@ -5567,19 +5632,45 @@ class _InvReportTabState extends State<_InvReportTab> {
       children: [
         _reportTitle('ประวัติการเคลื่อนไหวสต็อก', theme),
         const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            columns: const [
-              DataColumn(label: Text('วันที่')),
-              DataColumn(label: Text('สินค้า')),
-              DataColumn(label: Text('รหัส')),
-              DataColumn(label: Text('ประเภท')),
-              DataColumn(label: Text('จำนวน'), numeric: true),
-              DataColumn(label: Text('สต็อกหลัง'), numeric: true),
-              DataColumn(label: Text('หมายเหตุ')),
+        Expanded(
+          child: LazyDataTable(
+            minWidth: 960,
+            columnSpacing: 32,
+            columns: [
+              DataColumn(
+                label: const Text('วันที่'),
+                columnWidth: lazyColumnWidth(context, 140),
+              ),
+              const DataColumn(
+                label: Text('สินค้า'),
+                columnWidth: FlexColumnWidth(),
+              ),
+              DataColumn(
+                label: const Text('รหัส'),
+                columnWidth: lazyColumnWidth(context, 150),
+              ),
+              DataColumn(
+                label: const Text('ประเภท'),
+                columnWidth: lazyColumnWidth(context, 116),
+              ),
+              DataColumn(
+                label: const Text('จำนวน'),
+                numeric: true,
+                columnWidth: lazyColumnWidth(context, 88),
+              ),
+              DataColumn(
+                label: const Text('สต็อกหลัง'),
+                numeric: true,
+                columnWidth: lazyColumnWidth(context, 104),
+              ),
+              const DataColumn(
+                label: Text('หมายเหตุ'),
+                columnWidth: FlexColumnWidth(),
+              ),
             ],
-            rows: _movements.map((m) {
+            rowCount: _movements.length,
+            rowBuilder: (i) {
+              final m = _movements[i];
               final typeColor = m.type == 'sale'
                   ? theme.colorScheme.onSurface
                   : (m.type == 'adjustment-in' || m.type == 'receive')
@@ -5641,7 +5732,7 @@ class _InvReportTabState extends State<_InvReportTab> {
                   ),
                 ],
               );
-            }).toList(),
+            },
           ),
         ),
       ],

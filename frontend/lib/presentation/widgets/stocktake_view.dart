@@ -40,6 +40,7 @@ import '../../core/theme/app_tones.dart';
 import '../../core/utils/ids.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
+import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
 import 'confirm_dialog.dart';
 import 'low_stock_alert.dart' show StockLevel, stockLevel;
@@ -146,6 +147,7 @@ class StocktakePage extends StatefulWidget {
 
 class _StocktakePageState extends State<StocktakePage> {
   List<ProductRow> _products = [];
+  ProductSearchIndex? _index; // of _products, built at the first search
   List<String> _categories = [];
   bool _loading = true;
 
@@ -209,6 +211,7 @@ class _StocktakePageState extends State<StocktakePage> {
       if (!mounted) return;
       setState(() {
         _products = products;
+        _index = null;
         _categories = cats;
         _loading = false;
         _loadError = null;
@@ -224,11 +227,17 @@ class _StocktakePageState extends State<StocktakePage> {
 
   List<ProductRow> get _visible {
     final q = _search.toLowerCase();
+    // The sell screen's search, plus whatever plain text matching finds.
+    final hits = Set<ProductRow>.identity();
+    if (q.isNotEmpty) {
+      hits.addAll((_index ??= ProductSearchIndex(_products)).search(_search));
+    }
     return _products.where((p) {
       if (_scannedId != null) return p.id == _scannedId;
       final scopeOk = _scope == null || p.category == _scope;
       final searchOk =
           q.isEmpty ||
+          hits.contains(p) ||
           p.name.toLowerCase().contains(q) ||
           p.nameTH.contains(q) ||
           p.partNo.toLowerCase().contains(q);
@@ -335,6 +344,7 @@ class _StocktakePageState extends State<StocktakePage> {
       if (!sameStocktakeRows(shown, current)) {
         setState(() {
           _products = fresh;
+          _index = null;
           _applying = false;
         });
         // agent ร่าง

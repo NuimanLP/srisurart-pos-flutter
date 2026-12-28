@@ -452,6 +452,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
   Widget _bySupplierView(BuildContext context, bool isDegraded) {
     return LayoutBuilder(
       builder: (context, box) {
+        // The quotes of a supplier: a table where it fits, else cards.
+        final tableMin = MediaQuery.textScalerOf(context).scale(640);
         final visible = _groups.where((g) => g.matches(_query)).toList();
         if (box.maxWidth >= _splitMin) {
           final sel = visible.where((g) => g.key == _selKey).firstOrNull;
@@ -499,7 +501,13 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                           : ListView(
                               key: const Key('supplier-detail'),
                               padding: const EdgeInsets.all(24),
-                              children: _detail(context, sel, isDegraded),
+                              children: _detail(
+                                context,
+                                sel,
+                                isDegraded,
+                                // Less the list, the divider and the padding.
+                                table: box.maxWidth - 349 >= tableMin,
+                              ),
                             ),
                     ),
                   ],
@@ -548,7 +556,13 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                         ),
                       ],
                     ),
-                    ..._detail(context, open, isDegraded, showName: false),
+                    ..._detail(
+                      context,
+                      open,
+                      isDegraded,
+                      showName: false,
+                      table: box.maxWidth - 24 >= tableMin,
+                    ),
                   ],
                 ),
         );
@@ -724,6 +738,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
     SupplierGroup g,
     bool isDegraded, {
     bool showName = true,
+    required bool table,
   }) {
     final theme = Theme.of(context);
     final muted = TextStyle(color: theme.colorScheme.secondary, fontSize: 14);
@@ -805,17 +820,12 @@ class _SuppliersTabState extends State<_SuppliersTab> {
         style: const TextStyle(fontSize: 13),
       ),
       const SizedBox(height: 10),
-      LayoutBuilder(
-        builder: (context, c) => c.maxWidth >= 640
-            ? _quoteTable(context, g, isDegraded)
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final q in g.quotes)
-                    _quoteCard(context, g, q, isDegraded),
-                ],
-              ),
-      ),
+      // One list item per quote, so only those on screen are built.
+      if (table)
+        ..._quoteTable(context, g, isDegraded)
+      else
+        for (final q in g.quotes)
+          Builder(builder: (context) => _quoteCard(context, g, q, isDegraded)),
     ];
   }
 
@@ -916,78 +926,121 @@ class _SuppliersTabState extends State<_SuppliersTab> {
     );
   }
 
-  Widget _quoteTable(BuildContext context, SupplierGroup g, bool isDegraded) {
+  List<Widget> _quoteTable(
+    BuildContext context,
+    SupplierGroup g,
+    bool isDegraded,
+  ) {
     final theme = Theme.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.dividerColor.withValues(alpha: 0.3)),
+    final table = LazyDataTable(
+      dataRowMinHeight: 64,
+      horizontalMargin: 16,
+      columnSpacing: 24,
+      headingTextStyle: TextStyle(
+        fontWeight: FontWeight.bold,
+        color: theme.colorScheme.onSurface,
+        fontSize: 14,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: LayoutBuilder(
-        builder: (context, c) => SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: c.maxWidth),
-            child: DataTable(
-              key: const Key('supplier-quote-table'),
-              dataRowMinHeight: 64,
-              dataRowMaxHeight: double.infinity,
-              horizontalMargin: 16,
-              columnSpacing: 24,
-              headingTextStyle: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: theme.colorScheme.onSurface,
-                fontSize: 14,
-              ),
-              columns: const [
-                DataColumn(label: Text('สินค้า')),
-                DataColumn(label: Text('สต็อก')),
-                DataColumn(label: Text('ทุน/ชิ้น'), numeric: true),
-                DataColumn(label: Text('ค่าส่ง'), numeric: true),
-                DataColumn(label: Text('รวม')),
-                DataColumn(label: Text('จัดการ')),
-              ],
-              rows: [
-                for (final q in g.quotes)
-                  DataRow(
-                    color: WidgetStatePropertyAll(_levelTint(q)),
-                    cells: [
-                      DataCell(
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 260),
-                          child: _productCell(q),
-                        ),
-                      ),
-                      DataCell(
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text('${q.product.stock}/${q.product.minStock}'),
-                            if (_levelChip(q) case final chip?) ...[
-                              const SizedBox(width: 8),
-                              chip,
-                            ],
-                          ],
-                        ),
-                      ),
-                      DataCell(Text(baht(q.row.unitCost))),
-                      DataCell(Text(baht(q.row.freight))),
-                      DataCell(
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 220),
-                          child: _totalCell(context, q),
-                        ),
-                      ),
-                      DataCell(_quoteActions(g, q, isDegraded)),
-                    ],
-                  ),
-              ],
+      minWidth: 0,
+      columns: [
+        const DataColumn(
+          label: Text('สินค้า'),
+          columnWidth: FlexColumnWidth(),
+        ),
+        DataColumn(
+          label: const Text('สต็อก'),
+          columnWidth: lazyColumnWidth(context, 146),
+        ),
+        DataColumn(
+          label: const Text('ทุน/ชิ้น'),
+          numeric: true,
+          columnWidth: lazyColumnWidth(context, 90),
+        ),
+        DataColumn(
+          label: const Text('ค่าส่ง'),
+          numeric: true,
+          columnWidth: lazyColumnWidth(context, 80),
+        ),
+        const DataColumn(
+          label: Text('รวม'),
+          columnWidth: FlexColumnWidth(),
+        ),
+        const DataColumn(
+          label: Text('จัดการ'),
+          columnWidth: FixedColumnWidth(124),
+        ),
+      ],
+      rowCount: g.quotes.length,
+      rowBuilder: (i) => _quoteRow(context, g, g.quotes[i], isDegraded),
+    );
+    final line = BorderSide(color: theme.dividerColor.withValues(alpha: 0.3));
+    const round = Radius.circular(12);
+    // One frame around all rows, drawn a piece per list item.
+    Widget framed(Widget child, {bool first = false, bool last = false}) =>
+        Container(
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.vertical(
+              top: first ? round : Radius.zero,
+              bottom: last ? round : Radius.zero,
+            ),
+            border: Border(
+              left: line,
+              right: line,
+              top: first ? line : BorderSide.none,
+              bottom: last ? line : BorderSide.none,
             ),
           ),
+          clipBehavior: first || last ? Clip.antiAlias : Clip.none,
+          child: child,
+        );
+    return [
+      framed(table.heading(), first: true),
+      for (var i = 0; i < g.quotes.length; i++)
+        Builder(
+          builder: (_) =>
+              framed(table.row(i), last: i == g.quotes.length - 1),
         ),
-      ),
+    ];
+  }
+
+  DataRow _quoteRow(
+    BuildContext context,
+    SupplierGroup g,
+    SupplierQuote q,
+    bool isDegraded,
+  ) {
+    return DataRow(
+      color: WidgetStatePropertyAll(_levelTint(q)),
+      cells: [
+        DataCell(
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 260),
+            child: _productCell(q),
+          ),
+        ),
+        DataCell(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${q.product.stock}/${q.product.minStock}'),
+              if (_levelChip(q) case final chip?) ...[
+                const SizedBox(width: 8),
+                Flexible(child: chip),
+              ],
+            ],
+          ),
+        ),
+        DataCell(Text(baht(q.row.unitCost))),
+        DataCell(Text(baht(q.row.freight))),
+        DataCell(
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: _totalCell(context, q),
+          ),
+        ),
+        DataCell(_quoteActions(g, q, isDegraded)),
+      ],
     );
   }
 

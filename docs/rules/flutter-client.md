@@ -13,9 +13,12 @@
   1366x768 — a new screen must pass both. The zoom card's Thai strings are `agent ร่าง` (owner to ratify).
 - **Look at the built web app, not only the tests (#693, 2026-10-12):** three layout bugs passed 1848 tests and were only
   seen by eye (a `Container(alignment:)` inside a `Wrap` fills the whole row — wrap it in `IntrinsicWidth`). For a local
-  look: `flutter build web --no-tree-shake-icons --no-web-resources-cdn` (CanvasKit from gstatic is blocked in the app's
+  look: `flutter build web --no-web-resources-cdn` (CanvasKit from gstatic is blocked in the app's
   browser pane), serve `build/web`, and unregister the service worker + clear caches before re-checking a rebuild — `sw.js`
   otherwise serves the previous build.
+- **Icons are tree-shaken** (the shipped icon font holds only the icons the code names): an `IconData` built at run time fails the build.
+- **A table that can reach hundreds of rows uses `LazyDataTable`**, not `DataTable`, which builds every row before the first frame
+  (2,000 products: 10 s frozen). Its columns need widths that do not depend on the content.
 - **Local cache is tenant-scoped (API build, #539):** `AppMeta tenant_id` + `TenantCacheGuard`;
   a switch resets via `resetTenantCache`/`resetPulledCache` and is **refused with unsent work**
   (`TENANT_SWITCH_UNSENT_WORK`, `ENROL_UNSENT_WORK`). `cacheGeneration` fences late pulls/seeds, and

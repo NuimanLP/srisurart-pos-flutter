@@ -361,6 +361,7 @@ const _noApiCall = <String, String>{
   'OfflinePinRepository.clearPin': 'Drift only',
   'ApiSalesRepository.getSales': 'Drift read',
   'ApiSalesRepository.getSalesByIds': 'Drift read',
+  'ApiSalesRepository.countBillsByCustomer': 'Drift read',
   'ApiSalesRepository.getMechanicCreditSales': 'Drift read',
   'ApiSalesRepository.getRefundedQty': 'Drift read',
   'ApiSalesRepository.unclearSale': 'reads app_meta only',

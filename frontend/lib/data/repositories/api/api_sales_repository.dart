@@ -986,6 +986,10 @@ class ApiSalesRepository implements SalesRepository {
       drift.getSalesByIds(ids);
 
   @override
+  Future<Map<String, int>> countBillsByCustomer() =>
+      drift.countBillsByCustomer();
+
+  @override
   Future<List<SaleRow>> getMechanicCreditSales(String mechanicId) =>
       drift.getMechanicCreditSales(mechanicId);
 
