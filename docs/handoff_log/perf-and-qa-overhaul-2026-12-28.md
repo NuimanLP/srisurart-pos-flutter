@@ -89,6 +89,12 @@ Two delays, both GitHub's: a finished secret scan stayed "in progress" (50 minut
 - Rollback after a crashing API, a missing `index.html` or a bad migration works and keeps the data. A restore gives identical rows and files; pictures and sale photos have to be unpacked by hand.
 - 2 of the last 50 runs hung at checkout. Picks: git's low-speed limits, a deploy/rollback/restore rehearsal in CI, `flutter test` on 3 runners, no second test run on `main` for a tree already tested.
 
+**Server** (in): the suite killed 48 of 61 mutations; the gaps are row locks (double void, a tab paid twice, credit limit passed by parallel bills), boundaries and replays. The product code is right in those places; only no test would notice a change. Product bugs, reproduced:
+- 🔴 One queued offline op that Postgres refuses (a NUL character in a name) is retried for ever, and nothing behind it is applied.
+- 🔴 With `redis-queue` stopped, a sale is saved but not answered until Redis is back.
+- 44 route and field cases answer 500 on odd input (NUL, extreme dates, a huge `quoteValidDays`).
+Picks: RLS test that reads the table list from the database, a tenant test over all 112 routes, race tests (17 s), invariants with fast-check (3.5 s), old release on the new schema when a migration changes, Stryker weekly.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
