@@ -44,10 +44,27 @@ filler > "$WORK/html/main.abc123.dart.js"
 filler > "$WORK/html/flutter_bootstrap.js"
 filler > "$WORK/html/assets/fonts/MaterialIcons-Regular.otf"
 filler > "$WORK/html/icon.png"
+# A stand-in API: nginx.conf's own upstream addresses exist only on the compose network, so this
+# copy points them at a server inside the same nginx. Every body is past gzip_min_length, so a
+# location that compresses shows it. The weak ETag is what Express sends.
+cat > "$WORK/api-stub.conf" <<EOF
+server {
+  listen 127.0.0.1:3000;
+  default_type application/json;
+  add_header ETag 'W/"list"' always;
+  if (\$http_if_none_match = 'W/"list"') { return 304; }
+  if (\$request_method = POST) { return 201 "$(filler | head -c 2000)"; }
+  return 200 "$(filler | head -c 2000)";
+}
+EOF
+sed -e 's/172\.30\.0\.1[123]:3000/127.0.0.1:3000/' \
+  -e 's|^http {$|&\n  include /etc/nginx/api-stub.conf;|' \
+  "$ROOT/server/docker/nginx/nginx.conf" > "$WORK/nginx.conf"
 chmod -R a+rX "$WORK"
 
 docker run -d --name "$NAME" -p 127.0.0.1::443 \
-  -v "$(host_path "$ROOT/server/docker/nginx/nginx.conf"):/etc/nginx/nginx.conf:ro" \
+  -v "$(host_path "$WORK/nginx.conf"):/etc/nginx/nginx.conf:ro" \
+  -v "$(host_path "$WORK/api-stub.conf"):/etc/nginx/api-stub.conf:ro" \
   -v "$(host_path "$WORK/certs"):/etc/nginx/certs:ro" \
   -v "$(host_path "$WORK/auth"):/etc/nginx/auth:ro" \
   -v "$(host_path "$WORK/images"):/srv/product-images:ro" \
@@ -109,7 +126,7 @@ check "traversal out of the volume: no host file" no_passwd "$BASE/img/$TENANT/.
 check "encoded traversal: not served" test "$(status "$BASE/img/$TENANT/%2e%2e/${KEY}_t.webp")" != 200
 
 # Body limits: 11 MB is past the server-level 10m. Only the import locations let it through to
-# the (absent, so 502) upstream; everywhere else nginx answers 413 itself.
+# the upstream; everywhere else nginx answers 413 itself.
 head -c $((11 * 1024 * 1024)) /dev/zero > "$WORK/big.bin"
 # Relative @file: a native curl on Windows cannot open an MSYS-style /d/… path.
 post_big() { (cd "$WORK" && status -X POST -H 'Content-Type: application/zip' --data-binary @big.bin "$BASE$1"); }
@@ -119,8 +136,8 @@ check "11 MB to /api/v1/backup/import/<job>: 413 (exact location only)" test "$(
 # The platform import regex repeats the admin allowlist: a client from the docker bridge is refused.
 check "platform import from a non-admin IP: 403" test "$(status -X POST "$BASE/api/v1/platform/tenants/$TENANT/import")" = 403
 
-# gzip: the web build only. API and health responses stay uncompressed (BREACH), and so do the
-# already-compressed product images.
+# gzip: the web build and the API's list reads. Every other API response and the health checks
+# stay uncompressed (BREACH, see nginx.conf), and so do the already-compressed product images.
 encoding() { curl -sk --path-as-is -H 'Accept-Encoding: gzip' -D - -o /dev/null "$1" | tr -d '\r' | grep -i '^Content-Encoding:' | cut -d' ' -f2-; }
 check "web: canvaskit.wasm gzipped" test "$(encoding "$BASE/canvaskit/canvaskit.wasm")" = gzip
 check "web: flutter_bootstrap.js gzipped" test "$(encoding "$BASE/flutter_bootstrap.js")" = gzip
@@ -134,18 +151,29 @@ check "web: png not gzipped" test -z "$(encoding "$BASE/icon.png")"
 check "web: Vary Accept-Encoding" test -n "$(curl -sk -H 'Accept-Encoding: gzip' -D - -o /dev/null "$BASE/canvaskit/canvaskit.wasm" | tr -d '\r' | grep -i '^Vary: Accept-Encoding')"
 check "web: no gzip when the client does not ask" test -z "$(curl -sk -D - -o /dev/null "$BASE/canvaskit/canvaskit.wasm" | tr -d '\r' | grep -i '^Content-Encoding:')"
 check "web: gzipped body decodes to the file" test "$(curl -sk --compressed "$BASE/canvaskit/canvaskit.wasm" | wc -c | tr -d ' ')" = 4096
-check "api: not gzipped" test -z "$(encoding "$BASE/api/v1/products")"
+for list in products customers mechanics suppliers sales returns quotes purchase-orders; do
+  check "api list /$list: gzipped" test "$(encoding "$BASE/api/v1/$list?page=1&limit=200")" = gzip
+done
+check "api list: gzipped body decodes to the upstream's" test "$(curl -sk --compressed "$BASE/api/v1/sales" | wc -c | tr -d ' ')" = 2000
+check "api list: no gzip when the client does not ask" test -z "$(header "$BASE/api/v1/sales" Content-Encoding)"
+gzip_get() { curl -sk --path-as-is -H 'Accept-Encoding: gzip' "$@"; }
+check "api list: the ETag survives gzip" test "$(gzip_get -D - -o /dev/null "$BASE/api/v1/sales" | tr -d '\r' | grep -i '^ETag:' | cut -d' ' -f2-)" = 'W/"list"'
+check "api list: If-None-Match still answers 304" test "$(gzip_get -o /dev/null -w '%{http_code}' -H 'If-None-Match: W/"list"' "$BASE/api/v1/sales")" = 304
+check "api: POST /sales reaches the API (201)" test "$(gzip_get -X POST --data '{}' -o /dev/null -w '%{http_code}' "$BASE/api/v1/sales")" = 201
+for path in auth/token auth/me auth/refresh "products/$TENANT" "sales/$TENANT" "products/$TENANT/suppliers" products/ products-x bootstrap settings sync/push; do
+  check "api /$path: answered, not gzipped" test "$(gzip_get -D - -o /dev/null -w '%{http_code}' "$BASE/api/v1/$path" | tr -d '\r' | grep -iE '^Content-Encoding:|^[0-9]{3}$')" = 200
+done
+check "platform from a non-admin IP: still 403" test "$(status "$BASE/api/v1/platform/tenants")" = 403
 check "health: not gzipped" test -z "$(encoding "$BASE/health/ready")"
 check "product image: not gzipped" test -z "$(encoding "$T")"
-# The three checks above cannot see a `gzip on;` moved up to http{}/server{}: with no upstream
-# here, /api/ and /health/ answer nginx's ~150-byte 502 page, under gzip_min_length. So the
-# config itself must name exactly the two web-build locations as the only ones with gzip on.
+# The checks above only see the paths they ask for. The config itself must name exactly these
+# locations as the only ones with gzip on, so a `gzip on;` in http{}/server{} or a new one fails.
 gzip_scopes() { # the enclosing `location`/`server`/`http` line of every `gzip on;`
   awk '/^[[:space:]]*(location|server|http)[[:space:]].*\{/ { scope = $0 }
        /^[[:space:]]*gzip[[:space:]]+on;/ { gsub(/^[[:space:]]+|[[:space:]]*\{$/, "", scope); print scope }' \
     "$ROOT/server/docker/nginx/nginx.conf"
 }
-check "gzip on only in the two web-build locations" test "$(gzip_scopes)" = \
-  "$(printf '%s\n' 'location /' 'location ~ "^/main\.[0-9a-z]+\.dart\.js$"')"
+check "gzip on only in the list reads and the two web-build locations" test "$(gzip_scopes)" = \
+  "$(printf '%s\n' 'location ~ "^/api/v1/(products|customers|mechanics|suppliers|sales|returns|quotes|purchase-orders)$"' 'location /' 'location ~ "^/main\.[0-9a-z]+\.dart\.js$"')"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else docker logs "$NAME" 2>&1 | tail -20; echo "$fails failed"; exit 1; fi

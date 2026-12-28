@@ -702,7 +702,7 @@ Base path `/api/v1` (§1.1) — JWT ที่ใช้ต้องได้ `aud
 | POST | `/devices` `{label, role}` 🆕 | ~~owner~~ **ต้องมี `did`** (2026-09-15 F6, 08 §3) | ทั้งคู่ | – | – | ✔ |
 | POST | `/devices/{id}/retire` `{physicalCash?}` 🆕 (#144) · *(2026-09-23, F7: body รับ `{force?, note?}` ด้วย — `force: true` ต้องมี `note` ไม่งั้น 400 · op ค้างและไม่ force = `409 DEVICE_HAS_UNSYNCED_OPS`, `devices.controller.ts:104-114`)* | ~~owner~~ **ต้องมี `did`** (2026-09-15 F6, 08 §3) | ทั้งคู่ | – | – | ✔ |
 | **GET** | **`/bootstrap`** 🆕 (#25) | ✔ | ทั้งคู่ | `ETag`/`304`, ไม่ใช่ Redis — ดู §3.1 (#32 ไม่ทำ Redis cache ให้ bootstrap — ไม่มีใน §5) | – | – |
-| GET | `/products` (`?search=` / `?partNo=` / `?updatedSince=`) *(+ `&afterId=` keyset, `?category=`)* | ✔ | ทั้งคู่ | ✅ 5m | – | – |
+| GET | `/products` (`?search=` / `?partNo=` / `?updatedSince=`) *(+ `&afterId=` keyset, `?category=`)* | ✔ | ทั้งคู่ | ✅ 5m *(ยกเว้น `?updatedSince=` — ไม่ cache, 2026-12-28)* | – | – |
 | GET | `/products/:id` | ✔ | ทั้งคู่ | ✅ 5m | – | – |
 | POST | `/products` | ~~manager~~ ✔ | ทั้งคู่ | invalidate | – | ✔ |
 | PATCH | `/products/:id` | ~~manager~~ ✔ | ทั้งคู่ | invalidate | – | ✔ |
