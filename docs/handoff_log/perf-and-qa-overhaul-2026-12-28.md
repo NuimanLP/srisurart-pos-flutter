@@ -80,6 +80,9 @@ To do later, all older than this work:
 Checked on the machine: `/health/ready` 200 for GET and HEAD, new `sw.js`, gzip on the lists, all containers up, no error in the logs, no test sale.
 Two delays, both GitHub's: a finished secret scan stayed "in progress" (50 minutes lost; judged by its conclusion instead), and on `main` a runner hung at checkout for 10 minutes and was cancelled (that job run again, passed).
 
+### 9. QA overhaul, reports
+**Speed, looks, accessibility** (in): product bugs found: B1 shelf labels print without Thai text (`label_printer.dart:122` sets no PDF font); B2 one `GET /categories` per category when the sell screen opens; B3 a 6-digit price is cut on the sell card at large text. A wrong total on the printed receipt passed all 129 related tests. Picks: print checks for every paper, a budget of built rows and of requests per screen, a web build budget, large text with the real fonts, a few pictures made on the runner.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
