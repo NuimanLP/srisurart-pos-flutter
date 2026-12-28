@@ -19,13 +19,34 @@ const billHistoryIncomplete =
     // agent ร่าง — owner approval
     'บิลในเครื่องนี้ยังไม่ตรงกับในระบบ ยอดที่เห็นอาจไม่ครบหรือไม่ถูกต้อง';
 
+// Over figures of which only some are counted here: the balance, the points and
+// the totals of a customer or a mechanic come from the server.
+const customerBillsIncomplete =
+    // agent ร่าง — owner approval
+    'บิลในเครื่องนี้ยังไม่ครบ จำนวนบิลของลูกค้าอาจไม่ครบ';
+const mechanicBillsIncomplete =
+    // agent ร่าง — owner approval
+    'บิลในเครื่องนี้ยังไม่ครบ ประวัติบิลของช่างอาจไม่ครบ';
+
 class BillHistoryNotice extends StatefulWidget {
-  const BillHistoryNotice({super.key, this.period, required this.onUpdated});
+  const BillHistoryNotice({
+    super.key,
+    this.period,
+    this.text = billHistoryIncomplete,
+    this.current = false,
+    required this.onUpdated,
+  });
 
   static const retryAfter = Duration(seconds: 30);
 
   /// What the screen shows the bills of; asking for another one asks for new bills.
   final Object? period;
+
+  final String text;
+
+  /// The figures go on paper or to the tax office: every run goes out, however
+  /// short ago the last one was ([BillHistorySync.goodFor]).
+  final bool current;
 
   /// Bills have come in since the screen read them.
   final VoidCallback onUpdated;
@@ -36,9 +57,7 @@ class BillHistoryNotice extends StatefulWidget {
 
 class _BillHistoryNoticeState extends State<BillHistoryNotice> {
   late final BillHistorySync? _history = billHistoryOf(context);
-  late final AppLifecycleListener _app = AppLifecycleListener(
-    onResume: () => _history?.run(),
-  );
+  late final AppLifecycleListener _app = AppLifecycleListener(onResume: _run);
   int _seen = 0;
   Timer? _retry;
 
@@ -48,13 +67,15 @@ class _BillHistoryNoticeState extends State<BillHistoryNotice> {
     _app;
     _seen = _history?.revision ?? 0;
     _history?.changes.addListener(_onChange);
-    _history?.run();
+    _run();
   }
+
+  void _run() => _history?.run(current: widget.current);
 
   @override
   void didUpdateWidget(BillHistoryNotice old) {
     super.didUpdateWidget(old);
-    if (old.period != widget.period) _history?.run();
+    if (old.period != widget.period) _run();
   }
 
   @override
@@ -69,7 +90,7 @@ class _BillHistoryNoticeState extends State<BillHistoryNotice> {
     final history = _history!;
     _retry?.cancel();
     if (history.failed) {
-      _retry = Timer(BillHistoryNotice.retryAfter, history.run);
+      _retry = Timer(BillHistoryNotice.retryAfter, _run);
     }
     if (history.revision == _seen) return;
     _seen = history.revision;
@@ -92,7 +113,7 @@ class _BillHistoryNoticeState extends State<BillHistoryNotice> {
                   ? AppColors.warningBannerDark
                   : AppColors.warningBanner,
               child: Text(
-                billHistoryIncomplete,
+                widget.text,
                 style: TextStyle(
                   color: dark
                       ? AppColors.warningTextOnDark

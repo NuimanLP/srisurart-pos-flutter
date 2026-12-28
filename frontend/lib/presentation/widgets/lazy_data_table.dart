@@ -92,6 +92,14 @@ class LazyDataTable extends StatefulWidget {
 }
 
 class _LazyDataTableState extends State<LazyDataTable> {
+  final _sideways = ScrollController();
+
+  @override
+  void dispose() {
+    _sideways.dispose();
+    super.dispose();
+  }
+
   /// Items built since the last frame.
   int _built = 0;
 
@@ -117,16 +125,22 @@ class _LazyDataTableState extends State<LazyDataTable> {
       final minHeight = widget.dataRowMinHeight ?? kMinInteractiveDimension;
       // Twice what fits, with the 250 px the list keeps on either side.
       final enough = 2 * ((constraints.maxHeight + 500) / minHeight).ceil() + 4;
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: SizedBox(
-          width: math.max(
-            constraints.maxWidth,
-            MediaQuery.textScalerOf(context).scale(widget.minWidth),
-          ),
-          child: ListView.builder(
-            itemCount: widget.rowCount + 1,
-            itemBuilder: (_, i) => _item(i, minHeight, enough),
+      // Always there when the table is wider than the screen, and never else.
+      return Scrollbar(
+        controller: _sideways,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _sideways,
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: math.max(
+              constraints.maxWidth,
+              MediaQuery.textScalerOf(context).scale(widget.minWidth),
+            ),
+            child: ListView.builder(
+              itemCount: widget.rowCount + 1,
+              itemBuilder: (_, i) => _item(i, minHeight, enough),
+            ),
           ),
         ),
       );

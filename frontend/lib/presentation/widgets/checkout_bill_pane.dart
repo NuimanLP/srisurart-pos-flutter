@@ -26,6 +26,7 @@ class CheckoutBillPane extends StatefulWidget {
     required this.paying,
     required this.submitting,
     required this.busy,
+    this.checking = false,
     required this.customer,
     required this.onPickCustomer,
     required this.onClearCustomer,
@@ -63,6 +64,9 @@ class CheckoutBillPane extends StatefulWidget {
 
   /// A park or resume is running: the bill cannot be cleared.
   final bool busy;
+
+  /// The pay button was pressed and waits for the current prices.
+  final bool checking;
 
   final CustomerRow? customer;
   final VoidCallback onPickCustomer;
@@ -586,7 +590,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
           Expanded(
             child: FilledButton(
               key: const Key('checkout-pay'),
-              onPressed: empty ? null : widget.onPay,
+              onPressed: empty || widget.checking ? null : widget.onPay,
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(64),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -596,15 +600,24 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
                 fit: BoxFit.scaleDown,
                 child: Row(
                   children: [
+                    if (widget.checking) ...[
+                      const SizedBox.square(
+                        dimension: 22,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
                     Text(
-                      'ชำระเงิน  ${baht(widget.total)}',
+                      widget.checking
+                          ? 'กำลังตรวจราคา…' // agent ร่าง — owner approval
+                          : 'ชำระเงิน  ${baht(widget.total)}',
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     // The shortcut, where there is a keyboard to press it on.
-                    if (!touch && !empty) ...[
+                    if (!touch && !empty && !widget.checking) ...[
                       const SizedBox(width: 10),
                       const Text('F9', style: TextStyle(fontSize: 13)),
                     ],

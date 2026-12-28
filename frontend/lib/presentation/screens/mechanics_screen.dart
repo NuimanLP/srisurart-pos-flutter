@@ -50,7 +50,11 @@ Color _red(BuildContext c) => AppTones.of(c).danger; // เกินวงเง
 Widget _underNotice(Object? period, VoidCallback onUpdated, Widget body) =>
     Column(
       children: [
-        BillHistoryNotice(period: period, onUpdated: onUpdated),
+        BillHistoryNotice(
+          text: mechanicBillsIncomplete,
+          period: period,
+          onUpdated: onUpdated,
+        ),
         Expanded(child: body),
       ],
     );
