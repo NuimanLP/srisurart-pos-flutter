@@ -6,8 +6,7 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 
 - **Live on the Pi:** `c64cc1d3` (release #879). None of the work below is live yet.
 - **`develop`:** `2af6742a` = #881 + #882 + #883. Flutter CI and Server CI green on that commit.
-- **Release is held** for two money bugs found by the senior review (see 5). Fix in progress on `fix/sell-screen-first-load`.
-- **Running:** the fix; a browser check of `develop` against a real API in a local test copy.
+- **Release is held** for two money bugs found by the senior review (see 5, branch `fix/sell-screen-first-load`) and for offline detection (see 6, branch `fix/offline-detection`). Both in progress.
 
 ## Next, in this order
 
@@ -54,6 +53,17 @@ Both bugs are new in #882 and are not on the Pi.
 Fix: payment waits for the first load; lines added in that window take the new price and the cashier is told.
 In the same PR: fewer bill refreshes, no "ไม่พบสินค้า" while loading, clearer notice on mechanics and customers, a sideways scrollbar on wide tables.
 Known limit, left: each row of the lazy table is its own table for a screen reader.
+
+### 6. Browser check of `develop` against a real API (test copy)
+Passed: a new device ends with the server's exact counts and sums (91 s, 14 MB for everything); cash, customer and credit sales; two browsers at once; a discounted bill refunded in three parts to the satang; long lists.
+Failed: **with the API down, the web app stays "online" and does not queue the sale.** `sw.js` skips only `/api/`, so it replays its first good `/health/ready`. Old bug (#273); **the live `sw.js` has it too** (checked 2026-12-28). No bill was lost or doubled: the cashier got the "ยังไม่รู้ว่าบิล…" dialog, with nginx's HTML page printed in it.
+Also: two new devices signing in from one IP hit the 30 requests/s limit and one stopped at 2,769 of 9,900 products without a word.
+
+To do later, all older than this work:
+- A mechanic's payment history never reaches a new device (1,460 on the server, 0 there): the server has no list endpoint for it. Check the printed credit statement.
+- A re-enrolled till does not see the shift that is open on the server.
+- A bill given back in parts can leave a few points, because each part rounds down.
+- 9 to 11 answers of 401 on every reload, before the token is refreshed.
 
 ## On this PC
 
