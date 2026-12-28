@@ -95,6 +95,17 @@ Two delays, both GitHub's: a finished secret scan stayed "in progress" (50 minut
 - 44 route and field cases answer 500 on odd input (NUL, extreme dates, a huge `quoteValidDays`).
 Picks: RLS test that reads the table list from the database, a tenant test over all 112 routes, race tests (17 s), invariants with fast-check (3.5 s), old release on the new schema when a migration changes, Stryker weekly.
 
+**Client** (in): 61 mutations, 47 caught, 13 real gaps, mostly in what the sell screen puts into the sale and keeps across park, resume and leaving. A seeded test that shuffles the order of replies catches bugs 1 and 2 of the brief when they are put back. Product bugs:
+- 🔴 Going to another screen from the menu and coming back keeps the lines but drops the customer, mechanic, discount and payment method, without a word. The draft (`CheckoutDraft`) is kept only for the trip to the cash drawer (`checkout_screen.dart:488`).
+- After a failed first load, a line added while the retry runs keeps the old price (narrow).
+- Points left over after a refund in parts, up to 6 (seen by three agents).
+- `flutter test` can hang past its own timeout: the CI job needs `timeout-minutes`.
+
+### 10. QA overhaul, building
+Two Opus engineers, each on files of their own, then each attacks the other's work with the known bugs put back in:
+- **A, app and server:** the product bugs above with failing tests first, then the client, server and paper tests.
+- **B, pipeline:** restore fix, smoke test after a deploy, deploy/rollback/restore rehearsal, hang protection, sharding, no double test runs, budgets, and the browser e2e job once that report is in.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
