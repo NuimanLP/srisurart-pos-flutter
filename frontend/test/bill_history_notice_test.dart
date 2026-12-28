@@ -56,7 +56,12 @@ void main() {
       }
       return null;
     };
-    history = BillHistorySync(db, server.api, pace: Duration.zero);
+    history = BillHistorySync(
+      db,
+      server.api,
+      pace: Duration.zero,
+      goodFor: Duration.zero, // every run goes out
+    );
   });
   tearDown(() => db.close());
 
@@ -299,7 +304,8 @@ void main() {
       server.sell('b$i', DateTime.now())['customerId'] = 'c30';
     }
     await show(tester, const CustomersScreen());
-    expect(find.text(billHistoryIncomplete), findsOneWidget);
+    expect(find.text(customerBillsIncomplete), findsOneWidget);
+    expect(find.text(billHistoryIncomplete), findsNothing);
     await tester.enterText(find.byType(TextField).first, 'buyer');
     await settle(tester);
     await tester.drag(find.text('ลูกค้า 5'), const Offset(0, -900));
@@ -311,7 +317,7 @@ void main() {
 
     answers = true;
     await settle(tester);
-    expect(find.text(billHistoryIncomplete), findsNothing);
+    expect(find.text(customerBillsIncomplete), findsNothing);
     expect(find.text('77'), findsOneWidget);
     expect(scrolled(tester, find.text('ลูกค้า 30')), at);
     expect(find.text('buyer'), findsOneWidget);
@@ -332,7 +338,8 @@ void main() {
       await tester.tap(find.textContaining('ช่างหนึ่ง', findRichText: true).first);
       await settle(tester);
       await settle(tester);
-      expect(find.text(billHistoryIncomplete), findsOneWidget);
+      expect(find.text(mechanicBillsIncomplete), findsOneWidget);
+      expect(find.text(billHistoryIncomplete), findsNothing);
       expect(find.textContaining('(0 ขาย'), findsOneWidget);
       await tester.tap(find.text('รับชำระ'));
       await settle(tester);
@@ -346,7 +353,7 @@ void main() {
 
       answers = true;
       await settle(tester);
-      expect(find.text(billHistoryIncomplete), findsNothing);
+      expect(find.text(mechanicBillsIncomplete), findsNothing);
       expect(find.textContaining('(1 ขาย'), findsOneWidget);
       expect(find.textContaining('RC-credit'), findsOneWidget);
       expect(tester.widget<TextField>(amount).controller!.text, '321');
@@ -368,6 +375,43 @@ void main() {
     expect(find.text(billHistoryIncomplete), findsNothing);
     expect(find.text('฿1,234'), findsWidgets);
     expect(find.text('กำไร % เดือนนี้'), findsOneWidget); // the same sub-tab
+  });
+
+  testWidgets('from mechanic to mechanic asks once; the closing report and the '
+      'VAT report always ask', (tester) async {
+    await seedPeople();
+    answers = true;
+    history = BillHistorySync(db, server.api, pace: Duration.zero);
+    Future<bool> asks(Future<void> Function() act) async {
+      server.requests.clear();
+      await act();
+      await settle(tester);
+      return server.requests.isNotEmpty;
+    }
+
+    expect(await asks(() => show(tester, const MechanicsScreen())), isTrue);
+    expect(
+      await asks(
+        () => tester.tap(
+          find.textContaining('ช่างหนึ่ง', findRichText: true).first,
+        ),
+      ),
+      isFalse,
+    );
+    expect(await asks(() => show(tester, const CustomersScreen())), isFalse);
+    expect(await asks(() => show(tester, const ClosingReport())), isTrue);
+    expect(
+      await asks(
+        () => show(
+          tester,
+          SingleChildScrollView(
+            child: SalesTaxReportSection(onDownloadCsv: (_, _) async {}),
+          ),
+        ),
+      ),
+      isTrue,
+    );
+    expect(await asks(() => tester.tap(find.byTooltip('เดือนก่อน'))), isTrue);
   });
 
   testWidgets('a back-office device does not queue an offline void', (

@@ -100,6 +100,12 @@
 - **The sell screen shows the device's rows first** (`getCached`), then the server's in their place. Until the
   first answer a scan that finds nothing, or nothing in stock, waits; it is not told "ไม่พบรหัส". A staged
   quote and a parked bill still wait for the server.
+  🔴 **Nothing is sold at a price from before that answer.** A line added until then is `CartLine.unchecked`: when the
+  products are current (`_afterLoad`) it takes the new price, or leaves the bill when the part is gone, and the notice
+  says so. The mark goes with the bill (parked, screen left). Lines of a quote or a parked bill, and prices set by hand,
+  are never marked or stay as they are. The pay button waits for the answer (or its timeout) and opens payment by itself
+  only when nothing on the bill changed. A scan still waiting when its bill is parked, cleared or replaced is dropped and
+  said (`_takeNotAdded`): it must never land on the next bill.
   🔴 **Do not wire `BootstrapService.bootstrap()` as it stands** — its product upsert
   skips the pending-outbox stock guard (08 §15), nulls `zone`, and its settings mapping
   reads `shopNameEN` where the server sends `shopNameEn` and ignores `quoteValidDays`

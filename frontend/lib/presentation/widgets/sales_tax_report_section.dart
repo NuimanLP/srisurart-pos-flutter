@@ -232,6 +232,7 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
         _Disclaimer(),
         const SizedBox(height: 12),
         BillHistoryNotice(
+          current: true,
           period: _month,
           onUpdated: () => setState(() {
             _future = _load();

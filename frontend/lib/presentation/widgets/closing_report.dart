@@ -541,6 +541,7 @@ class _ClosingReportState extends State<ClosingReport> {
           onClose: () => Navigator.of(context).pop(),
         ),
         BillHistoryNotice(
+          current: true,
           onUpdated: () => setState(() {
             _dataFuture = _loadClosingData(context);
           }),

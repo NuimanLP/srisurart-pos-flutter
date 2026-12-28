@@ -22,6 +22,7 @@ class CheckoutProductPane extends StatelessWidget {
   const CheckoutProductPane({
     super.key,
     required this.products,
+    this.loading = false,
     required this.index,
     required this.search,
     required this.searchFocus,
@@ -42,6 +43,9 @@ class CheckoutProductPane extends StatelessWidget {
   });
 
   final List<ProductRow> products;
+
+  /// More [products] may be on their way.
+  final bool loading;
   final ProductSearchIndex index;
 
   final TextEditingController search;
@@ -193,7 +197,11 @@ class CheckoutProductPane extends StatelessWidget {
       favorites,
       onlyFavorites: onlyFavorites,
     );
-    if (shown.isEmpty) return _nothingFound(context);
+    if (shown.isEmpty) {
+      return loading
+          ? const Center(child: CircularProgressIndicator())
+          : _nothingFound(context);
+    }
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(

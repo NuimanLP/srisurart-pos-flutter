@@ -14,6 +14,7 @@ import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
+import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
 import 'package:srisurart_pos/presentation/screens/customers_screen.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/stocktake_view.dart';
@@ -314,4 +315,30 @@ void main() {
       }
     },
   );
+
+  for (final (name, width, shown) in [
+    ('wider than the screen: a sideways scrollbar is there', 600.0, true),
+    ('not wider: none', 1000.0, false),
+  ]) {
+    testWidgets(name, (tester) async {
+      tester.view.physicalSize = Size(width, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LazyDataTable(
+            minWidth: 900,
+            columns: const [
+              DataColumn(label: Text('A'), columnWidth: FlexColumnWidth()),
+            ],
+            rowCount: 2,
+            rowBuilder: (i) => DataRow(cells: [DataCell(Text('$i'))]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final bar = find.byType(Scrollbar).first;
+      expect(bar, shown ? (paints..rect()) : isNot(paints..rect()));
+    });
+  }
 }

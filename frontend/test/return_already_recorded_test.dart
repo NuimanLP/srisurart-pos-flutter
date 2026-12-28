@@ -30,7 +30,12 @@ void main() {
   setUp(() {
     db = AppDatabase(NativeDatabase.memory(), seedDemoData: false);
     server = FakeHistoryServer()..sell('one', DateTime.now(), qty: 2);
-    history = BillHistorySync(db, server.api, pace: Duration.zero);
+    history = BillHistorySync(
+      db,
+      server.api,
+      pace: Duration.zero,
+      goodFor: Duration.zero, // every run goes out
+    );
     loseAnswer = true;
     // `POST /returns`: one id is one note, and no more than was sold.
     server.intercept = (req) async {
