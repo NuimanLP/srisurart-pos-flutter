@@ -60,6 +60,9 @@ void main() {
   late Map<String, List<Map<String, dynamic>>> server;
   late List<String> asked;
 
+  /// Set: the mechanics wait for this one as well.
+  Completer<void>? mechanicsAnswer;
+
   Future<void> run(
     WidgetTester tester,
     Future<void> Function() body, {
@@ -79,6 +82,7 @@ void main() {
     answer = Completer();
     server = {};
     asked = [];
+    mechanicsAnswer = null;
     final client = ApiClient(
       baseUrl: 'http://test',
       tokenStorage: InMemoryTokenStorage(),
@@ -86,6 +90,7 @@ void main() {
         final list = req.url.pathSegments.last;
         asked.add(list);
         await answer.future;
+        if (list == 'mechanics') await mechanicsAnswer?.future;
         final rows = req.url.queryParameters['afterId'] == null
             ? server[list] ?? const []
             : const <Map<String, dynamic>>[];
@@ -346,6 +351,158 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('pay-method-credit')));
       await wait(tester);
       expect(find.text('฿950'), findsOneWidget);
+    });
+  });
+
+  group('the pull of the sell screen is over, and the device knows more', () {
+    final pickMechanic = find.byKey(const Key('pick-mechanic'));
+    final pickCustomer = find.byKey(const Key('pick-customer'));
+
+    // What a reconnect brings into Drift while the screen stays open.
+    Future<void> newCustomer() => db
+        .into(db.customers)
+        .insert(
+          CustomersCompanion.insert(
+            id: 'c9',
+            code: 'CUS009',
+            name: 'Late',
+            nameTH: 'ลูกค้ามาใหม่',
+            createdAt: '2026-09-01',
+          ),
+        );
+
+    testWidgets('someone new stays in the picker, and on the bill', (
+      tester,
+    ) async {
+      await run(tester, () async {
+        answer.complete();
+        await wait(tester);
+        await newCustomer();
+        await tester.tap(pickCustomer);
+        await wait(tester);
+        await tester.tap(find.widgetWithText(ListTile, 'ลูกค้ามาใหม่'));
+        await wait(tester);
+        expect(find.textContaining('ลูกค้ามาใหม่'), findsOneWidget);
+      });
+    });
+
+    testWidgets('someone new stays on the bill when the mechanics come later', (
+      tester,
+    ) async {
+      await run(tester, () async {
+        mechanicsAnswer = Completer();
+        answer.complete();
+        await wait(tester);
+        await newCustomer();
+        await tester.tap(pickCustomer);
+        await wait(tester);
+        await tester.tap(find.widgetWithText(ListTile, 'ลูกค้ามาใหม่'));
+        await wait(tester);
+        mechanicsAnswer!.complete();
+        await wait(tester);
+        expect(find.textContaining('ลูกค้ามาใหม่'), findsOneWidget);
+      });
+    });
+
+    testWidgets('a newer credit balance is kept', (tester) async {
+      await run(tester, () async {
+        answer.complete();
+        await wait(tester);
+        await (db.update(db.mechanics)..where((t) => t.id.equals('m1'))).write(
+          const MechanicsCompanion(creditBalance: Value(700)),
+        );
+        await tester.tap(pickMechanic);
+        await wait(tester);
+        await tester.tap(find.widgetWithText(ListTile, 'ช่างชัย'));
+        await wait(tester);
+        cart.add((await db.select(db.products).get()).first);
+        await wait(tester);
+        await openPayment(tester);
+        await tester.tap(find.byKey(const ValueKey('pay-method-credit')));
+        await wait(tester);
+        expect(find.text('฿700'), findsOneWidget);
+      });
+    });
+  });
+
+  testWidgets(
+    'a mechanic picked early who is deleted on the server is taken off '
+    'the bill',
+    (tester) async {
+      await run(tester, () async {
+        await wait(tester);
+        await tester.tap(find.byKey(const Key('pick-mechanic')));
+        await wait(tester);
+        await tester.tap(find.widgetWithText(ListTile, 'ช่างชัย'));
+        await wait(tester);
+        expect(find.textContaining('ช่างชัย'), findsOneWidget);
+        server['mechanics'] = [
+          {
+            'id': 'm1',
+            'code': 'M001',
+            'name': 'Chai',
+            'nameTH': 'ช่างชัย',
+            'createdAt': '2026-09-01',
+            'updatedAt': _t0,
+            'deletedAt': _t0,
+          },
+        ];
+        answer.complete();
+        await wait(tester);
+        expect(find.textContaining('ช่างชัย'), findsNothing);
+      });
+    },
+  );
+
+  testWidgets('a mechanic taken off, or changed, while the server is asked '
+      'does not come back', (tester) async {
+    await run(tester, () async {
+      await db
+          .into(db.mechanics)
+          .insert(
+            MechanicsCompanion.insert(
+              id: 'm2',
+              code: 'M002',
+              name: 'Dam',
+              nameTH: const Value('ช่างดำ'),
+              createdAt: '2026-09-01',
+            ),
+          );
+      await wait(tester);
+      Future<void> choose(String name) async {
+        await tester.tap(find.byKey(const Key('pick-mechanic')));
+        await wait(tester);
+        await tester.tap(find.widgetWithText(ListTile, name));
+        await wait(tester);
+      }
+
+      Future<void> clear() async {
+        await tester.tap(find.byKey(const Key('mechanic-chip-clear')));
+        await wait(tester);
+      }
+
+      await choose('ช่างชัย');
+      await clear();
+      await choose('ช่างดำ');
+      answer.complete();
+      await wait(tester);
+      expect(find.textContaining('ช่างดำ'), findsOneWidget);
+      expect(find.textContaining('ช่างชัย'), findsNothing);
+    });
+  });
+
+  testWidgets('a mechanic only taken off meanwhile stays off', (tester) async {
+    await run(tester, () async {
+      await wait(tester);
+      await tester.tap(find.byKey(const Key('pick-mechanic')));
+      await wait(tester);
+      await tester.tap(find.widgetWithText(ListTile, 'ช่างชัย'));
+      await wait(tester);
+      await tester.tap(find.byKey(const Key('mechanic-chip-clear')));
+      await wait(tester);
+      answer.complete();
+      await wait(tester);
+      expect(find.textContaining('ช่างชัย'), findsNothing);
     });
   });
 

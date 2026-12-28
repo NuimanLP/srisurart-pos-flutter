@@ -416,23 +416,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     unawaited(_refreshRestoredPeople());
   }
 
-  /// A picker's list: [here], then [current] when the server has answered.
+  /// A picker's list: who is on this device, then again once [pull] is over.
   static Stream<List<T>> _hereFirst<T>(
-    Future<List<T>?> here,
-    Future<List<T>> current,
+    Future<List<T>?> Function() here,
+    Future<List<T>> pull,
   ) async* {
-    final rows = await here;
+    final rows = await here();
     if (rows != null) yield rows;
-    yield await current;
+    final pulled = await pull;
+    // Not [pulled] itself: that is the list as it was when the pull ended, and a
+    // reconnect may have brought someone since.
+    yield await here() ?? pulled;
   }
 
   /// The kept rows are as old as the trip, or were picked before the server had
   /// answered: take the current ones (credit balance, points), or none if
-  /// deleted meanwhile.
+  /// deleted meanwhile. Whoever is on the bill when that is known, not before.
   Future<void> _refreshRestoredPeople() async {
+    final customersHere = context.read<CustomersRepository>().getCached;
+    final mechanicsHere = context.read<MechanicsRepository>().getCached;
     try {
-      final customers = await _customersFuture;
-      final mechanics = await _mechanicsFuture;
+      final customersPulled = await _customersFuture;
+      final mechanicsPulled = await _mechanicsFuture;
+      // Both pulls are over: what the device holds now (see [_hereFirst]).
+      final customers = await customersHere() ?? customersPulled;
+      final mechanics = await mechanicsHere() ?? mechanicsPulled;
       if (!mounted) return;
       setState(() {
         _selectedCustomer = customers
@@ -1947,7 +1955,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     busy: _parkedBusy,
     customer: _selectedCustomer,
     onPickCustomer: () async {
-      final here = context.read<CustomersRepository>().getCached();
+      final here = context.read<CustomersRepository>().getCached;
       final c = await pickCustomer(context, _hereFirst(here, _customersFuture));
       if (c == null || !mounted) return;
       setState(() => _selectedCustomer = c);
@@ -1956,7 +1964,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     onClearCustomer: () => setState(() => _selectedCustomer = null),
     mechanic: _selectedMechanic,
     onPickMechanic: () async {
-      final here = context.read<MechanicsRepository>().getCached();
+      final here = context.read<MechanicsRepository>().getCached;
       final m = await pickMechanic(context, _hereFirst(here, _mechanicsFuture));
       if (m == null || !mounted) return;
       setState(() => _selectedMechanic = m);
