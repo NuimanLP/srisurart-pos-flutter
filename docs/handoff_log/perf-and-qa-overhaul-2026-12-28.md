@@ -4,14 +4,14 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 
 ## Now
 
-- **Live on the Pi:** `c64cc1d3` (release #879). None of the work below is live yet.
-- **`develop`:** `299096ce` = #881 + #882 + #883 + #884.
-- **Release running since 2026-12-29 00:05:** #885 (offline detection, see 7) → `develop` → `main` → backup → Pi. Each step stops the next one if it fails. Check `gh pr list`, `/sw.js` on the Pi (the build's SHA is in its cache name) and the deploy log in the scratchpad (`ansible-<sha>.log`).
+- **Live on the Pi:** `2b547e90` (release #886, 2026-12-29 01:33) = #881 to #885. Backup taken first, copy on Google Drive confirmed. No migration.
+- **`main`:** `2b547e90`; **`develop`:** `b52dfe04` (same tree).
+- **Running:** QA overhaul, first part: 5 Sonnet agents, one angle each (browser e2e; client unit and widget; server unit and integration; performance and visual; pipeline, deploy and restore). They only investigate; reports in the scratchpad's `qa/<angle>/REPORT.md`.
 
 ## Next, in this order
 
-1. Merge the fix into `develop`; full CI; repeat the browser check for what the fix touches.
-2. Release `develop` → `main` (merge commit only), back up the Pi, deploy, verify. The owner approved this on 2026-12-28 on condition that the full test passes.
+1. ~~Fixes, full test, release, Pi~~ done 2026-12-29 01:33.
+2. **Every till that was open must press "อัปเดตเลย" once.**
 3. QA and CI/CD overhaul: 5 Sonnet agents, one point of view each, then 2 Opus agents (one builds, one tries to break it). Covers unit, integration and e2e. New tools are allowed; no paid service, no sign-up, no test sale on the live shop.
 4. Merge that through `develop` to `main`, then pull `main` into the PC's main checkout. Check PC = GitHub, and the Pi on the latest release.
 5. Remove the local test copy (`perfaudit-*` containers and volumes), the merged branches and the agents' worktrees.
@@ -75,6 +75,10 @@ To do later, all older than this work:
 - 🔴 **A till that is open during the deploy keeps the old fault until someone presses "อัปเดตเลย".**
 - The printed credit statement is right on a new device (200 of 200 recomputed): it does not use the payments. Only the "รับชำระ" count and history on the mechanic's page are empty there.
 - Left: when a pull ends short while the sell screen is open, that screen keeps the shorter product list until it is opened again.
+
+### 8. Release #886 on the Pi
+Checked on the machine: `/health/ready` 200 for GET and HEAD, new `sw.js`, gzip on the lists, all containers up, no error in the logs, no test sale.
+Two delays, both GitHub's: a finished secret scan stayed "in progress" (50 minutes lost; judged by its conclusion instead), and on `main` a runner hung at checkout for 10 minutes and was cancelled (that job run again, passed).
 
 ## On this PC
 
