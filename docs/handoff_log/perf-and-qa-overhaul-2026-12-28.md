@@ -1,0 +1,66 @@
+# Handoff: performance overhaul, then QA/CI overhaul (started 2026-12-28)
+
+Written while the work goes on. The newest state is in "Now"; the log below is in time order.
+
+## Now
+
+- **Live on the Pi:** `c64cc1d3` (release #879). None of the work below is live yet.
+- **`develop`:** `2af6742a` = #881 + #882 + #883. Flutter CI and Server CI green on that commit.
+- **Release is held** for two money bugs found by the senior review (see 5). Fix in progress on `fix/sell-screen-first-load`.
+- **Running:** the fix; a browser check of `develop` against a real API in a local test copy.
+
+## Next, in this order
+
+1. Merge the fix into `develop`; full CI; repeat the browser check for what the fix touches.
+2. Release `develop` → `main` (merge commit only), back up the Pi, deploy, verify. The owner approved this on 2026-12-28 on condition that the full test passes.
+3. QA and CI/CD overhaul: 5 Sonnet agents, one point of view each, then 2 Opus agents (one builds, one tries to break it). Covers unit, integration and e2e. New tools are allowed; no paid service, no sign-up, no test sale on the live shop.
+4. Merge that through `develop` to `main`, then pull `main` into the PC's main checkout. Check PC = GitHub, and the Pi on the latest release.
+5. Remove the local test copy (`perfaudit-*` containers and volumes), the merged branches and the agents' worktrees.
+
+## Owner's requests (short)
+
+- Overhaul for performance and efficiency, backend and UX/UI, one agent per side; check again before fixing, then fix at once.
+- Full test again; if it works, push and deploy.
+- A senior to make sure it is the best of both worlds.
+- Then the QA swarm, unit/integration/e2e included; commit everything to `main`, then pull.
+- Keep this log while working.
+
+## Log
+
+### 1. Audit
+Test data: 10,000 products, 3,000 customers, 60,000 bills, on the PC. The live shop has 2 products, so its own numbers say nothing about scale.
+- **Server:** no rewrite needed. A 3-line sale took 12 ms, every query under 20 ms. The cost is data over the network.
+- **Client:** wide tables built every row; every sale started a full sync; the sell screen waited for the network; a new device pulled the catalogue three times and loaded the page twice.
+
+### 2. #881 server (merged)
+Gzip on eight list reads only, sync pages not cached in Redis, healthy probes not logged.
+Reconnect 2.72 → 0.57 MB; first bill pull 81 → 13 MB. `/auth` and everything else stay uncompressed (rule in `docs/rules/nginx-auth.md`).
+
+### 3. #882 client sync (merged)
+One pull per repository, 200 rows a page, cursor saved with each page, no push when nothing waits, sell screen from the device first.
+A cash sale 3.7 MB → a few KB; first card with a hung server 16.2 → 1.2 s.
+Review found one bug before the merge: a customer or mechanic who had just arrived from another till could drop off the bill. Fixed with tests in the same PR.
+
+### 4. #883 client screens (merged)
+`LazyDataTable`, bill count by SQL, sell-screen search on the stock screens, one load on a first visit, correct `sw.js` font paths, icon fonts 680 → 16 KB (`--no-tree-shake-icons` dropped).
+Products at 2,000 rows 9.9 → 0.2 s; at 10,000 never → 0.09 s; customers 4.8 → 0.09 s.
+Customers, mechanics and the stock report now fetch other devices' bills themselves, because #882 removed the pull they relied on.
+
+### 5. Senior review of all three together: fix first
+Both bugs are new in #882 and are not on the Pi.
+1. **Stale price sold silently.** A part scanned before the first pull ends keeps the device's old price; the server does not compare prices by design.
+2. **A waiting scan lands on the next customer's bill.** A part not yet on the device is held; payment was not blocked.
+
+Fix: payment waits for the first load; lines added in that window take the new price and the cashier is told.
+In the same PR: fewer bill refreshes, no "ไม่พบสินค้า" while loading, clearer notice on mechanics and customers, a sideways scrollbar on wide tables.
+Known limit, left: each row of the lazy table is its own table for a screen reader.
+
+## On this PC
+
+- Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
+- Docker Desktop did not start because of stale sockets. Two folders were renamed, nothing deleted: `%LOCALAPPDATA%\docker-secrets-engine.stale-20261228-perfaudit` and `%LOCALAPPDATA%\Docker\run.stale-20261228-perfaudit`.
+- The PC's AI link for the Pi stopped when the PC restarted at 18:02 and was started again. It does not start by itself after a restart.
+
+## Not checked anywhere yet
+
+A real iPad or Safari, several devices starting at once under load, a paper receipt, a refund on the live Pi.
