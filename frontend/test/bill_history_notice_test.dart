@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,6 +16,9 @@ import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/domain/models/auth_models.dart';
 import 'package:srisurart_pos/presentation/blocs/auth_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
+import 'package:srisurart_pos/presentation/screens/customers_screen.dart';
+import 'package:srisurart_pos/presentation/screens/mechanics_screen.dart';
+import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/screens/reports_screen.dart';
 import 'package:srisurart_pos/presentation/screens/returns_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/bill_history_notice.dart';
@@ -52,7 +56,12 @@ void main() {
       }
       return null;
     };
-    history = BillHistorySync(db, server.api, pace: Duration.zero);
+    history = BillHistorySync(
+      db,
+      server.api,
+      pace: Duration.zero,
+      goodFor: Duration.zero, // every run goes out
+    );
   });
   tearDown(() => db.close());
 
@@ -67,8 +76,9 @@ void main() {
     Widget child, {
     bool api = true,
     SyncStatus status = SyncStatus.online,
+    Size size = const Size(1600, 1200),
   }) async {
-    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -241,6 +251,167 @@ void main() {
     server.requests.clear();
     await tester.pump(BillHistoryNotice.retryAfter * 3);
     expect(server.requests, isEmpty);
+  });
+
+  // Rows that this screen's bills belong to.
+  Future<void> seedPeople() async {
+    await db.batch((b) {
+      b.insertAll(db.customers, [
+        for (var i = 0; i < 100; i++)
+          CustomersCompanion.insert(
+            id: 'c$i',
+            code: 'C$i',
+            name: 'Buyer $i',
+            nameTH: 'ลูกค้า $i',
+            createdAt: '2026-01-01',
+          ),
+      ]);
+      b.insert(
+        db.mechanics,
+        MechanicsCompanion.insert(
+          id: 'm1',
+          code: 'M1',
+          name: 'Chang',
+          nameTH: const Value('ช่างหนึ่ง'),
+          createdAt: '2026-01-01',
+          creditLimit: const Value(5000),
+          creditBalance: const Value(1234),
+        ),
+      );
+    });
+  }
+
+  double scrolled(WidgetTester tester, Finder inside) => tester
+      .state<ScrollableState>(
+        find
+            .ancestor(
+              of: inside,
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first,
+      )
+      .position
+      .pixels;
+
+  testWidgets('customers: new bills change the count, not search or scroll', (
+    tester,
+  ) async {
+    await seedPeople();
+    server.sales.clear();
+    for (var i = 0; i < 77; i++) {
+      server.sell('b$i', DateTime.now())['customerId'] = 'c30';
+    }
+    await show(tester, const CustomersScreen());
+    expect(find.text(customerBillsIncomplete), findsOneWidget);
+    expect(find.text(billHistoryIncomplete), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'buyer');
+    await settle(tester);
+    await tester.drag(find.text('ลูกค้า 5'), const Offset(0, -900));
+    await settle(tester);
+    expect(find.text('ลูกค้า 30'), findsOneWidget);
+    expect(find.text('77'), findsNothing);
+    final at = scrolled(tester, find.text('ลูกค้า 30'));
+    expect(at, greaterThan(0));
+
+    answers = true;
+    await settle(tester);
+    expect(find.text(customerBillsIncomplete), findsNothing);
+    expect(find.text('77'), findsOneWidget);
+    expect(scrolled(tester, find.text('ลูกค้า 30')), at);
+    expect(find.text('buyer'), findsOneWidget);
+  });
+
+  for (final (name, size) in const [
+    ('panel', Size(1600, 1200)),
+    ('page', Size(820, 1180)),
+  ]) {
+    testWidgets('mechanics, $name: new bills reach the open account and leave a '
+        'payment that is being typed', (tester) async {
+      await seedPeople();
+      server.sales.clear();
+      server.sell('credit', DateTime.now(), price: 1234)
+        ..['mechanicId'] = 'm1'
+        ..['paymentMethod'] = 'เครดิตช่าง';
+      await show(tester, const MechanicsScreen(), size: size);
+      await tester.tap(find.textContaining('ช่างหนึ่ง', findRichText: true).first);
+      await settle(tester);
+      await settle(tester);
+      expect(find.text(mechanicBillsIncomplete), findsOneWidget);
+      expect(find.text(billHistoryIncomplete), findsNothing);
+      expect(find.textContaining('(0 ขาย'), findsOneWidget);
+      await tester.tap(find.text('รับชำระ'));
+      await settle(tester);
+      final amount = find
+          .descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(TextField),
+          )
+          .first;
+      await tester.enterText(amount, '321');
+
+      answers = true;
+      await settle(tester);
+      expect(find.text(mechanicBillsIncomplete), findsNothing);
+      expect(find.textContaining('(1 ขาย'), findsOneWidget);
+      expect(find.textContaining('RC-credit'), findsOneWidget);
+      expect(tester.widget<TextField>(amount).controller!.text, '321');
+    });
+  }
+
+  testWidgets('stock report tab: warns, then shows the bills', (tester) async {
+    await show(tester, const ProductsScreen());
+    await tester.tap(find.text('รายงานสต็อก'));
+    await settle(tester);
+    await settle(tester);
+    await tester.tap(find.text('กำไรเดือนนี้'));
+    await settle(tester);
+    expect(find.text(billHistoryIncomplete), findsOneWidget);
+    expect(find.text('฿1,234'), findsNothing);
+
+    answers = true;
+    await settle(tester);
+    expect(find.text(billHistoryIncomplete), findsNothing);
+    expect(find.text('฿1,234'), findsWidgets);
+    expect(find.text('กำไร % เดือนนี้'), findsOneWidget); // the same sub-tab
+  });
+
+  testWidgets('from mechanic to mechanic asks once; the closing report and the '
+      'VAT report always ask', (tester) async {
+    await seedPeople();
+    answers = true;
+    history = BillHistorySync(db, server.api, pace: Duration.zero);
+    Future<bool> asks(Future<void> Function() act) async {
+      server.requests.clear();
+      await act();
+      await settle(tester);
+      return server.requests.isNotEmpty;
+    }
+
+    expect(await asks(() => show(tester, const MechanicsScreen())), isTrue);
+    expect(
+      await asks(
+        () => tester.tap(
+          find.textContaining('ช่างหนึ่ง', findRichText: true).first,
+        ),
+      ),
+      isFalse,
+    );
+    expect(await asks(() => show(tester, const CustomersScreen())), isFalse);
+    expect(await asks(() => show(tester, const ClosingReport())), isTrue);
+    expect(
+      await asks(
+        () => show(
+          tester,
+          SingleChildScrollView(
+            child: SalesTaxReportSection(onDownloadCsv: (_, _) async {}),
+          ),
+        ),
+      ),
+      isTrue,
+    );
+    expect(await asks(() => tester.tap(find.byTooltip('เดือนก่อน'))), isTrue);
   });
 
   testWidgets('a back-office device does not queue an offline void', (

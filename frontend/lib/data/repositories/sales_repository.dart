@@ -245,6 +245,20 @@ class SalesRepository {
     );
   }
 
+  /// How many bills each customer has, voided ones included (as counted from
+  /// [getSales]); a customer without a bill is absent.
+  Future<Map<String, int>> countBillsByCustomer() async {
+    final customerId = db.sales.customerId;
+    final bills = db.sales.id.count();
+    final query = db.selectOnly(db.sales)
+      ..addColumns([customerId, bills])
+      ..where(customerId.isNotNull())
+      ..groupBy([customerId]);
+    return {
+      for (final r in await query.get()) r.read(customerId)!: r.read(bills)!,
+    };
+  }
+
   /// [mechanicId]'s `เครดิตช่าง` bills, headers only (no items, no order) —
   /// the input of the mechanic credit statement
   /// (`domain/reports/credit_statement.dart`), so one press does not load

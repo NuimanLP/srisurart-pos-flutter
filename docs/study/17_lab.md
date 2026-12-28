@@ -231,13 +231,10 @@ docker network ls
 ```bash
 cd frontend
 flutter pub get                               # โหลด package ตาม pubspec.lock
-flutter build web --no-tree-shake-icons       # คำสั่งเดียวกับที่ CI ใช้
+flutter build web                             # คำสั่งเดียวกับที่ CI ใช้
 cd build/web && python3 -m http.server 8765 --bind 127.0.0.1
 # แล้วเปิด http://127.0.0.1:8765/
 ```
-
-**ทำไม `--no-tree-shake-icons`:** tree-shaking คือการตัด icon ที่ "ดูเหมือน" ไม่ได้ใช้ทิ้งเพื่อให้ไฟล์เล็ก
-แต่ถ้าโค้ดเลือก icon แบบ dynamic (ไม่ใช่ค่าคงที่) ตัว compiler จะตัดผิด — repo นี้จึงปิดมันทุกที่ (ทั้ง CLAUDE.md และ `.github/workflows/flutter.yml:215`)
 
 **ทำไมไม่ใช้ `flutter run -d chrome`:** ใช้ได้ถ้า browser ของคุณรองรับ (ดู `frontend/README.md` หัวข้อ Web)
 แต่ build + เสิร์ฟไฟล์ให้ผลเหมือน "ของที่ส่งจริง" มากกว่า และไม่ต้องเปิด Chrome ผ่าน Flutter
@@ -650,7 +647,7 @@ etag: "0904d4df1dadc4b815f17723cc11da6dc2165e66c7a6d395b05c51d626d89040"
 ### คำสั่ง (ธงเดียวกับ `.github/workflows/flutter.yml:213-217`)
 ```bash
 cd frontend
-flutter build web --no-tree-shake-icons \
+flutter build web \
   --dart-define=USE_API_WRITES=true \
   --dart-define=API_BASE_URL= \
   -o build/web_api

@@ -435,7 +435,7 @@ osv-scanner --lockfile=frontend/pubspec.lock
 - **คำสั่ง:**
 
 ```bash
-flutter build web --no-tree-shake-icons
+flutter build web
 ```
 
 - **ผ่านเมื่อเห็น:** `✓ Built build/web` (บน CI ใช้เวลา compile 41.4 วินาที)

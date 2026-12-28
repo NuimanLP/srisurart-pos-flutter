@@ -290,6 +290,7 @@
 
       if (updateBtn) {
         updateBtn.addEventListener('click', () => {
+          hadController = true;
           if (waitingWorker) {
             waitingWorker.postMessage({ action: 'skipWaiting' });
           }
@@ -304,7 +305,19 @@
       }
 
       let refreshing = false;
+      // A first visit gets its first controller here: the page is already the
+      // newest build, so only a later change of controller reloads it.
+      let hadController = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController) {
+          hadController = true;
+          // What loaded before the worker took over (CanvasKit, the icon font)
+          // is asked for once more, so the worker keeps it for offline use.
+          for (const { name } of performance.getEntriesByType('resource')) {
+            if (!name.includes('/api/')) fetch(name).catch(() => {});
+          }
+          return;
+        }
         if (!refreshing) {
           refreshing = true;
           window.location.reload();

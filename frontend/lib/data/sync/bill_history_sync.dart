@@ -50,6 +50,7 @@ class BillHistorySync {
     this.db,
     this.api, {
     this.pace = const Duration(milliseconds: 250),
+    this.goodFor = const Duration(minutes: 1),
   });
 
   final AppDatabase db;
@@ -59,6 +60,11 @@ class BillHistorySync {
   /// each route PER SHOP, all its devices together, so two devices on their first
   /// run can meet a 429: the run then stops and is tried again.
   final Duration pace;
+
+  /// How long a run that ended well is good enough for the next caller: one
+  /// costs up to 20 requests at a busy shop, of the same 300 a minute.
+  final Duration goodFor;
+  DateTime? _endedWell;
 
   /// The server's largest page.
   static const pageSize = 200;
@@ -104,9 +110,17 @@ class BillHistorySync {
   /// Brings what is missing; true when all of it is here. Never throws. One run at
   /// a time: a second caller waits for the same one — unless the cache was reset
   /// since, which has already stopped it ([AppDatabase.writeCacheIfCurrent]).
-  Future<bool> run() {
+  ///
+  /// Within [goodFor] of one that did not fail nothing is asked, unless the caller
+  /// needs the shop's bills as they are now ([current]) or the cache was reset.
+  Future<bool> run({bool current = false}) {
     final gen = db.cacheGeneration;
     if (_generation == gen && _running != null) return _running!;
+    if (_generation == gen && !current && _endedWell != null) {
+      final age = DateTime.now().difference(_endedWell!);
+      // Below zero: the clock was set back.
+      if (!age.isNegative && age < goodFor) return Future.value(_upToDate);
+    }
     if (_generation != gen) {
       _left.clear();
       _upToDate = false; // told at the end: this may be called while building
@@ -131,6 +145,7 @@ class BillHistorySync {
     }
     if (_generation == gen) {
       _running = null;
+      _endedWell = failed ? null : DateTime.now();
       _set(upToDate: ok, failed: failed);
     }
     return ok;

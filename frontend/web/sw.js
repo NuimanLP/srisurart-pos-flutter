@@ -24,15 +24,35 @@ const PRECACHE_ASSETS = [
   'icons/Icon-512.png',
   'icons/Icon-maskable-192.png',
   'icons/Icon-maskable-512.png',
-  'assets/fonts/Sarabun-Regular.ttf',
-  'assets/fonts/Sarabun-Medium.ttf',
-  'assets/fonts/Sarabun-SemiBold.ttf',
-  'assets/fonts/Sarabun-Bold.ttf',
-  'assets/fonts/BarlowCondensed-Bold.ttf',
+  'assets/assets/fonts/Sarabun-Regular.ttf',
+  'assets/assets/fonts/Sarabun-Medium.ttf',
+  'assets/assets/fonts/Sarabun-SemiBold.ttf',
+  'assets/assets/fonts/Sarabun-Bold.ttf',
+  'assets/assets/fonts/BarlowCondensed-Bold.ttf',
   'assets/FontManifest.json',
   'assets/AssetManifest.bin',
-  'assets/AssetManifest.json',
+  'assets/AssetManifest.bin.json',
 ];
+
+// The rest of the web build, kept the first time it is asked for: folders of our
+// own, and what the Flutter engine loads from Google (CanvasKit, spare fonts).
+const BUILD_FOLDERS = ['assets/', 'canvaskit/'];
+const ENGINE_FILES = [
+  'https://www.gstatic.com/flutter-canvaskit/',
+  'https://fonts.gstatic.com/',
+];
+
+// 🔴 Only a file of the web build is answered from the cache. Anything else is a
+// question to the server (/health/ready is how the app notices that it is
+// offline), so a new server path needs no line here.
+function isBuildFile(url) {
+  if (url.origin !== self.location.origin) {
+    return ENGINE_FILES.some((prefix) => url.href.startsWith(prefix));
+  }
+  const path = url.pathname.slice(new URL('./', self.location).pathname.length);
+  return path === '' || PRECACHE_ASSETS.includes(path) ||
+    BUILD_FOLDERS.some((folder) => path.startsWith(folder));
+}
 
 // Install: precache shell assets
 self.addEventListener('install', (event) => {
@@ -73,16 +93,13 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: cache-first for shell assets, strictly bypass API requests
+// Fetch: cache-first for the web build's own files, nothing else
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') {
     return;
   }
 
-  const url = new URL(event.request.url);
-
-  // Strictly do NOT intercept or cache API endpoints
-  if (url.pathname.startsWith('/api/') || !url.protocol.startsWith('http')) {
+  if (!isBuildFile(new URL(event.request.url))) {
     return;
   }
 

@@ -32,6 +32,7 @@ import 'package:srisurart_pos/presentation/blocs/ui_zoom_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/barcode_scan_button.dart';
+import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
@@ -339,6 +340,9 @@ void main() {
         await _settle(tester);
         expect(find.byType(Dialog), findsNothing);
         expect(repo.loads, before + 1);
+        // New goods are last, and only the rows on screen are built.
+        await tester.drag(find.byType(LazyDataTable), const Offset(0, -3000));
+        await _settle(tester);
         expect(find.text('NEXT-L1'), findsOneWidget);
         expect(find.text('NEXT-L2'), findsOneWidget);
         await db.close();

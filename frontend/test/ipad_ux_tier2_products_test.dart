@@ -27,6 +27,7 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/ui_zoom_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
@@ -350,7 +351,7 @@ void main() {
           if (name == 'card') {
             expect(find.byKey(const Key('products-card-list')), findsOneWidget);
           } else {
-            expect(find.byType(DataTable), findsOneWidget);
+            expect(find.byType(LazyDataTable), findsOneWidget);
           }
           await _searchFor(tester, 'TAP-1');
           await tester.tap(find.text('Test TAP-1'));

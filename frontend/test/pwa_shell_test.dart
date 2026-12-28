@@ -66,8 +66,8 @@ void main() {
         'icons/Icon-512.png',
         'icons/Icon-maskable-192.png',
         'icons/Icon-maskable-512.png',
-        'assets/fonts/Sarabun-Regular.ttf',
-        'assets/fonts/BarlowCondensed-Bold.ttf',
+        'assets/assets/fonts/Sarabun-Regular.ttf',
+        'assets/assets/fonts/BarlowCondensed-Bold.ttf',
       ];
 
       for (final asset in requiredAssets) {
@@ -111,11 +111,6 @@ void main() {
       expect(swContent, contains('clients.claim()'));
     });
 
-    test('bypasses API endpoints in fetch handler', () {
-      expect(swContent, contains("addEventListener('fetch'"));
-      expect(swContent, contains('/api/'));
-    });
-
     test('handles skipWaiting only upon explicit client message', () {
       expect(swContent, contains("addEventListener('message'"));
       expect(swContent, contains('skipWaiting'));
@@ -140,6 +135,20 @@ void main() {
       expect(indexContent, contains('มีแอปพลิเคชันเวอร์ชันใหม่ ต้องการอัปเดตหรือไม่?'));
       expect(indexContent, contains('อัปเดตเลย'));
       expect(indexContent, contains('ไว้ก่อน'));
+    });
+
+    test('a first visit is not reloaded when the worker takes over', () {
+      final handler = indexContent.substring(
+        indexContent.indexOf("addEventListener('controllerchange'"),
+      );
+      expect(
+        indexContent,
+        contains('let hadController = !!navigator.serviceWorker.controller;'),
+      );
+      expect(
+        handler.indexOf('if (!hadController)'),
+        lessThan(handler.indexOf('window.location.reload()')),
+      );
     });
 
     test('requests persistent storage on boot (F8)', () {

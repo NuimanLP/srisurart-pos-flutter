@@ -151,6 +151,26 @@ List<RepositoryProvider> repositoryProviders(
     await Future.wait(futures);
   };
 
+  // A pull that was cut short goes on by itself, with the next good probe. The
+  // bills at most every 30 s: each run reads the newest pages again first.
+  final sinceBills = Stopwatch()..start();
+  Future<void> finishPulls() async {
+    if (billHistory != null &&
+        billHistory.failed &&
+        sinceBills.elapsed >= const Duration(seconds: 30)) {
+      sinceBills.reset();
+      unawaited(billHistory.run());
+    }
+    final p = productsRepo;
+    final c = customersRepo;
+    final m = mechanicsRepo;
+    await Future.wait([
+      if (p is ApiProductsRepository && p.pullCutShort) p.syncFromServer(),
+      if (c is ApiCustomersRepository && c.pullCutShort) c.syncFromServer(),
+      if (m is ApiMechanicsRepository && m.pullCutShort) m.syncFromServer(),
+    ]);
+  }
+
   final docNumberService = DocNumberService(db: db);
   final realSyncService = syncFacade is SyncService
       ? syncFacade
@@ -160,6 +180,7 @@ List<RepositoryProvider> repositoryProviders(
               apiClient: client,
               tokenStorage: storage,
               onPull: triggerEntityPull,
+              onOnlineProbe: finishPulls,
               docNumberService: docNumberService,
             )
           : null);

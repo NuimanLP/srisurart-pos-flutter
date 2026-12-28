@@ -17,6 +17,7 @@ import '../../core/utils/ids.dart';
 import '../db/database.dart';
 import '../storage/token_storage.dart' show TokenStoreUnavailableException;
 import '../sync/outbox_ledger_refs.dart';
+import '../sync/single_pull.dart';
 import '../sync/sync_facade.dart';
 import '../sync/sync_service.dart';
 import 'api/api_wire.dart';
@@ -110,7 +111,16 @@ class ApiMechanicsRepository extends MechanicsRepository {
     );
   }
 
-  Future<void> syncFromServer({bool forceFull = false}) async {
+  late final SinglePull _pull = SinglePull(db);
+
+  /// See [SinglePull.cutShort].
+  bool get pullCutShort => _pull.cutShort;
+
+  /// Brings what changed on the server; a failure is ignored (the cache is used).
+  Future<void> syncFromServer({bool forceFull = false}) =>
+      _pull.run(() => _pullPages(forceFull), own: forceFull);
+
+  Future<void> _pullPages(bool forceFull) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
     try {
@@ -142,20 +152,24 @@ class ApiMechanicsRepository extends MechanicsRepository {
       // seen it. The set and the local values are read per page inside the
       // write transaction, so an op queued mid-pull is still protected.
       bool hasMore = true;
-      String? latestServerCursor;
       // updatedAt of the earliest protected row served: the saved cursor never
       // passes it, so the row is re-served once its work has been sent.
       String? protectedFloor;
 
       while (hasMore) {
         final queryParams = <String, dynamic>{
-          'limit': 100,
+          'limit': 200,
           'updatedSince': updatedSince,
         };
         if (afterId != null) queryParams['afterId'] = afterId;
 
-        final res = await apiClient.getPaginated('/api/v1/mechanics', queryParameters: queryParams);
+        final res = await _pull.page(
+          gen,
+          () => apiClient.getPaginated('/api/v1/mechanics', queryParameters: queryParams),
+        );
         final items = res.data;
+        final next = res.nextCursor;
+        final pageCursor = next?['updatedSince'] as String?;
 
         if (items.isNotEmpty) {
           if (!await db.writeCacheIfCurrent(gen, () async {
@@ -189,36 +203,28 @@ class ApiMechanicsRepository extends MechanicsRepository {
                 );
               }
             });
+            if (pageCursor != null) {
+              await savePullCursor(
+                db,
+                'mechanics',
+                earlierStamp(pageCursor, protectedFloor),
+              );
+            }
           })) {
             return;
           }
         }
 
-        if (items.isEmpty) {
+        if (items.isEmpty || pageCursor == null) {
           hasMore = false;
         } else {
-          final next = res.nextCursor;
-          if (next != null && next['updatedSince'] != null) {
-            latestServerCursor = next['updatedSince'] as String;
-            updatedSince = latestServerCursor;
-            afterId = next['afterId'] as String?;
-          } else {
-            hasMore = false;
-          }
+          updatedSince = pageCursor;
+          afterId = next!['afterId'] as String?;
         }
       }
-
-      if (latestServerCursor != null) {
-        await db.writeCacheIfCurrent(gen, () => db.into(db.syncCursors).insertOnConflictUpdate(
-          SyncCursorsCompanion(
-            entity: const Value('mechanics'),
-            cursor: Value(earlierStamp(latestServerCursor, protectedFloor)),
-            updatedAt: Value(DateTime.now().toUtc()),
-          ),
-        ));
-      }
-    } catch (_) {
+    } catch (e) {
       // Network failure or degraded mode: gracefully ignore and rely on Drift cache
+      _pull.failed(gen, e);
     }
   }
 
@@ -227,6 +233,11 @@ class ApiMechanicsRepository extends MechanicsRepository {
     // Queued payments first, so the balances this read brings back include them.
     await flushPendingCreditPayments();
     await syncFromServer();
+    return getCached();
+  }
+
+  @override
+  Future<List<MechanicRow>> getCached() {
     return (db.select(db.mechanics)
           ..where((t) =>
               t.deletedAt.isNull() &
@@ -586,7 +597,9 @@ class ApiMechanicsRepository extends MechanicsRepository {
     final sync = syncService ??
         (syncFacade is SyncService ? syncFacade as SyncService : null);
     if (sync != null) {
-      await sync.push();
+      // Not with nothing to send: a push ends by pulling everything, a week of
+      // bills with it, and this runs on every opening of the sell screen.
+      if (await sync.hasSendableOps()) await sync.push();
       return;
     }
 

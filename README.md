@@ -297,7 +297,7 @@ flutter run
 flutter run --dart-define=USE_API_WRITES=true --dart-define=API_BASE_URL=http://localhost:3000
 
 # web build for the counter PC
-flutter build web --no-tree-shake-icons
+flutter build web
 ```
 
 > ⚠️ **`build_runner` and `flutter analyze` fail on a filesystem path containing non-ASCII

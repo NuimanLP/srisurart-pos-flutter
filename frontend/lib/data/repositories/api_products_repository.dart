@@ -20,6 +20,7 @@ import '../../core/utils/product_image.dart';
 import '../../domain/models/ai_product_suggestion.dart';
 import '../db/database.dart';
 import '../services/tenant_cache_guard.dart';
+import '../sync/single_pull.dart';
 import 'api/api_wire.dart';
 import 'movements_repository.dart';
 import 'products_repository.dart';
@@ -103,11 +104,22 @@ class ApiProductsRepository extends ProductsRepository {
   /// Write-through sync: pulls updates from server and patches Drift.
   /// Uses server `meta.nextCursor` stored in `sync_cursors` with 30s rewind window
   /// and protects local stock of products with pending outbox operations (#212, 08 §15).
-  /// A failure is ignored (the cache is used) unless [throwOnFailure].
+  /// A failure is ignored (the cache is used) unless [throwOnFailure]: that caller
+  /// must know what the server has now, so it never shares a running pull either.
   Future<void> syncFromServer({
     bool forceFull = false,
     bool throwOnFailure = false,
-  }) async {
+  }) => _pull.run(
+    () => _pullPages(forceFull, throwOnFailure),
+    own: forceFull || throwOnFailure,
+  );
+
+  late final SinglePull _pull = SinglePull(db);
+
+  /// See [SinglePull.cutShort].
+  bool get pullCutShort => _pull.cutShort;
+
+  Future<void> _pullPages(bool forceFull, bool throwOnFailure) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
     try {
@@ -163,17 +175,21 @@ class ApiProductsRepository extends ProductsRepository {
       }
 
       bool hasMore = true;
-      String? latestServerCursor;
 
       while (hasMore) {
         final queryParams = <String, dynamic>{
-          'limit': 100,
+          'limit': 200,
           'updatedSince': updatedSince,
         };
         if (afterId != null) queryParams['afterId'] = afterId;
 
-        final res = await apiClient.getPaginated('/api/v1/products', queryParameters: queryParams);
+        final res = await _pull.page(
+          gen,
+          () => apiClient.getPaginated('/api/v1/products', queryParameters: queryParams),
+        );
         final items = res.data;
+        final next = res.nextCursor;
+        final pageCursor = next?['updatedSince'] as String?;
 
         if (items.isNotEmpty) {
           final companions = <ProductsCompanion>[];
@@ -195,45 +211,35 @@ class ApiProductsRepository extends ProductsRepository {
           }
 
           if (companions.isNotEmpty) {
-            if (!await db.writeCacheIfCurrent(gen, () => db.batch((batch) {
-              for (final comp in companions) {
-                batch.insert(
-                  db.products,
-                  comp,
-                  onConflict: DoUpdate((old) => comp),
-                );
+            if (!await db.writeCacheIfCurrent(gen, () async {
+              await db.batch((batch) {
+                for (final comp in companions) {
+                  batch.insert(
+                    db.products,
+                    comp,
+                    onConflict: DoUpdate((old) => comp),
+                  );
+                }
+              });
+              if (pageCursor != null) {
+                await savePullCursor(db, 'products', pageCursor);
               }
-            }))) {
+            })) {
               return;
             }
           }
         }
 
-        if (items.isEmpty) {
+        if (items.isEmpty || pageCursor == null) {
           hasMore = false;
         } else {
-          final next = res.nextCursor;
-          if (next != null && next['updatedSince'] != null) {
-            latestServerCursor = next['updatedSince'] as String;
-            updatedSince = latestServerCursor;
-            afterId = next['afterId'] as String?;
-          } else {
-            hasMore = false;
-          }
+          updatedSince = pageCursor;
+          afterId = next!['afterId'] as String?;
         }
       }
-
-      if (latestServerCursor != null) {
-        await db.writeCacheIfCurrent(gen, () => db.into(db.syncCursors).insertOnConflictUpdate(
-          SyncCursorsCompanion(
-            entity: const Value('products'),
-            cursor: Value(latestServerCursor),
-            updatedAt: Value(DateTime.now().toUtc()),
-          ),
-        ));
-      }
-    } catch (_) {
+    } catch (e) {
       // Network failure or degraded mode: gracefully ignore and rely on Drift cache
+      _pull.failed(gen, e);
       if (throwOnFailure) rethrow;
     }
   }
@@ -243,6 +249,9 @@ class ApiProductsRepository extends ProductsRepository {
     await syncFromServer();
     return _localAll();
   }
+
+  @override
+  Future<List<ProductRow>?> getCached() => _localAll();
 
   /// [getAll], but a failed pull is an error, never a silent stale cache —
   /// stocktake deltas are taken against this (stocktake_view.dart).

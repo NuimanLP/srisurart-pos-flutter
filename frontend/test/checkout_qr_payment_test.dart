@@ -258,6 +258,7 @@ void main() {
       const Size(1280, 800),
       accounts: [branch],
       accountsRepo: (db) => repo = _RefreshingAccounts(db, () async {
+        if (repo.calls == 1) return; // opening the screen
         // Elsewhere the owner deleted สาขาสอง and added a new default.
         await db.delete(db.paymentAccounts).go();
         await db.into(db.paymentAccounts).insert(PaymentAccountsCompanion.insert(
@@ -270,9 +271,10 @@ void main() {
             ));
       }),
       body: (db, item, rows) async {
+        expect(repo.calls, 1);
         await pickQr(tester);
         await settle(tester);
-        expect(repo.calls, 1);
+        expect(repo.calls, 2);
         final panel = find.byType(QrPaymentPanel);
         expect(find.descendant(of: panel, matching: find.text('บัญชีใหม่')), findsWidgets);
         expect(find.descendant(of: panel, matching: find.text('สาขาสอง')), findsNothing);

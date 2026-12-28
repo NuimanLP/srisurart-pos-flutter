@@ -125,6 +125,19 @@ describe('ProductsService Caching & Reads', () => {
     expect(call[3]).toBeLessThanOrEqual(360);
   });
 
+  it('a sync page (?updatedSince=) goes to Postgres every time and never touches Redis', async () => {
+    managerMock.query.mockResolvedValue([]);
+    const query = { updatedSince: '2026-09-13T00:00:00.000Z', page: 1, limit: 100 };
+
+    expect((await service.list(query)).fromCache).toBe(false);
+    expect((await service.list(query)).fromCache).toBe(false);
+
+    expect(managerMock.query).toHaveBeenCalledTimes(2); // the page itself, no count (#417)
+    for (const command of [redisMock.get, redisMock.set, redisMock.eval]) {
+      expect(command).not.toHaveBeenCalled();
+    }
+  });
+
   it('invalidates by replacing the generation, never with KEYS (#32)', async () => {
     managerMock.query.mockResolvedValueOnce([{ n: 0 }]).mockResolvedValueOnce([]);
     await service.list({ page: 1, limit: 10 });

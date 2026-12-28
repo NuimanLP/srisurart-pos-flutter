@@ -296,7 +296,18 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 ## Release log (newest first)
 
-**2026-12-26 (evening) — the server settles a bill whose answer was lost.** `main` is now `2546c563` (release #874, merge commit; `bedd328` still an ancestor): #873 `POST /sales/:id/settle` under the lost sale's own `Idempotency-Key` returns the recorded bill, or takes the key so a late request is refused (rules in `docs/rules/client-write-path.md`). It replaces the 6-minute wait and every use of a clock, so the clock-jump double sale below is closed. Other goods can be sold at once while a bill is unclear; the shift stays open until it is settled. No migration.
+**2026-12-26 (night) — refunds: one note per unclear refund, exact to the satang; complete reports on every device.** `main` is now `c64cc1d3` (release #879, merge commit; `bedd328` still an ancestor). No migration; server change in `POST /returns` and the `return.create` replay of `/sync/push`.
+
+- #878 a refund whose answer was lost keeps one note id per bill, so changing the method, the goods or the reason and pressing again never makes a second credit note silently; the discount is counted over all notes of a bill, so piecewise returns add up to the bill (rules in `docs/rules/client-write-path.md`).
+- #877 every device pulls all of the shop's bills and credit notes, and says so while some are missing. #876 English name under the Thai one, ยังไม่ตั้งราคา, scan in the stock count.
+
+**Pi** deployed by hand from WSL, backup local + offsite first: `failed=0`, `.current_sha` = `c64cc1d32f953992404d03f2f66cdb801e62242b`, `/health/ready` 200, served bundle `main.c64cc1d32f95.dart.js`, open Dependabot alerts 0.
+
+**Known, open:** the till forgets an unclear refund after 10 minutes or a page reload; a retry after that can make a second note. After a 401/403 a changed refund can be refused offline for up to those 10 minutes. An offline note can be 1 satang off the server's when the till lacks an earlier note of that bill. Thai drafts to ratify: the refund dialog, `EARLIER_REFUND_UNCLEAR`, ยังไม่ตั้งราคา, the missing-bills notice. **Not tried:** a real iPad or Safari, a refund on the live Pi.
+
+**Branches** pruned: 358 local, 60 remote, each merged or its content already in `develop`; names and SHAs are kept on the owner's PC (`ops/branches-deleted-2026-12-26.txt`).
+
+**2026-12-26 (evening) — the server settles a bill whose answer was lost.** `main` was then `2546c563` (release #874, merge commit; `bedd328` still an ancestor): #873 `POST /sales/:id/settle` under the lost sale's own `Idempotency-Key` returns the recorded bill, or takes the key so a late request is refused (rules in `docs/rules/client-write-path.md`). It replaces the 6-minute wait and every use of a clock, so the clock-jump double sale below is closed. Other goods can be sold at once while a bill is unclear; the shift stays open until it is settled. No migration.
 
 **Pi** deployed by hand from WSL, backup local + offsite first: `failed=0`, `.current_sha` = `2546c56311f3470632d703ce6a06af0409aadaad`, `/health/ready` 200, settle answers 401 without a login (an unknown route answers 404), open Dependabot alerts 0.
 

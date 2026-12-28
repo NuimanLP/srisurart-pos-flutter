@@ -351,6 +351,32 @@ void main() {
     },
   );
 
+  test('countBillsByCustomer = counting getSales, voided bills included', () async {
+    final now = DateTime(2026);
+    await db.batch(
+      (b) => b.insertAll(db.sales, [
+        for (final (i, customer) in ['a', 'b', 'a', null, 'a', 'gone'].indexed)
+          SalesCompanion.insert(
+            id: 'bill-$i',
+            receiptNo: 'RC-$i',
+            subtotal: 1,
+            total: 1,
+            paymentMethod: 'เงินสด',
+            date: now,
+            customerId: Value(customer),
+            voided: Value(i == 2),
+          ),
+      ]),
+    );
+    final old = <String, int>{};
+    for (final s in await repo.getSales()) {
+      final id = s.sale.customerId;
+      if (id != null) old[id] = (old[id] ?? 0) + 1;
+    }
+    expect(await repo.countBillsByCustomer(), old);
+    expect(old, {'a': 3, 'b': 1, 'gone': 1});
+  });
+
   test('getSales returns newest first', () async {
     Future<void> sell(String productId, double total) => repo.saveSale(
       SaleInput(

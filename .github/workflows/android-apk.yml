@@ -125,7 +125,7 @@ jobs:
         run: |
           short="${SHA:0:7}"
           mkdir -p ../apk-out
-          flutter build apk --release --no-tree-shake-icons \
+          flutter build apk --release \
             --dart-define=USE_API_WRITES=true \
             --dart-define=API_BASE_URL="$API_BASE_URL"
           cp build/app/outputs/flutter-apk/app-release.apk "../apk-out/srisurart-pos-$TAG_PREFIX-$short.apk"
