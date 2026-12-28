@@ -28,6 +28,7 @@ class SyncService implements SyncFacade {
     required this.apiClient,
     required this.tokenStorage,
     this.onPull,
+    this.onOnlineProbe,
     this.docNumberService,
     http.Client? httpClient,
     this.healthInterval = const Duration(seconds: 5),
@@ -44,6 +45,10 @@ class SyncService implements SyncFacade {
   final ApiClient apiClient;
   final TokenStorage tokenStorage;
   final Future<void> Function()? onPull;
+
+  /// Called after every good probe while online: the place to go on with what an
+  /// earlier pull left unfinished.
+  final Future<void> Function()? onOnlineProbe;
 
   /// Files the server's RC/CN number from an applied push into the local
   /// counter (#489). Null → not recorded (tests that don't number anything).
@@ -279,13 +284,15 @@ class SyncService implements SyncFacade {
     // Intentionally does nothing: 4xx is a final verdict.
   }
 
-  /// Probes `GET /health/ready` to evaluate connectivity and latency.
+  /// Probes `/health/ready` to evaluate connectivity and latency. A HEAD: a
+  /// service worker answers and stores GETs only, so not even the one of an
+  /// older release can answer this for the server.
   Future<void> checkHealth() async {
     if (_isDisposed) return;
     final stopwatch = Stopwatch()..start();
     try {
       final uri = Uri.parse('${apiClient.baseUrl}/health/ready');
-      final response = await _httpClient.get(
+      final response = await _httpClient.head(
         uri,
         headers: {'Accept': 'application/json'},
       ).timeout(healthTimeout);
@@ -317,6 +324,8 @@ class SyncService implements SyncFacade {
     if (_currentStatus == SyncStatus.degraded) {
       _setStatus(SyncStatus.syncing);
       unawaited(push());
+    } else if (_currentStatus == SyncStatus.online) {
+      onOnlineProbe?.call().ignore();
     }
   }
 

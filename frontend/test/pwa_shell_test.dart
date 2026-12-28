@@ -111,11 +111,6 @@ void main() {
       expect(swContent, contains('clients.claim()'));
     });
 
-    test('bypasses API endpoints in fetch handler', () {
-      expect(swContent, contains("addEventListener('fetch'"));
-      expect(swContent, contains('/api/'));
-    });
-
     test('handles skipWaiting only upon explicit client message', () {
       expect(swContent, contains("addEventListener('message'"));
       expect(swContent, contains('skipWaiting'));

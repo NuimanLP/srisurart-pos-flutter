@@ -113,6 +113,9 @@ class ApiMechanicsRepository extends MechanicsRepository {
 
   late final SinglePull _pull = SinglePull(db);
 
+  /// See [SinglePull.cutShort].
+  bool get pullCutShort => _pull.cutShort;
+
   /// Brings what changed on the server; a failure is ignored (the cache is used).
   Future<void> syncFromServer({bool forceFull = false}) =>
       _pull.run(() => _pullPages(forceFull), own: forceFull);
@@ -160,7 +163,10 @@ class ApiMechanicsRepository extends MechanicsRepository {
         };
         if (afterId != null) queryParams['afterId'] = afterId;
 
-        final res = await apiClient.getPaginated('/api/v1/mechanics', queryParameters: queryParams);
+        final res = await _pull.page(
+          gen,
+          () => apiClient.getPaginated('/api/v1/mechanics', queryParameters: queryParams),
+        );
         final items = res.data;
         final next = res.nextCursor;
         final pageCursor = next?['updatedSince'] as String?;
@@ -216,8 +222,9 @@ class ApiMechanicsRepository extends MechanicsRepository {
           afterId = next!['afterId'] as String?;
         }
       }
-    } catch (_) {
+    } catch (e) {
       // Network failure or degraded mode: gracefully ignore and rely on Drift cache
+      _pull.failed(gen, e);
     }
   }
 

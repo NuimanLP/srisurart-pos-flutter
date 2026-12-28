@@ -116,6 +116,9 @@ class ApiProductsRepository extends ProductsRepository {
 
   late final SinglePull _pull = SinglePull(db);
 
+  /// See [SinglePull.cutShort].
+  bool get pullCutShort => _pull.cutShort;
+
   Future<void> _pullPages(bool forceFull, bool throwOnFailure) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
@@ -180,7 +183,10 @@ class ApiProductsRepository extends ProductsRepository {
         };
         if (afterId != null) queryParams['afterId'] = afterId;
 
-        final res = await apiClient.getPaginated('/api/v1/products', queryParameters: queryParams);
+        final res = await _pull.page(
+          gen,
+          () => apiClient.getPaginated('/api/v1/products', queryParameters: queryParams),
+        );
         final items = res.data;
         final next = res.nextCursor;
         final pageCursor = next?['updatedSince'] as String?;
@@ -231,8 +237,9 @@ class ApiProductsRepository extends ProductsRepository {
           afterId = next!['afterId'] as String?;
         }
       }
-    } catch (_) {
+    } catch (e) {
       // Network failure or degraded mode: gracefully ignore and rely on Drift cache
+      _pull.failed(gen, e);
       if (throwOnFailure) rethrow;
     }
   }

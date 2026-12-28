@@ -60,6 +60,7 @@ import 'package:srisurart_pos/data/repositories/shifts_repository.dart';
 import 'package:srisurart_pos/data/services/bootstrap_service.dart';
 import 'package:srisurart_pos/data/services/doc_counter_seeder.dart';
 import 'package:srisurart_pos/data/storage/token_storage.dart';
+import 'package:srisurart_pos/data/sync/single_pull.dart';
 import 'package:srisurart_pos/data/sync/sync_service.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/domain/models/auth_models.dart';
@@ -159,7 +160,7 @@ final Map<String, _Reply> _replies = {
     response: () => http.Response('<html>bad gateway</html>', 502,
         headers: {'content-type': 'text/html'}),
     counterText: _connection,
-    serverText: '<html>bad gateway</html>',
+    serverText: _connection,
   ),
   '503 IDEMPOTENCY_KEY_IN_FLIGHT': (
     status: 503,
@@ -769,6 +770,7 @@ Set<String> _publicFutureMethods(String path, String className) {
 }
 
 void main() {
+  SinglePull.second = const Duration(milliseconds: 1); // a pull waits out a 429
   test('every public Future method is driven below or listed in _noApiCall', () {
     final covered = {
       ..._cases.keys.map((k) => k.split('#').first),
