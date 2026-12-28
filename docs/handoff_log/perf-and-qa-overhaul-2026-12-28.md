@@ -5,8 +5,8 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 ## Now
 
 - **Live on the Pi:** `c64cc1d3` (release #879). None of the work below is live yet.
-- **`develop`:** `2af6742a` = #881 + #882 + #883. Flutter CI and Server CI green on that commit.
-- **Release is held** for two money bugs found by the senior review (see 5, branch `fix/sell-screen-first-load`) and for offline detection (see 6, branch `fix/offline-detection`). Both in progress.
+- **`develop`:** `299096ce` = #881 + #882 + #883 + #884.
+- **Release is held** for offline detection only (see 6, branch `fix/offline-detection`, in progress). The two money bugs from the senior review (see 5) are fixed in #884.
 
 ## Next, in this order
 
@@ -54,7 +54,7 @@ Fix: payment waits for the first load; lines added in that window take the new p
 In the same PR: fewer bill refreshes, no "ไม่พบสินค้า" while loading, clearer notice on mechanics and customers, a sideways scrollbar on wide tables.
 Known limit, left: each row of the lazy table is its own table for a screen reader.
 
-**Fix: #884**, reviewed and approved 2026-12-28, merges when CI is green. The new Thai strings are marked `agent ร่าง` for the owner. Known and left: when the server has less stock than is on the bill, the cashier learns it only when the server refuses the sale.
+**Fix: #884**, reviewed, CI green, merged into `develop` 2026-12-28 23:17 as `299096ce`. The new Thai strings are marked `agent ร่าง` for the owner. Known and left: when the server has less stock than is on the bill, the cashier learns it only when the server refuses the sale.
 
 ### 6. Browser check of `develop` against a real API (test copy)
 Passed: a new device ends with the server's exact counts and sums (91 s, 14 MB for everything); cash, customer and credit sales; two browsers at once; a discounted bill refunded in three parts to the satang; long lists.
