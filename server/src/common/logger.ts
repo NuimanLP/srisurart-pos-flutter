@@ -55,6 +55,9 @@ export function createLogger(opts: {
 
 export const CORRELATION_HEADER = 'x-correlation-id';
 
+/** Container checks, Gatus, Prometheus and every open client ask for these all day. */
+const PROBE_PATH = /^\/(health\/|metrics(\?|$))/;
+
 /** Correlation id: taken from X-Correlation-ID (set by Nginx), else generated; always echoed. */
 export function requestLogger(logger: Logger) {
   return pinoHttp({
@@ -66,6 +69,15 @@ export function requestLogger(logger: Logger) {
       res.setHeader('X-Correlation-ID', id);
       return id;
     },
+    // A probe that went well is not logged. `writableFinished`: a caller that gave up on a hung
+    // probe leaves a 200 that was never sent, and that one must show.
+    customLogLevel: (req, res, err) =>
+      !err &&
+      res.statusCode < 400 &&
+      res.writableFinished &&
+      PROBE_PATH.test(req.url ?? '')
+        ? 'silent'
+        : 'info',
     customProps: (req) => ({
       correlationId: req.id,
       clientVersion: req.headers['x-client-version'] ?? undefined,

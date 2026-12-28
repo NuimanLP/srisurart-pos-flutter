@@ -127,6 +127,10 @@ class ProductsRepository {
     return rows.map(_migrate).toList();
   }
 
+  /// What is on this device right now, for a screen that shows it while [getAll]
+  /// asks the server; null when there is no server to ask (the Drift build).
+  Future<List<ProductRow>?> getCached() async => null;
+
   /// [getAll] for a caller that must not work from a stale cache (stocktake
   /// deltas). The Drift build is its own truth, so it is the same read; the
   /// API build throws when the product pull fails instead of ignoring it.
@@ -377,7 +381,10 @@ class ProductsRepository {
   }
 
   /// db.js getCategories: Categories ordered by position; SEED_CATEGORIES if empty.
-  Future<List<String>> getCategories() async {
+  Future<List<String>> getCategories() => getCachedCategories();
+
+  /// [getCategories] as they are on this device, without asking the server.
+  Future<List<String>> getCachedCategories() async {
     final rows = await (db.select(
       db.categories,
     )..orderBy([(t) => OrderingTerm.asc(t.position)])).get();

@@ -7,6 +7,11 @@
 - Nginx must be the only reverse proxy in front of the API — `trust proxy` is exactly
   `1` and `clientIp()` reads the rightmost `X-Forwarded-For` entry; a second proxy or
   CDN in front collapses every client onto one rate-limit bucket.
+- **Gzip on the API is for eight list reads only** (2026-12-28): the exact paths `/api/v1/products`,
+  `customers`, `mechanics`, `suppliers`, `sales`, `returns`, `quotes`, `purchase-orders`. Safe
+  from BREACH because the API takes a bearer header and no cookies, and no token is in those
+  bodies. 🔴 Never add a path whose body carries a token or secret (`/auth/*`, enrolment,
+  platform); if cookie auth ever comes back, turn this off. `nginx-img.test.sh` pins the list.
 - Login throttles **before** it spends a DB connection and counts **before** it knows
   the outcome (one atomic Lua `INCR`); every refusal counts, a success only refunds its
   own IP attempt.

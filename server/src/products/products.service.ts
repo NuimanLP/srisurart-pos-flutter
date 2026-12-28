@@ -135,6 +135,7 @@ export class ProductsService {
   private cacheKey(prefix: string, query: ListQuery): string {
     // Every filter is part of the key: a `?partNo=` lookup sharing a key with the
     // unfiltered page would answer a barcode scan with the whole first page.
+    // (`updatedSince`/`afterId` are not: `list` never caches a sync page.)
     const part = (tag: string, value: string | undefined) =>
       value ? `${tag}:${encodeURIComponent(value)}:` : '';
     return (
@@ -142,8 +143,6 @@ export class ProductsService {
       part('s', query.search) +
       part('n', query.partNo) +
       part('c', query.category) +
-      part('u', query.updatedSince) +
-      part('a', query.afterId) +
       `${query.page}:${query.limit}`
     );
   }
@@ -160,8 +159,11 @@ export class ProductsService {
     fromCache: boolean;
   }> {
     const tenantId = authorisedTenantId();
-    // Before the query, always — see `TenantCache.prefix`.
-    const prefix = await this.cache.prefix(tenantId, 'products');
+    // Before the query, always — see `TenantCache.prefix`. Not for a sync page: its cursor is
+    // the reader's own, so the entry is hardly ever read again and only pushes others out of Redis.
+    const prefix = query.updatedSince
+      ? null
+      : await this.cache.prefix(tenantId, 'products');
     const key = prefix === null ? null : this.cacheKey(prefix, query);
 
     let release = async () => {};
