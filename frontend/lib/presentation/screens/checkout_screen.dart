@@ -56,6 +56,7 @@ import '../../core/utils/money.dart';
 import '../../core/utils/product_image.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/api/api_wire.dart' show noOpenShiftForSale;
+import '../../data/repositories/api_settings_repository.dart';
 import '../../data/repositories/customers_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
 import '../../data/repositories/mechanics_repository.dart';
@@ -148,6 +149,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Object? _loadError;
   int _productsLoad = 0;
 
+  /// Until the first [_loadProducts] is over, [_products] is only what was on
+  /// this device: a part can be missing from it, or be sold out in it alone.
+  bool _productsCurrent = false;
+
   List<String>? _categories;
   Map<String, String> _catColors = const {};
   List<ParkedSaleRow> _parked = const [];
@@ -184,6 +189,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _loadFavorites();
     _loadImageUrls();
     _loadAccounts();
+    unawaited(_refreshAccounts());
+    _refreshSettings();
     _accountsSub = context.read<PaymentAccountsRepository>().changes.listen(
       (_) => _loadAccounts(),
     );
@@ -219,6 +226,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _loadCategories() async {
     try {
       final repo = context.read<ProductsRepository>();
+      // With the first cards, or the chips would push them down later.
+      final here = await repo.getCachedCategories();
+      if (mounted && _categories == null) setState(() => _categories = here);
       final cats = await repo.getCategories();
       if (!mounted) return;
       setState(() => _categories = cats);
@@ -240,20 +250,36 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// The product list — and, while the picture URLs are still unknown (no
   /// tenant id in app_meta yet when the screen opened), another try at them
-  /// once this load (a pull, on the API build) is over.
+  /// once this load (a pull, on the API build) is over. The first load shows
+  /// what is on the device meanwhile; an empty device waits.
   Future<void> _loadProducts() async {
     final load = ++_productsLoad;
+    final repo = context.read<ProductsRepository>();
+    void show(List<ProductRow> list, {required bool current}) => setState(() {
+      _products = list;
+      _index = ProductSearchIndex(list);
+      _loadError = null;
+      _productsCurrent = current;
+    });
     try {
-      final list = await context.read<ProductsRepository>().getAll();
+      if (_products == null) {
+        final here = await repo.getCached();
+        if (!mounted) return;
+        if (_products == null && (here?.isNotEmpty ?? false)) {
+          show(here!, current: false);
+          _releaseScans();
+        }
+      }
+      final list = await repo.getAll();
       if (!mounted || load != _productsLoad) return;
-      setState(() {
-        _products = list;
-        _index = ProductSearchIndex(list);
-        _loadError = null;
-      });
+      show(list, current: true);
     } catch (e) {
       if (!mounted || load != _productsLoad) return;
-      setState(() => _loadError = e);
+      setState(() {
+        _loadError = e;
+        _productsCurrent = true; // as current as it gets
+      });
+      _releaseScans();
       return;
     }
     if (_imageUrls == null) unawaited(_loadImageUrls());
@@ -288,7 +314,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// The QR payment accounts, from the local cache (so โอน/QR works offline).
   /// Re-read on every [PaymentAccountsRepository.changes] — a pull on login /
-  /// reconnect, [_refreshAccounts], or an edit in Settings.
+  /// reconnect / opening this screen, [_refreshAccounts], or an edit in Settings.
   Future<void> _loadAccounts() async {
     try {
       final list = await context
@@ -303,6 +329,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       // Unreadable cache: the QR panel shows the add-an-account hint and the
       // sale still goes through as โอน/QR with no account.
     }
+  }
+
+  /// The shop's settings (a receipt prints them), for a till that stays on this
+  /// screen all day. Never throws; the cache stays when it fails.
+  void _refreshSettings() {
+    final settings = context.read<SettingsRepository>();
+    if (settings is ApiSettingsRepository) unawaited(settings.pullFromServer());
   }
 
   /// Asks the server for the current accounts when โอน/QR is shown, so an
@@ -383,12 +416,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     unawaited(_refreshRestoredPeople());
   }
 
-  /// The kept rows are as old as the trip: take the current ones (credit
-  /// balance, points), or none if deleted meanwhile.
+  /// A picker's list: who is on this device, then again once [pull] is over.
+  static Stream<List<T>> _hereFirst<T>(
+    Future<List<T>?> Function() here,
+    Future<List<T>> pull,
+  ) async* {
+    final rows = await here();
+    if (rows != null) yield rows;
+    final pulled = await pull;
+    // Not [pulled] itself: that is the list as it was when the pull ended, and a
+    // reconnect may have brought someone since.
+    yield await here() ?? pulled;
+  }
+
+  /// The kept rows are as old as the trip, or were picked before the server had
+  /// answered: take the current ones (credit balance, points), or none if
+  /// deleted meanwhile. Whoever is on the bill when that is known, not before.
   Future<void> _refreshRestoredPeople() async {
+    final customersHere = context.read<CustomersRepository>().getCached;
+    final mechanicsHere = context.read<MechanicsRepository>().getCached;
     try {
-      final customers = await _customersFuture;
-      final mechanics = await _mechanicsFuture;
+      final customersPulled = await _customersFuture;
+      final mechanicsPulled = await _mechanicsFuture;
+      // Both pulls are over: what the device holds now (see [_hereFirst]).
+      final customers = await customersHere() ?? customersPulled;
+      final mechanics = await mechanicsHere() ?? mechanicsPulled;
       if (!mounted) return;
       setState(() {
         _selectedCustomer = customers
@@ -416,6 +468,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// the mechanic/customer stats a sale updates (credit balance, points).
   void _refreshAfterSale() {
     _loadProducts();
+    _refreshSettings();
     setState(() {
       _mechanicsFuture = context.read<MechanicsRepository>().getMechanics()
         ..ignore();
@@ -1582,17 +1635,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
       return;
     }
-    _addByCode(_cart.heldScans.removeAt(0));
+    // Before the server has answered, only what can be added; the rest waits,
+    // it may be a part (or stock) that this device does not have yet.
+    final next = _productsCurrent
+        ? 0
+        : _cart.heldScans.indexWhere((code) {
+            final p = _productOf(code);
+            final inCart = _cart.state
+                .where((l) => l.productId == p?.id)
+                .firstOrNull;
+            return p != null && p.stock > (inCart?.qty ?? 0);
+          });
+    if (next < 0) return;
+    _addByCode(_cart.heldScans.removeAt(next));
     _releaseScans(); // the next one waits if this one opened a dialog
   }
 
+  ProductRow? _productOf(String code) =>
+      _products!
+          .where((p) => p.partNo.toLowerCase() == code.toLowerCase())
+          .firstOrNull ??
+      _products!.where((p) => p.id == code).firstOrNull; // a card tap
+
   /// An exact part number goes straight onto the bill; anything else is said.
   void _addByCode(String code) {
-    final p =
-        _products!
-            .where((p) => p.partNo.toLowerCase() == code.toLowerCase())
-            .firstOrNull ??
-        _products!.where((p) => p.id == code).firstOrNull; // a card tap
+    final p = _productOf(code);
     if (p == null) {
       _alert('ไม่พบรหัส: $code');
       return;
@@ -1711,22 +1778,41 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ? const CircularProgressIndicator()
                   : Text('โหลดสินค้าไม่สำเร็จ: $_loadError'),
             )
-          : Column(
+          : Stack(
               children: [
-                const NotPosDeviceBanner(),
-                _noShiftBanner(),
-                _unclearBanner(),
-                _lowStockBanner(products),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      _twoPane = box.maxWidth >= AppBreakpoints.checkoutTwoPane;
-                      return _twoPane
-                          ? _sideBySide(box.maxWidth, products, cart, paying)
-                          : _payOver(paying, _tabs(products, cart));
-                    },
-                  ),
+                Column(
+                  children: [
+                    const NotPosDeviceBanner(),
+                    _noShiftBanner(),
+                    _unclearBanner(),
+                    _lowStockBanner(products),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          _twoPane =
+                              box.maxWidth >= AppBreakpoints.checkoutTwoPane;
+                          return _twoPane
+                              ? _sideBySide(
+                                  box.maxWidth,
+                                  products,
+                                  cart,
+                                  paying,
+                                )
+                              : _payOver(paying, _tabs(products, cart));
+                        },
+                      ),
+                    ),
+                  ],
                 ),
+                // Over the rest, so that nothing moves when it goes. It is all
+                // that is seen of a scan that waits for the server.
+                if (!_productsCurrent)
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: LinearProgressIndicator(minHeight: 3),
+                  ),
               ],
             ),
     );
@@ -1869,14 +1955,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     busy: _parkedBusy,
     customer: _selectedCustomer,
     onPickCustomer: () async {
-      final c = await pickCustomer(context, _customersFuture);
-      if (c != null && mounted) setState(() => _selectedCustomer = c);
+      final here = context.read<CustomersRepository>().getCached;
+      final c = await pickCustomer(context, _hereFirst(here, _customersFuture));
+      if (c == null || !mounted) return;
+      setState(() => _selectedCustomer = c);
+      unawaited(_refreshRestoredPeople());
     },
     onClearCustomer: () => setState(() => _selectedCustomer = null),
     mechanic: _selectedMechanic,
     onPickMechanic: () async {
-      final m = await pickMechanic(context, _mechanicsFuture);
-      if (m != null && mounted) setState(() => _selectedMechanic = m);
+      final here = context.read<MechanicsRepository>().getCached;
+      final m = await pickMechanic(context, _hereFirst(here, _mechanicsFuture));
+      if (m == null || !mounted) return;
+      setState(() => _selectedMechanic = m);
+      unawaited(_refreshRestoredPeople());
     },
     onClearMechanic: () => setState(() => _selectedMechanic = null),
     parked: [for (final pk in _parked) _parkedBill(pk)],

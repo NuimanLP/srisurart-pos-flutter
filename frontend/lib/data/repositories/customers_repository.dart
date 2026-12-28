@@ -29,6 +29,9 @@ class CustomersRepository {
 
   Future<List<CustomerRow>> getCustomers() => db.select(db.customers).get();
 
+  /// See `ProductsRepository.getCached`.
+  Future<List<CustomerRow>?> getCached() async => null;
+
   /// Auto-assigns code (CUS###) and id; zero-inits points/totalSpend; returns
   /// the new customer. The caller supplies name/nameTH/phone/address via the
   /// companion — id, code, points, totalSpend and createdAt are overwritten here
