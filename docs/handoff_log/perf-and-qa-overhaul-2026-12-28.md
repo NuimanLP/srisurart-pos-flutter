@@ -5,7 +5,7 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 ## Now
 
 - **Live on the Pi:** `2b547e90` (release #886, 2026-12-29 01:33) = #881 to #885. Backup taken first, copy on Google Drive confirmed. No migration.
-- **`main`:** `2b547e90`; **`develop`:** `b52dfe04` (same tree).
+- **`main`:** `2b547e90`; **`develop`:** `28b7690e` (#888 on top).
 - **Running (2026-12-29 evening):** the new look (log 11) on `feat/new-look`; QA overhaul with two Opus engineers (log 10).
 
 ## Next, in this order
@@ -126,7 +126,9 @@ The round of 2026-12-28 changed speed only and left the look as it was; the owne
 - Order: #888 first (same files), then the shell and the sell screen (one Opus), then products and the other screens in parallel.
 - The mock-up's "ขายบ่อย" chip stays "สินค้าโปรด": the app does not count what sells often.
 
-#888: CI was red for two test-only reasons (font file names differ in letter case on Linux; a price measured without its new `FittedBox`). Fixed 2026-12-29, waiting for CI.
+#888: CI was red for two test-only reasons (font file names differ in letter case on Linux; a price measured without its new `FittedBox`). Fixed, merged into `develop` as `28b7690e` (2026-12-29 18:3x). Not on the Pi yet.
+The new look goes to the Pi first; the rest of the QA work follows in a release of its own.
+#889 (B, faster CI): its new check found two browser-only test files that CI had never run; B adds a Chrome step.
 
 ## On this PC
 
