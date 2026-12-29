@@ -24,7 +24,7 @@ const PRECACHE_ASSETS = [
   'icons/Icon-512.png',
   'icons/Icon-maskable-192.png',
   'icons/Icon-maskable-512.png',
-  'assets/assets/fonts/Sarabun-Regular.ttf',
+  'assets/gone/assets/fonts/Sarabun-Regular.ttf',
   'assets/assets/fonts/Sarabun-Medium.ttf',
   'assets/assets/fonts/Sarabun-SemiBold.ttf',
   'assets/assets/fonts/Sarabun-Bold.ttf',
