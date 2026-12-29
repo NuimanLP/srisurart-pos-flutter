@@ -131,7 +131,7 @@ export class ProductsController {
     return this.idempotency.runIdempotent(
       idempotencyParamsOf(req, 200),
       res,
-      () => this.products.update(id, parseProductPatch(body)),
+      () => this.products.update(id, parseProductPatch(body), req.user),
     );
   }
 
@@ -144,7 +144,7 @@ export class ProductsController {
     return this.idempotency.runIdempotent(
       idempotencyParamsOf(req, 200),
       res,
-      () => this.products.delete(id),
+      () => this.products.delete(id, req.user),
     );
   }
 

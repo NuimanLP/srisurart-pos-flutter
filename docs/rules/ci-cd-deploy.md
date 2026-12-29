@@ -42,6 +42,7 @@
 - **`flutter test` runs on 4 runners (`frontend/tool/test_shard.sh`, 2026-12-29).** A new test file needs nothing. Job `coverage` compares the
   files the reporter says ran with the files that exist (missing or twice = red), merges the coverage by line and holds the
   ratchet. Files marked `@TestOn('browser')` run in Chrome on a fifth runner; before, CI skipped them without a word.
+  A test that hangs is named and stopped after two silent minutes (`tool/watch_tests.sh`); `--timeout` cannot stop an endless loop.
   `tool/test_shard_seconds.txt` only balances the runners; update it when one is much slower than the others.
 - **The two required checks demand `success` from every job that had to run (`deploy/scripts/ci-status.sh`, 2026-12-29);** `skipped` passes
   only for a job that `ci-plan.sh` did not plan. A new job needs its name there and in the status job's `needs`, or the check is red.
@@ -118,6 +119,14 @@
   new schema. When migrations differ from the live release, `old-code-new-schema.sh` migrates with this commit and runs the end-to-end tests
   **of `main`, with `main`'s code**. Red = do it in two releases (add now, remove later). On purpose: move `ROLLBACK_FLOOR` past the live
   release, reinstall `pos-deploy` on the hosts; the check then stands aside. On `develop` such a pull request needs an admin merge.
+- **Browser tests: job `e2e` (2026-12-29, `frontend/e2e/`, Playwright).** The web build of this commit against the real API, Postgres and
+  nginx: sale, refund, unknown barcode, stopped server, second tab, new release, late or broken answers. Runs for `main`, and when `frontend/e2e/`
+  changes. **Everything that finds something on a screen is in `app.mjs`**, by the Thai words a clerk reads: a changed label is changed
+  there. Results are read from Postgres, not from the screen. No retry; a red run leaves trace, screenshot and stack log as an artifact.
+  WebKit (the iPad's engine) reports without blocking until it has 20 clean runs in a row; then delete its `continue-on-error`.
+  On a PC: the commands of the job, with your own `E2E_WEB_DIR`; port 18443, project `e2e`.
+- **`web-shell` (`frontend/web_test/`):** `web/index.html` and `web/sw.js` alone in Chromium and WebKit, about a minute; also on `develop` when
+  one of them changes. Put a test there when it needs no Flutter, in `frontend/e2e/` when it needs the app or the server.
 - **Web size budget (2026-12-29, `frontend/tool/web_budget.mjs`):** first visit, `main.dart.js`, icon font, and every file the service worker
   precaches must exist. Raise a number in the pull request that needs it, with the reason. No budget on milliseconds: runners differ.
 - **IaC lint + web image scans (2026-10-13, released in `main` `21ad935` via PR #727):** `ci-guards` runs
@@ -196,6 +205,16 @@
   first. `pgdata`/`etcd-data`/`nginx-auth` bake their secrets in at first bootstrap only:
   changing those passwords in `.env` does not re-key an existing volume, and re-keying is
   a separate owner decision, never an improvised step.
+- **Rotating the login keys (2026-12-29, ADR-0009 addendum).** When a `JWT_PRIVATE_KEY` was seen by anyone or anything it should
+  not have been: a terminal, a log, a chat. After closing, because everybody has to log in once more; a till that is offline keeps
+  selling and logs in when it is back. Copy `deploy/scripts/rotate-jwt.py` to the host, then there, as the owner of `/opt/pos/.env`:
+  1. `python3 rotate-jwt.py /opt/pos/.env /opt/pos/.env.before`: new pair, both halves at once,
+     no key on the screen. Any `STOP` = nothing was changed.
+  2. Deploy the **running** SHA again (`deploy.yml`, Run workflow). A changed `.env` rolls it out, one api after the other.
+  3. `python3 rotate-jwt.py --running /opt/pos/.env srisurart-pos-api-{1,2,3}-1`, then log in.
+  4. Delete `/opt/pos/.env.before`: it holds the key that leaked. Put the new `.env` in the off-host copy `DEMO_ENV_FILE` is made
+     from, or the next `provision.yml` brings the leaked key back.
+  Until step 2 is done the old key still opens the shop. To look at a `.env`, never `cut` or `grep` around a key: the PEM spans lines.
 - **Dev `server/.env` needs `ALLOW_DEV_SECRETS=true`** (#410/PR #412, 2026-09-25) — without
   it the api/worker/bull-board refuse to boot on a `dev-only-*` placeholder secret or the
   public dummy JWT pair. **Never set it on a real host** — `vm.override.yml` forces it

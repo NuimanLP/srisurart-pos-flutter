@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { AuditService, type WriteActor } from '../audit/audit.service.js';
 import { newUuid } from '../common/ids.js';
 import { currentRequestContext } from '../common/request-context.js';
 import { TenantService } from '../common/database/tenant.service.js';
@@ -47,6 +48,7 @@ export class CustomersService {
     private readonly saleReads: SaleReadsService,
     private readonly cache: TenantCache,
     private readonly tenants: TenantService,
+    private readonly audit: AuditService,
   ) {}
 
   list(query: {
@@ -225,19 +227,30 @@ export class CustomersService {
   }
 
   /** Hard delete used to succeed even for zero rows; soft delete keeps that HTTP contract. */
-  delete(id: string): Promise<{ id: string; deleted: true }> {
-    return this.tenants.runTx(() => this.deleteIn(id));
+  delete(id: string, actor: WriteActor): Promise<{ id: string; deleted: true }> {
+    return this.tenants.runTx(() => this.deleteIn(id, actor));
   }
 
-  private async deleteIn(id: string): Promise<{ id: string; deleted: true }> {
+  private async deleteIn(id: string, actor: WriteActor): Promise<{ id: string; deleted: true }> {
     const { tenantId, manager } = currentRequestContext();
-    await manager.query(
-      `UPDATE customers
-          SET deleted_at = COALESCE(deleted_at, clock_timestamp()),
-              updated_at = CASE WHEN deleted_at IS NULL THEN clock_timestamp() ELSE updated_at END
-        WHERE tenant_id = $1::uuid AND id = $2`,
-      [tenantId, id],
+    const deleted = returning<{ id: string }>(
+      await manager.query(
+        `UPDATE customers SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+          WHERE tenant_id = $1::uuid AND id = $2 AND deleted_at IS NULL
+      RETURNING id`,
+        [tenantId, id],
+      ),
     );
+    if (deleted.length > 0) {
+      await this.audit.log(manager, {
+        tenantId,
+        userId: actor.userId,
+        deviceId: actor.deviceId,
+        action: 'customer.delete',
+        entity: 'customer',
+        entityId: id,
+      });
+    }
     this.cache.invalidateAfterCommit(tenantId, 'customers');
     return { id, deleted: true };
   }

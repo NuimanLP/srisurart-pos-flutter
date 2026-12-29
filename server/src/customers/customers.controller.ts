@@ -27,6 +27,10 @@ import {
 import { CustomersService, type Customer } from './customers.service.js';
 import type { SaleWithItems } from '../sales/sale-reads.service.js';
 
+interface AuthenticatedRequest extends Request {
+  user: { userId: string; role?: string; deviceId?: string };
+}
+
 @Controller('customers')
 @UseGuards(TenantGuard)
 export class CustomersController {
@@ -118,14 +122,14 @@ export class CustomersController {
   @Delete(':id')
   delete(
     @Param('id', ParseUuidPipe) id: string,
-    @Req() req: Request,
+    @Req() req: AuthenticatedRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ id: string; deleted: true }> {
     return this.idempotency.runIdempotent(
       idempotencyParamsOf(req, 200),
       res,
       () => {
-        return this.customers.delete(id);
+        return this.customers.delete(id, req.user);
       },
     );
   }
