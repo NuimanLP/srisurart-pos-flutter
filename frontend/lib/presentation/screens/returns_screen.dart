@@ -732,6 +732,24 @@ class _RefundDetailState extends State<_RefundDetail> {
             footer: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Row(
+                  spacing: 8,
+                  children: [
+                    for (final m in [
+                      'เงินสด',
+                      'โอน',
+                      if (s.mechanicId != null) 'หักจากเครดิต',
+                    ])
+                      Expanded(
+                        child: ChoiceButton(
+                          m,
+                          selected: widget.refundMethod == m,
+                          onTap: () => widget.onMethod(m),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 // Warn while choosing, not only in the final confirm: cash back on
                 // a credit bill leaves the mechanic's credit balance untouched.
                 if (s.paymentMethod == 'เครดิตช่าง' &&
@@ -778,26 +796,6 @@ class _RefundDetailState extends State<_RefundDetail> {
                   onSetQty: widget.onSetQty,
                 ),
               ],
-              const SizedBox(height: 14),
-              const QuietText('วิธีคืนเงิน'),
-              const SizedBox(height: 6),
-              Row(
-                spacing: 8,
-                children: [
-                  for (final m in [
-                    'เงินสด',
-                    'โอน',
-                    if (s.mechanicId != null) 'หักจากเครดิต',
-                  ])
-                    Expanded(
-                      child: ChoiceButton(
-                        m,
-                        selected: widget.refundMethod == m,
-                        onTap: () => widget.onMethod(m),
-                      ),
-                    ),
-                ],
-              ),
               const SizedBox(height: 14),
               const QuietText('เหตุผล (ไม่บังคับ)'),
               TextField(
