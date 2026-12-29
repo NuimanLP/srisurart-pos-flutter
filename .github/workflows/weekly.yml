@@ -5,6 +5,7 @@ name: Weekly
 # GitHub starts scheduled runs from the default branch only, so a change here works after a release.
 
 on:
+  pull_request:
   schedule:
     - cron: '17 19 * * 6' # Sunday 02:17 in Thailand
   workflow_dispatch:
