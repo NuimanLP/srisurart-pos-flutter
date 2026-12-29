@@ -35,24 +35,20 @@ name: Server CI
 # `<sha>-<arch>`; job "publish-image" then writes `<sha>` + `main` as a two-arch manifest list
 # (07 §3). On a server PR the two legs build + smoke + sharp-check without pushing.
 #
-# #39: path filtering no longer happens at the trigger level (a frontend-only PR must
-# still produce a green, always-reported server-ci-status, or it can never satisfy a
-# required check — CLAUDE.md "Known trap"). "lint"/"audit"/"unit" are gated per-job on the
-# `changes` job instead: a PR by path, a push to `main` or `develop` runs every job unless it is
-# docs-only (deploy/scripts/push-changes-kind.sh); the GHCR push (build-image's push step +
-# publish-image) stays main-only.
-# "integration" is never gated on server path (see its comment): it carries the cross-tenant
-# isolation tests in test/security.e2e-spec.ts, which run on every PR regardless of what changed.
+# Which jobs run is decided in one place, job `changes` (deploy/scripts/ci-plan.sh, 2026-12-29): all of
+# them for `main` (its pull requests and pushes), the quick ones for `develop`. Never filter at the
+# trigger: server-ci-status must report on every PR (CLAUDE.md "Known trap").
+# "integration" runs on every pull request into main, whatever it touches: it carries the cross-tenant
+# isolation tests in test/security.e2e-spec.ts (07_CICD_DEPLOY.md §2, rule 3).
 
 permissions:
   contents: read
 
 on:
   push:
-    # develop (2026-10-07): every push gets a full CI result too, because two PRs green alone can
-    # be red together. A push publishes to GHCR only from main: build-image's push steps,
-    # publish-image and the status job's image checks are gated on refs/heads/main (a server PR
-    # builds the two image legs without pushing), and deploy.yml only reacts to main.
+    # develop: two PRs green alone can be red together, so a push whose tree no pull request has tested
+    # runs the develop jobs again (ci-plan.sh). Images are published only from main (build-image's push
+    # steps, publish-image); deploy.yml only reacts to main.
     branches: [main, develop]
   pull_request:
   workflow_dispatch:
@@ -77,26 +73,18 @@ defaults:
 
 jobs:
   changes:
-    name: detect changed paths (pull_request + push)
+    name: which jobs does this run need?
     runs-on: ubuntu-latest
-    # PR: deploy/scripts/pr-changes-kind.sh over the files it changes (an unknown path runs
-    # everything). Push to main/develop: deploy/scripts/push-changes-kind.sh over
-    # before..sha — a docs-only push skips the test/image jobs (on main: no image, so no Deploy
-    # waiting for approval). workflow_dispatch never filters: this job is skipped and everything runs.
-    if: github.event_name != 'workflow_dispatch'
+    # deploy/scripts/ci-plan.sh: every job for main, the short list for develop. Each job below looks
+    # itself up in `jobs`, and the status job demands success from exactly these.
     timeout-minutes: 10
     permissions:
       contents: read
-      # ci-reuse.sh asks whether this tree already passed on develop.
+      # Did this tree already pass in its pull request (push to develop)?
       actions: read
     outputs:
-      # Exactly one of the two steps runs per event; the other's output is ''.
-      server: ${{ steps.pr.outputs.server || steps.push.outputs.code }}
-      # Job "ci-guards": workflows, deploy scripts, migrations.
-      ci: ${{ steps.pr.outputs.ci || steps.push.outputs.code }}
-      # Job "deploy-rehearsal": what decides whether a release starts, rolls back and restores.
-      deploy: ${{ steps.pr.outputs.deploy || steps.push.outputs.code }}
-      reuse: ${{ steps.reuse.outputs.reuse }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      tree: ${{ steps.plan.outputs.tree }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -104,40 +92,23 @@ jobs:
           # 0 is falsy in expressions (`&& 0 || 1` always gave 1 → classifier saw no `before`, PR #547); use a string.
           # PR: the merge commit and its two parents.
           fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
-      - name: classify the pushed commits (docs-only vs code)
-        id: push
-        if: github.event_name == 'push'
-        working-directory: .
-        env:
-          BEFORE: ${{ github.event.before }}
-          SHA: ${{ github.sha }}
-        run: deploy/scripts/push-changes-kind.sh
-      - name: classify the files of the pull request
-        id: pr
-        if: github.event_name == 'pull_request'
-        working-directory: .
-        run: |
-          git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-          deploy/scripts/pr-changes-kind.sh < "$RUNNER_TEMP/changed"
-      - name: has this exact tree already passed on develop?
-        id: reuse
+      - name: plan the jobs
+        id: plan
         working-directory: .
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
-          WORKFLOW: server.yml
-          MAY_SKIP: '^server image'
           GH_TOKEN: ${{ github.token }}
-        run: deploy/scripts/ci-reuse.sh
+        run: deploy/scripts/ci-plan.sh server
       # Here because this job always runs: a test that starts to read a file of another folder must
-      # have a rule in pr-changes-kind.sh, whichever side the pull request is on.
+      # have a rule in ci-plan.sh, whichever side the pull request is on.
       - name: tests of the scripts that decide what runs
         working-directory: .
-        run: |
-          deploy/scripts/test/pr-changes-kind.test.sh
-          deploy/scripts/test/ci-reuse-status.test.sh
+        run: deploy/scripts/test/ci-plan-status.test.sh
 
   secrets:
     name: secret scan (gitleaks)
@@ -340,12 +311,7 @@ jobs:
     name: lint + typecheck
     runs-on: ubuntu-latest
     needs: [changes]
-    # `needs: [changes]` on its own would implicitly require `changes` to have
-    # *succeeded*; on push/workflow_dispatch it is skipped by its own `if:` above,
-    # which would cascade to skip this job too. `!cancelled()` overrides that
-    # implicit requirement so the second clause (the actual path gate) is what
-    # decides (workflow_dispatch always runs).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.changes.outputs.server == 'true' && needs.changes.outputs.reuse != 'true')) }}
+    if: contains(needs.changes.outputs.jobs, ' lint ')
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -361,12 +327,7 @@ jobs:
     name: audit (pnpm audit + Trivy fs)
     runs-on: ubuntu-latest
     needs: [changes]
-    # `needs: [changes]` on its own would implicitly require `changes` to have
-    # *succeeded*; on push/workflow_dispatch it is skipped by its own `if:` above,
-    # which would cascade to skip this job too. `!cancelled()` overrides that
-    # implicit requirement so the second clause (the actual path gate) is what
-    # decides (workflow_dispatch always runs).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.server == 'true') }}
+    if: contains(needs.changes.outputs.jobs, ' audit ')
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -408,12 +369,7 @@ jobs:
     name: unit
     runs-on: ubuntu-latest
     needs: [changes]
-    # `needs: [changes]` on its own would implicitly require `changes` to have
-    # *succeeded*; on push/workflow_dispatch it is skipped by its own `if:` above,
-    # which would cascade to skip this job too. `!cancelled()` overrides that
-    # implicit requirement so the second clause (the actual path gate) is what
-    # decides (workflow_dispatch always runs).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.changes.outputs.server == 'true' && needs.changes.outputs.reuse != 'true')) }}
+    if: contains(needs.changes.outputs.jobs, ' unit ')
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -430,8 +386,7 @@ jobs:
     name: ci guards (migrations immutable, actionlint, shellcheck, ansible-lint)
     runs-on: ubuntu-latest
     needs: [changes]
-    # Same gate shape as lint/audit/unit (see the comment there), on the `ci` paths.
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.ci == 'true') }}
+    if: contains(needs.changes.outputs.jobs, ' ci-guards ')
     timeout-minutes: 10
     defaults:
       run:
@@ -531,7 +486,7 @@ jobs:
     name: nginx config check (nginx -t)
     runs-on: ubuntu-latest
     needs: [changes]
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.changes.outputs.server == 'true' && needs.changes.outputs.reuse != 'true')) }}
+    if: contains(needs.changes.outputs.jobs, ' nginx-check ')
     defaults:
       run:
         working-directory: .
@@ -609,14 +564,8 @@ jobs:
     name: integration (Postgres + both Redis, real migrations)
     runs-on: ubuntu-latest
     needs: [changes]
-    # #39: deliberately NOT gated on the *server path filter* — this job's `pnpm test:e2e` run
-    # includes the cross-tenant isolation tests (test/security.e2e-spec.ts,
-    # "denies cross-tenant read access" / "denies cross-tenant void" / "ignores
-    # tenantId in request body"), which the sixth multi-tenant rule requires on
-    # every PR regardless of which paths it touches (07_CICD_DEPLOY.md §2, rule 3).
-    # Skipped only for a docs-only push to main/develop (see `changes`): it builds no image either.
-    # And a release whose identical tree passed this job on develop (deploy/scripts/ci-reuse.sh).
-    if: ${{ !cancelled() && (github.event_name != 'push' || needs.changes.outputs.server == 'true') && needs.changes.outputs.reuse != 'true' }}
+    # The cross-tenant isolation tests are in here (test/security.e2e-spec.ts): 07_CICD_DEPLOY.md §2, rule 3.
+    if: contains(needs.changes.outputs.jobs, ' integration ')
     timeout-minutes: 20
     env:
       # Base + dev overlay for every `docker compose` call in this job. The base file
@@ -663,9 +612,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     # Nothing else ever ran pos-deploy.sh, deploy.yml, the rollback or a restore before the shop did.
-    # A PR runs it when a path that decides these changed; a push of code to main/develop always.
     # Publishing the release waits for it (publish-image), building the images does not.
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.changes.outputs.deploy == 'true' && needs.changes.outputs.reuse != 'true')) }}
+    if: contains(needs.changes.outputs.jobs, ' deploy-rehearsal ')
     timeout-minutes: 25
     defaults:
       run:
@@ -707,8 +655,8 @@ jobs:
     # a Raspberry Pi 5. Each leg builds, smokes and sharp-checks its own image; on main it also
     # Trivy-scans it and pushes ONLY `<sha>-<arch>`. The deployable `<sha>` and `main` tags are made
     # by publish-image below, from both legs — so a release exists for both CPUs or for neither.
-    # On a pull_request that touches server/ the legs run too, without Trivy/login/push: the PR
-    # itself proves the image still builds and runs on both architectures before it reaches main.
+    # On a pull request into main the legs run too, without Trivy/login/push: the PR itself proves the
+    # image still builds and runs on both architectures before it reaches main.
     strategy:
       fail-fast: false
       matrix:
@@ -719,21 +667,9 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     needs: [changes, secrets, sast, lint, audit, unit, ci-guards, integration, nginx-check]
-    # The explicit results matter: with a bare `if:` GitHub applies an implicit success(), which
-    # also requires every *ancestor* to have succeeded — and `changes` is always skipped on push,
-    # so this job was skipped on every `main` push from #39 until #184 found no image to deploy.
-    # On a PR, lint/audit/unit are skipped unless server paths changed, so a frontend-only PR
-    # builds no image. ci-guards runs on a PR only when workflows/deploy scripts/migrations
-    # changed (`changes.ci`), so a PR touching server/src alone has it `skipped` — accepted on a
-    # PR only, or such a PR would never build the two legs. On main every gate must succeed.
-    # `reuse`: the identical tree passed the test jobs on develop, so they are skipped here and the
-    # image is still built only from a tested tree (deploy/scripts/ci-reuse.sh).
-    if: >-
-      ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
-      && needs.secrets.result == 'success' && needs.sast.result == 'success' && needs.audit.result == 'success'
-      && (needs.ci-guards.result == 'success' || (github.event_name == 'pull_request' && needs.ci-guards.result == 'skipped'))
-      && ((needs.lint.result == 'success' && needs.unit.result == 'success' && needs.integration.result == 'success' && needs.nginx-check.result == 'success')
-      || (needs.changes.outputs.server == 'true' && needs.changes.outputs.reuse == 'true')) }}
+    # No image from a commit with a red job. The jobs the plan left out are `skipped`, which a bare
+    # `if:` would treat like a failure (implicit success(), #184).
+    if: ${{ !cancelled() && contains(needs.changes.outputs.jobs, ' build-image ') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     # docker build + a scan + a push; the libvips compile dominates. `docker run` of the app must
     # never be allowed to hang for the 6-hour default.
     timeout-minutes: 30
@@ -866,7 +802,7 @@ jobs:
     # Main only, exactly like the old single-arch push: no `<sha>` or `main` tag from a PR, a
     # develop push or a branch dispatch. A skipped publish on a main code push is red in
     # server-ci-status (the #184 trap: no `<sha>` tag = every Deploy run skips while green).
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-image.result == 'success' && (needs.deploy-rehearsal.result == 'success' || needs.changes.outputs.reuse == 'true') }}
+    if: github.ref == 'refs/heads/main' && contains(needs.changes.outputs.jobs, ' publish-image ')
     timeout-minutes: 10
     permissions:
       contents: read
@@ -914,54 +850,30 @@ jobs:
     name: server-ci-status
     runs-on: ubuntu-latest
     needs: [changes, secrets, sast, lint, audit, unit, ci-guards, integration, build-image, publish-image, nginx-check, deploy-rehearsal]
-    # #39: this is the only server-side required check on `main`. It must report
-    # on every PR — including a frontend-only one, where "lint"/"audit"/"unit"
-    # (and `changes` itself, on push/workflow_dispatch) are legitimately skipped
-    # — so this uses `always()` to run unconditionally rather than `!cancelled()`,
-    # which would let GitHub skip *this* job too when the whole run is cancelled;
-    # a skipped required check is treated as passing, which is the false green
-    # 07_CICD_DEPLOY.md §2 rule 4 warns about. `always()` is safe here only
-    # because the result loop below explicitly fails on "cancelled" (and any
-    # other non-success/non-skipped result) for every job in `needs` — bare
-    # `always()` with no such check would itself be a false green.
+    # #39: this is the only server-side required check. It must report
+    # on every PR, also one that needs none of the jobs above, and a skipped required check counts as
+    # passed (07_CICD_DEPLOY.md §2 rule 4). So: `always()`, and ci-status.sh says no by itself.
     if: always()
     timeout-minutes: 5
     defaults:
       run:
         working-directory: .
-    env:
-      EVENT: ${{ github.event_name }}
-      SERVER: ${{ needs.changes.outputs.server }}
-      CI: ${{ needs.changes.outputs.ci }}
-      DEPLOY: ${{ needs.changes.outputs.deploy }}
-      REUSE: ${{ needs.changes.outputs.reuse }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: every job that had to run succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: |
-          # The jobs' own conditions. A value that was never set stays empty and ci-status.sh refuses it.
-          changes=true
-          if [[ "$EVENT" == workflow_dispatch ]]; then changes=false SERVER=true CI=true DEPLOY=true; fi
-          unless_reused() { if [[ "$1" == true && "$REUSE" == true ]]; then echo false; else echo "$1"; fi; }
-          # integration runs on every pull request, whatever it touches (cross-tenant isolation).
-          integration=$SERVER
-          if [[ "$EVENT" == pull_request ]]; then integration=true; fi
-          # The image legs never run on a develop push or a branch dispatch. On main a skipped image or
-          # publish is red: without the `<sha>` tag every Deploy run skips while green (#184).
-          image=false publish=false
-          if [[ "$GITHUB_REF" == refs/heads/main || "$EVENT" == pull_request ]]; then image=$SERVER; fi
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then publish=$SERVER; fi
-          EXPECTED="changes $changes
-          secrets true
-          sast true
-          lint $(unless_reused "$SERVER")
-          audit $SERVER
-          unit $(unless_reused "$SERVER")
-          ci-guards $CI
-          integration $(unless_reused "$integration")
-          nginx-check $(unless_reused "$SERVER")
-          deploy-rehearsal $(unless_reused "$DEPLOY")
-          build-image $image
-          publish-image $publish" deploy/scripts/ci-status.sh
+          ALWAYS: changes secrets sast
+          JOBS: ${{ needs.changes.outputs.jobs }}
+        run: deploy/scripts/ci-status.sh
+      # The push to develop looks for this name and repeats nothing for the same tree (ci-plan.sh).
+      - name: record that this tree passed
+        if: github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/tested"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')
+        with:
+          name: tested-server-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/tested
+          retention-days: 7
+          overwrite: true

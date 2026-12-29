@@ -78,9 +78,10 @@ GitHub ตั้งแล้ว 2026-09-15** (#186) — ค่าอยู่ใ
 `.github/workflows/server.yml:145`) และอยู่ใน `needs:` ของทั้ง `build-image` และ `server-ci-status` · job ปล่อยของ
 (`build-image`, `build-web`) ก็อยู่ใน `needs:` ของ status job ด้วย (skip บน PR = ผ่าน · **แก้ 2026-10-13:** บน PR ทั้งสองรันแบบ build-only ไม่ push — server: build + smoke · web: build + smoke + Trivy image scan — และแดง = status แดง, §2c) · trigger `push` จำกัด
 `branches: [main]` ทั้งสองไฟล์ (push ไป branch อื่นไม่รัน — PR เป็นตัวรัน)
-· **แก้ 2026-12-29:** `dorny/paths-filter` ถูกแทนด้วย `deploy/scripts/pr-changes-kind.sh` (path ที่ไม่มีกฎ = รันทั้งหมด) · `analyze-and-test`
-แยกเป็น `analyze` + `test` (4 runner) + `coverage` · release PR และ push ขึ้น `main` ไม่รัน test ซ้ำเมื่อ tree ตรงกับ commit ของ `develop`
-ที่รันเขียวครบทุก job แล้ว (`deploy/scripts/ci-reuse.sh`) · status job ใช้ `deploy/scripts/ci-status.sh`: `skipped` ผ่านเฉพาะ job ที่ไม่ต้องรัน
+· **แก้ 2026-12-29 (เจ้าของตัดสิน):** ด่านจริงคือ `main` (PR เข้า `main` และ push ขึ้น `main` = รันทุก job) ส่วน `develop` รันเฉพาะชุดเร็ว ~5 นาที
+ตาม path ที่แก้ และ push ขึ้น `develop` ไม่รันซ้ำเมื่อ tree ตรงกับที่ PR ผ่านแล้ว · ตัดสินที่เดียวใน `deploy/scripts/ci-plan.sh` (แทน `dorny/paths-filter`;
+path ที่ไม่มีกฎ = รันทั้งหมด) · `analyze-and-test` แยกเป็น `analyze` + `test` (4 runner) + `coverage` · status job ใช้ `deploy/scripts/ci-status.sh`:
+`skipped` ผ่านเฉพาะ job ที่ไม่ได้อยู่ในแผน · ข้อความข้างบน/ใน §2 ที่ว่า job ใดรัน "ทุก PR" หรือ "ทุก push" ใช้กับ `main` เท่านั้น ยกเว้น `secrets` กับ `sast`
 (รายละเอียดทั้งหมด: `docs/rules/ci-cd-deploy.md`)
 
 ---
@@ -220,7 +221,7 @@ file/line/rule/fingerprint แต่ค่าถูกปิด). ประว�
 | Trivy image — web (2026-10-13) | `build-web` ใน `flutter.yml` — รันบน PR ที่แตะ `frontend/**` หรือ `deploy/web.Dockerfile` ด้วย (build + smoke + scan, **ไม่ upload/login/push**) และบน `main`/dispatch ก่อน push | CVE HIGH/CRITICAL ที่แก้ได้ใน image web | bump digest ของ busybox · ⚠️ busybox ไม่มีฐานข้อมูล package → Trivy แทบไม่มี OS package ให้เทียบ CVE — gate นี้ครอบคลุมจริงเมื่อ base เปลี่ยนเป็น distro · ⚠️ ที่ scan คือ image **linux/amd64** ที่ `docker build` ใน job · ตัวที่ push เป็น buildx build ใหม่ของ Dockerfile เดียวกัน (COPY อย่างเดียว) — ครึ่ง **arm64 ไม่ถูก scan** |
 
 `ci-guards` บน PR รันเมื่อ `.github/workflows/**`, `deploy/scripts/**`, `deploy/ansible/**` หรือ `server/src/db/migrations/**` เปลี่ยน · บน push ขึ้น `main` รันทุก commit ที่มี code (ข้ามเฉพาะ docs ล้วน — กติกาข้อ 2) และขั้นเทียบ migration ข้ามไปเพราะไม่มี base ให้เทียบ · `workflow_dispatch` รันเสมอ · `server-ci-status` ต้องการผลของมัน.
-✅ **ปิดแล้ว 2026-12-29** (`deploy/scripts/pr-changes-kind.sh`) — เดิม: filter `frontend` ของ `flutter.yml` ดู `fixtures/client-requests/**` แต่**ไม่ดู** `docs/Backend_design/fixtures/drawer-cash/**` (อ่านโดย `frontend/test/drawer_cash_out_limit_test.dart`) — PR ที่แก้แค่ fixture นั้นไม่รัน `flutter test` (ฝั่ง server ยังรันเพราะ `integration` รันทุก PR).
+✅ **ปิดแล้ว 2026-12-29** (`deploy/scripts/ci-plan.sh`) — เดิม: filter `frontend` ของ `flutter.yml` ดู `fixtures/client-requests/**` แต่**ไม่ดู** `docs/Backend_design/fixtures/drawer-cash/**` (อ่านโดย `frontend/test/drawer_cash_out_limit_test.dart`) — PR ที่แก้แค่ fixture นั้นไม่รัน `flutter test` (ฝั่ง server ยังรันเพราะ `integration` รันทุก PR).
 🔴 **PR สองตัวที่เขียวแยกกันอาจแดงเมื่อ merge คู่กัน (2026-10-03):** #579 (guard) กับ #580 (เรียก `shiftsRepo.drawerCash` ใน `closing_report.dart`) merge ห่างกัน ~30 วินาที → Flutter CI บน `main` แดงที่ `2411ebf`/`a8a8080` เพราะ guard นับ `drawerCash` เป็นการเขียน — แก้โดย #582 (เพิ่ม `drawerCash` ใน `_readPrefixes`). หลัง merge ด่านใหม่ ให้ rebase PR ที่เปิดค้างก่อน merge
 
 ---
