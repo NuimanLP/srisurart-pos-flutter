@@ -45,11 +45,12 @@ export async function type(page, field, value) {
   }).toPass({ timeout: 20_000 });
 }
 
-/** The barcode scanner: a keyboard that types fast and ends with Enter. */
-export async function scan(page, code) {
-  await page.keyboard.type(code, { delay: 10 });
-  await page.keyboard.press('Enter');
-}
+/**
+ * The barcode scanner: a keyboard that types the whole code within milliseconds and ends with Enter.
+ * All keys are sent at once. One after the other they take up to 80 ms each on a busy runner, and then
+ * the app takes them for a person typing (it draws the line at 50 ms, scan_keys.dart).
+ */
+export const scan = (page, code) => Promise.all([...code, 'Enter'].map((key) => page.keyboard.press(key)));
 
 // ── the login screen ──
 export async function openApp(page) {

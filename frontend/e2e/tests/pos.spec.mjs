@@ -220,7 +220,7 @@ test.describe('the server answers late or badly', () => {
     await enrol(page, shop.posCode);
     await logIn(page, shop);
     await expect.poll(() => asked).toBeGreaterThanOrEqual(3);
-    // By this same pull. A later sync would bring the rest too, minutes after the till opened.
+    // Soon: the pull waits and asks again, or the next one goes on from there. Not minutes later.
     await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
     await page.waitForTimeout(5000);
     await goTo(page, '/products');

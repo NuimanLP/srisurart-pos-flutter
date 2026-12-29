@@ -40,6 +40,7 @@ is "lint audit unit integration deploy-rehearsal build-image" none server/Docker
 is "ci-guards nginx-check deploy-rehearsal" none deploy/scripts/restore-db.sh
 is "ci-guards deploy-rehearsal" none deploy/ansible/deploy.yml
 is "$SERVER" "$CLIENT" docs/Backend_design/fixtures/drawer-cash/agreement.json
+is "$SERVER" "$CLIENT" docs/Backend_design/fixtures/server-responses/products.json
 is "$SERVER" "$CLIENT" frontend/lib/main.dart server/src/sales/sales.service.ts
 
 # A file that a test or a CI step reads from another folder must run that test. The references are read
