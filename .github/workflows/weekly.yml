@@ -39,3 +39,47 @@ jobs:
           echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/zizmor.tgz" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/zizmor" --no-progress .github
+
+  mutation:
+    name: money code, bugs no test would see (${{ matrix.area }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        # The areas of server/stryker.config.mjs. One job each: their tests share one database.
+        area: [arithmetic, sales, voids, returns, credit, shifts, purchasing, idempotency]
+    defaults:
+      run:
+        working-directory: server
+    env:
+      MUTATION_AREA: ${{ matrix.area }}
+      COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: cp .env.example .env
+      - run: docker compose up -d --wait postgres redis-cache redis-queue
+      - run: pnpm build
+      - run: pnpm db:migrate
+        env:
+          DATABASE_URL: postgres://postgres:dev-only-postgres@127.0.0.1:5432/pos
+      - run: pnpm test:mutation
+      # Open <area>.html: each surviving change is a line whose meaning no test checks.
+      - name: the numbers
+        run: |
+          jq -r --arg area "$MUTATION_AREA" \
+            '[.files[].mutants[].status] | group_by(.) | map("\(length) \(.[0])") | "**\($area)**: " + join(", ")' \
+            "reports/mutation/$MUTATION_AREA.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: mutation-${{ matrix.area }}
+          path: server/reports/mutation
+          retention-days: 30
