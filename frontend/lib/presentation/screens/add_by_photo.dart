@@ -441,12 +441,14 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
         part.draft.applyAi(answer, widget.categories);
       }
     } catch (e) {
-      if (!part.isAsking(question)) return;
-      if (e is PosException && e.code == 'AI_DISABLED') {
-        _aiOn = false;
-      } else {
-        part.aiError = ServerErrorResolver.resolveCounterError(e);
-      }
+      if (!mounted || !part.isAsking(question)) return;
+      setState(() {
+        if (e is PosException && e.code == 'AI_DISABLED') {
+          _aiOn = false;
+        } else {
+          part.aiError = ServerErrorResolver.resolveCounterError(e);
+        }
+      });
     } finally {
       slow.cancel();
       if (part.isAsking(question)) part.reading = false;
@@ -580,9 +582,7 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
       );
       if (!mounted) return;
       if (saved == null) {
-        await _reload();
-        _saveError = 'รหัส "${part.code}" มีอยู่แล้วในระบบ';
-        if (_existing != null) _next();
+        await _codeTaken('รหัส "${part.code}" มีอยู่แล้วในระบบ');
         return;
       }
       if (_storesPictures && part.shots.isNotEmpty) {
@@ -593,16 +593,22 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
       final error = ServerErrorResolver.resolveCounterError(e);
       if (e is PosException && e.code == 'DUPLICATE_PART_NO' ||
           e is PosException && e.code == 'ADD_MAY_HAVE_SAVED') {
-        // It exists — perhaps from this very tap, whose answer was lost: show
-        // the product as the shop has it now.
-        await _reload();
-        if (!mounted) return;
-        if (_existing != null) _next();
+        await _codeTaken(error);
+      } else if (mounted) {
+        setState(() => _saveError = error);
       }
-      _saveError = error;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// The code exists — perhaps from this very tap, whose answer was lost: shows
+  /// the product as the shop has it now, and [why].
+  Future<void> _codeTaken(String why) async {
+    await _reload();
+    if (!mounted) return;
+    if (_existing != null) _next(); // clears the error of the step before
+    setState(() => _saveError = why);
   }
 
   void _done(ProductRow saved) {
@@ -682,7 +688,9 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
       _savedNote = 'เพิ่มสต็อก ${product.partNo} แล้ว $pieces ชิ้น';
       _newPart();
     } catch (e) {
-      _saveError = ServerErrorResolver.resolveCounterError(e);
+      if (mounted) {
+        setState(() => _saveError = ServerErrorResolver.resolveCounterError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

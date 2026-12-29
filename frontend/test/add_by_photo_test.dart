@@ -131,6 +131,21 @@ class _Repo extends ApiProductsRepository {
   _Repo(super.db, super.apiClient);
   static bool failGetAll = false;
 
+  /// add() finds the code taken and answers null, as the interface allows.
+  static bool addFindsDuplicate = false;
+
+  @override
+  Future<ProductRow?> add(ProductsCompanion data) async {
+    if (!addFindsDuplicate) return super.add(data);
+    final old = await (db.select(
+      db.products,
+    )..where((t) => t.id.equals('old'))).getSingle();
+    await db
+        .into(db.products)
+        .insert(old.copyWith(id: 'other', partNo: data.partNo.value));
+    return null;
+  }
+
   @override
   Future<List<ProductRow>> getAll() =>
       failGetAll ? Future.error(StateError('no list')) : super.getAll();
@@ -1024,6 +1039,23 @@ void main() {
   });
 
   group('saving', () {
+    testWidgets('the code was taken meanwhile: shows that product and why', (
+      tester,
+    ) async {
+      _Repo.addFindsDuplicate = true;
+      addTearDown(() => _Repo.addFindsDuplicate = false);
+      await run(
+        tester,
+        repo: _Repo.new,
+        body: (db, server) async {
+          await toCard(tester);
+          await tap(tester, cardMain, () => shown(key('product-exists')));
+          expect(key('product-exists'), findsOneWidget);
+          expect(find.text('รหัส "NEW-1" มีอยู่แล้วในระบบ'), findsOneWidget);
+        },
+      );
+    });
+
     testWidgets('ยังไม่รู้ราคา and 0 pieces end in the zero question', (
       tester,
     ) async {
