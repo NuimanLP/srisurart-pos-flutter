@@ -147,6 +147,16 @@ The new look goes to the Pi first; the rest of the QA work follows in a release 
 - All four parts of the new look are committed; the last tests are running in each worktree. Pictures of every screen looked at (iPad on its side and on end, phone, large text): they match the spec.
 - Found in a picture, being fixed on `feat/new-look-lists`: on คืนสินค้า a quantity can be chosen before the number already returned has loaded, so คืนหมด offers 2 where 1 can come back. The old screen had the same window; the server refuses the extra piece.
 
+### 12. Owner's next request (2026-12-29, 19:20)
+
+In the owner's order: (1) seniors for cybersecurity, data integrity and durability harden the system without making it slower; (2) after that a "Steve Jobs" review of the UX, written down, fixes allowed at once; (3) adding a product must be easy: take a photo, Gemini fills it in, steps like an Apple product; (4) parts of CI may be skipped for speed, but what goes into `main` and to the Pi is checked in full; (5) at the end everything that is waiting goes into `main` and to the Pi. Working rules: `/karpathy-guidelines`, `/scrutinize`.
+
+How it runs:
+- The new look still goes out tonight as a release of its own; the rest follows in a second, fully checked release.
+- Three Opus seniors, audit first, then stop; the orchestrator checks the findings and says what gets built. Brief and reports: `senior/` in the scratchpad. Branches `harden/security`, `harden/integrity`, `harden/durability`, worktrees `sr-*`.
+- The engineer of the products screen designs the photo flow first, then builds it on `feat/add-by-photo`.
+- #890 merged into `develop` as `756baea1` (its fuzz: 6,688 requests, no 500 left). #899 (update notice) reviewed, merges when green.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
