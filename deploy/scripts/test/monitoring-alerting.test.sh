@@ -61,6 +61,8 @@ declare -A NO_SERIES_IN_TEST=(
   [http_request_duration_seconds_bucket]="exported by api-1..3 (server/src/metrics), which this test does not boot"
   [node_thermal_zone_temp]="read from the host's thermal zones, which a CI VM does not have"
   [pos_db_pool_connections]="exported by api-1..3 (server/src/metrics), which this test does not boot"
+  [pos_books_changed_timestamp_seconds]="exported by api-1..3 (server/src/metrics), which this test does not boot"
+  [pos_books_checked_timestamp_seconds]="exported by api-1..3 (server/src/metrics), which this test does not boot"
 )
 
 # The textfile gauges, seeded the way backup-db.sh and disk-health.sh write them, so each metric

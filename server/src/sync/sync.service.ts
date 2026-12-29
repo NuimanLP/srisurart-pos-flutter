@@ -21,6 +21,7 @@ import {
 } from '../idempotency/idempotency.service.js';
 import { CreditPaymentsService } from '../mechanics/credit-payments.service.js';
 import { expectedCashSatangOf } from '../reports/drawer-cash.sql.js';
+import { creditNotDeductedOf } from '../review-items/credit-not-deducted.js';
 import { ReviewItemsService } from '../review-items/review-items.service.js';
 import { ReturnsService } from '../returns/returns.service.js';
 import { SalesService, type CreateSaleResult } from '../sales/sales.service.js';
@@ -365,6 +366,7 @@ export class SyncService {
           id,
           totalSatang: op.totalSatang,
           soldOffline: true,
+          sentLines: op.lines,
         });
         if (existing === null) return null;
         await this.flagRenumbered(manager, tenantId, raw, existing.id, op.receiptNo, existing.receiptNo);
@@ -426,6 +428,7 @@ export class SyncService {
           total: fromSatang(satangOf(row.refund_total)),
           refundMethod: row.refund_method,
           stockRestored: products,
+          creditNotDeducted: await creditNotDeductedOf(manager, tenantId, row.id),
         };
       }
 
@@ -549,6 +552,7 @@ export class SyncService {
             status: 'voided',
             voidReason: rows[0].void_reason ?? op.reason,
             stockRestored: products,
+            creditNotDeducted: await creditNotDeductedOf(manager, tenantId, saleId),
           };
         }
         return null;
@@ -660,6 +664,7 @@ export class SyncService {
           total: created.refundTotal,
           refundMethod: created.refundMethod,
           stockRestored: created.products,
+          creditNotDeducted: created.creditNotDeducted,
         };
       }
 
@@ -763,7 +768,7 @@ export class SyncService {
 
         const voidReason = op.reason;
 
-        await this.voids.void(saleId, {
+        const { creditNotDeducted } = await this.voids.void(saleId, {
           userId: actor.userId,
           role: 'owner',
           deviceId: device.id,
@@ -797,6 +802,7 @@ export class SyncService {
           status: 'voided',
           voidReason,
           stockRestored: products,
+          creditNotDeducted,
         };
       }
     }

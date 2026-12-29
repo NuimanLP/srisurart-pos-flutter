@@ -48,6 +48,9 @@ import {
   planDuplicateDocNumbers,
   planPaymentAccountViolations,
   planUnparseableDates,
+  returnMoney,
+  round2,
+  saleMoney,
 } from './snapshot-preflight.js';
 import { countTombstones, fieldId, planTombstones, TombstonePlan, TOMBSTONE_MARK } from './snapshot-tombstones.js';
 
@@ -193,23 +196,6 @@ interface Preflight {
   tombstones: TombstonePlan;
   tombstoneCounts: { products: number; customers: number; mechanics: number };
   droppedSuppliers: number;
-}
-
-/**
- * Only ever reached on a value pre-flight (`planClampViolations`'s `finite`/`nonNegMoney`/
- * `positiveMoney` checks) has already accepted — `null`/`undefined` still default to 0 (the
- * same "absent" semantics pre-flight itself uses), but a *present* value that does not parse
- * now throws instead of silently becoming 0 (#239 review). This is defence in depth: getting
- * here on bad data means pre-flight's money coverage missed a field, and #22's lesson is that
- * a clamp on unvalidated input is exactly how that kind of gap stays invisible.
- */
-function round2(v: unknown): number {
-  if (v == null) return 0;
-  const num = typeof v === 'number' ? v : parseFloat(String(v));
-  if (isNaN(num)) {
-    throw new Error(`round2: unparseable money value ${JSON.stringify(v)} reached the write path — pre-flight should have refused it`);
-  }
-  return Math.round(num * 100) / 100;
 }
 
 /** Only reached once pre-flight has already refused an unparseable value — never a fallback. */
@@ -693,9 +679,7 @@ export class TenantImportService {
       for (const s of sales) {
         const id = String(s.id);
         const receiptNo = String(s.receiptNo || s.receipt_no || `RC-${id}`);
-        const subtotal = round2(s.subtotal);
-        const discount = round2(s.discount);
-        const total = round2(s.total);
+        const { subtotal, discount, total } = saleMoney(s);
         const paymentMethod = String(s.paymentMethod || s.payment_method || 'เงินสด');
         const customerId = fieldId(s, 'customerId', 'customer_id');
         const customerName = s.customerName || s.customer_name ? String(s.customerName || s.customer_name) : null;
@@ -761,9 +745,7 @@ export class TenantImportService {
         // refused in pre-flight above.
         const saleId = fieldId(r, 'saleId', 'sale_id')!;
         const receiptNo = String(r.receiptNo || r.receipt_no || '');
-        const refundSubtotal = round2(r.refundSubtotal || r.refund_subtotal);
-        const refundDiscount = round2(r.refundDiscount || r.refund_discount);
-        const refundTotal = round2(r.refundTotal || r.refund_total);
+        const { subtotal: refundSubtotal, discount: refundDiscount, total: refundTotal } = returnMoney(r);
         const refundMethod = String(r.refundMethod || r.refund_method || 'เงินสด');
         const reason = String(r.reason || '');
         const customerId = fieldId(r, 'customerId', 'customer_id');

@@ -9,7 +9,8 @@ export type ReviewItemKind =
   | 'receipt_renumbered'
   | 'quote_conflict'
   | 'drawer_overdrawn_offline'
-  | 'product_created';
+  | 'product_created'
+  | 'credit_not_deducted';
 
 export const REVIEW_ITEM_KINDS: readonly ReviewItemKind[] = [
   'void_offline',
@@ -21,6 +22,7 @@ export const REVIEW_ITEM_KINDS: readonly ReviewItemKind[] = [
   'quote_conflict',
   'drawer_overdrawn_offline',
   'product_created',
+  'credit_not_deducted',
 ] as const;
 
 export type ReviewItemStatus = 'pending' | 'reviewed' | 'all';

@@ -173,6 +173,49 @@ function asNumber(v: unknown): number {
   return typeof v === 'number' ? v : parseFloat(String(v));
 }
 
+/**
+ * Only ever reached on a value pre-flight (`planClampViolations`'s `finite`/`nonNegMoney`/
+ * `positiveMoney` checks) has already accepted — `null`/`undefined` still default to 0 (the
+ * same "absent" semantics pre-flight itself uses), but a *present* value that does not parse
+ * now throws instead of silently becoming 0 (#239 review). This is defence in depth: getting
+ * here on bad data means pre-flight's money coverage missed a field, and #22's lesson is that
+ * a clamp on unvalidated input is exactly how that kind of gap stays invisible.
+ */
+export function round2(v: unknown): number {
+  if (v == null) return 0;
+  const num = typeof v === 'number' ? v : parseFloat(String(v));
+  if (isNaN(num)) {
+    throw new Error(`round2: unparseable money value ${JSON.stringify(v)} reached the write path — pre-flight should have refused it`);
+  }
+  return Math.round(num * 100) / 100;
+}
+
+interface DocMoney {
+  subtotal: number;
+  discount: number;
+  total: number;
+}
+
+/**
+ * The three figures the importer stores for a bill or a credit note. An absent subtotal or
+ * discount is what the other figures leave for it; an absent total stays 0, because what was
+ * paid is not ours to make up.
+ */
+function docMoney(subtotal: unknown, discount: unknown, total: unknown): DocMoney {
+  const paid = round2(total);
+  if (subtotal == null) return { subtotal: round2(paid + round2(discount)), discount: round2(discount), total: paid };
+  const goods = round2(subtotal);
+  if (discount == null && total != null) return { subtotal: goods, discount: Math.max(0, round2(goods - paid)), total: paid };
+  return { subtotal: goods, discount: round2(discount), total: paid };
+}
+
+export const saleMoney = (s: Row): DocMoney => docMoney(s.subtotal, s.discount, s.total);
+export const returnMoney = (r: Row): DocMoney =>
+  docMoney(r.refundSubtotal ?? r.refund_subtotal, r.refundDiscount ?? r.refund_discount, r.refundTotal ?? r.refund_total);
+
+/** The 0.02 baht of `ck_sales_money` / `ck_returns_money`, in whole satang as Postgres counts it. */
+const addsUp = (expected: number, total: number): boolean => Math.abs(Math.round((expected - total) * 100)) <= 2;
+
 export function planClampViolations(snapshot: Row): ClampViolation[] {
   const out: ClampViolation[] = [];
 
@@ -192,8 +235,9 @@ export function planClampViolations(snapshot: Row): ClampViolation[] {
   // silently became 0 with no error, corrupting a price, a total or a balance. `nonNegMoney`/
   // `positiveMoney` add the stricter rule where Postgres has a real `CHECK` on the column
   // (`1788652800000-InitialSchema.ts`): `products.price/cost >= 0`, `po_items.cost >= 0`,
-  // `credit_payments.amount > 0`, `drawer_entries.amount > 0`. Everywhere else (supplier
-  // costs, sale/return totals, `mechanicDelta`, mechanic running totals, shift cash) has no
+  // `credit_payments.amount > 0`, `drawer_entries.amount > 0`; since `BooksStayRight` also the
+  // sale and return line prices, and a bill's own three figures. Everywhere else (supplier
+  // costs, `mechanicDelta`, mechanic running totals, shift cash) has no
   // `CHECK`, so only non-finite is refused — `mechanicDelta` in particular is negative by
   // design (a discount given), and refusing that would reject ordinary bills.
   const finite = (table: string, id: string, field: string, v: unknown) => {
@@ -204,7 +248,7 @@ export function planClampViolations(snapshot: Row): ClampViolation[] {
     if (v == null) return;
     const n = asNumber(v);
     if (!Number.isFinite(n)) out.push({ table, id, field, value: v, rule: 'must be a finite number' });
-    else if (n < 0) out.push({ table, id, field, value: v, rule: 'must be ≥ 0' });
+    else if (round2(n) < 0) out.push({ table, id, field, value: v, rule: 'must be ≥ 0' });
   };
   const positiveMoney = (table: string, id: string, field: string, v: unknown) => {
     if (v == null) return;
@@ -242,27 +286,45 @@ export function planClampViolations(snapshot: Row): ClampViolation[] {
   for (const s of rows(snapshot.sa_sales)) {
     const id = String(s.id);
     nonNegative('sales', id, 'pointsGranted', s.pointsGranted ?? s.points_granted);
-    finite('sales', id, 'subtotal', s.subtotal);
-    finite('sales', id, 'discount', s.discount);
-    finite('sales', id, 'total', s.total);
+    const unread = out.length;
+    nonNegMoney('sales', id, 'subtotal', s.subtotal);
+    nonNegMoney('sales', id, 'discount', s.discount);
+    nonNegMoney('sales', id, 'total', s.total);
+    if (out.length === unread) {
+      const { subtotal, discount, total } = saleMoney(s);
+      if (!addsUp(Math.max(0, subtotal - discount), total)) {
+        out.push({ table: 'sales', id, field: 'total', value: s.total ?? null, rule: `must be subtotal ${subtotal} less discount ${discount}` });
+      }
+    }
     // Negative by design: a mechanic markup/discount delta, never `CHECK`-constrained.
     finite('sales', id, 'mechanicDelta', s.mechanicDelta ?? s.mechanic_delta);
     rows(s.items).forEach((item, i) => {
       const lineId = `${id}:${i + 1}`;
       positiveInteger('saleItems', lineId, 'qty', item.qty);
-      finite('saleItems', lineId, 'price', item.price);
+      nonNegMoney('saleItems', lineId, 'price', item.price);
       finite('saleItems', lineId, 'costAtSale', item.costAtSale ?? item.cost);
     });
   }
   for (const r of rows(snapshot.sa_returns)) {
     const id = String(r.id);
+    const unread = out.length;
     finite('returns', id, 'refundSubtotal', r.refundSubtotal ?? r.refund_subtotal);
     finite('returns', id, 'refundDiscount', r.refundDiscount ?? r.refund_discount);
     finite('returns', id, 'refundTotal', r.refundTotal ?? r.refund_total);
+    if (out.length === unread) {
+      const { subtotal, discount, total } = returnMoney(r);
+      // May be below 0: the old app wrote that for a bill with more discount than goods.
+      if (!addsUp(subtotal - discount, total)) {
+        out.push({
+          table: 'returns', id, field: 'refundTotal', value: r.refundTotal ?? r.refund_total ?? null,
+          rule: `must be subtotal ${subtotal} less discount ${discount}`,
+        });
+      }
+    }
     rows(r.items).forEach((item, i) => {
       const lineId = `${id}:${i + 1}`;
       positiveInteger('returnItems', lineId, 'qty', item.qty);
-      finite('returnItems', lineId, 'price', item.price);
+      nonNegMoney('returnItems', lineId, 'price', item.price);
       finite('returnItems', lineId, 'costAtSale', item.costAtSale ?? item.cost);
     });
   }
