@@ -13,7 +13,9 @@
 //  • Discount in proportion, counted over all credit notes of the bill together
 //    ([refundMoney]). Departs from db.js, which rounded each note on its own: a
 //    bill given back piece by piece then added up to 1-3 satang more or less.
-//  • Customer spend/points reversed in proportion, both clamped at 0.
+//  • Customer spend/points reversed in proportion, both clamped at 0. Points and
+//    mechanic stats are counted over all credit notes together, like the
+//    discount ([thisNotesShare]).
 //  • Mechanic stats reversed in proportion; creditBalance reduced ONLY for
 //    'หักจากเครดิต'.
 //  • The parent bill is voided once every unit on it has come back.
@@ -78,6 +80,29 @@ Future<List<ReturnRow>> earlierNotesOf(AppDatabase db, String saleId) =>
   );
 }
 
+/// This credit note's share of something the bill gave once ([whole]: its
+/// points, the mechanic's discount in satang): the share of everything given
+/// back so far, less the share of the [earlier] notes, so a bill given back
+/// piece by piece leaves nothing behind. Same arithmetic as `thisNotesShare` in
+/// `server/src/returns/returns.service.ts`.
+int thisNotesShare(
+  int whole, {
+  required SaleRow sale,
+  required double refundTotal,
+  required Iterable<ReturnRow> earlier,
+  required int Function(double) round,
+}) {
+  final total = toSatang(sale.total);
+  if (total <= 0) return 0;
+  // As the server reads them: subtotal − discount, not the stored total.
+  final before = earlier.fold<int>(
+    0,
+    (s, r) => s + toSatang(r.refundSubtotal) - toSatang(r.refundDiscount),
+  );
+  int upTo(int satang) => round(whole * math.min(satang, total) / total);
+  return upTo(before + toSatang(refundTotal)) - upTo(before);
+}
+
 class ReturnPlan {
   const ReturnPlan({
     required this.refundSubtotal,
@@ -137,14 +162,20 @@ ReturnPlan planReturn({
     discount: refundDiscount,
     total: refundTotal,
   ) = refundMoney(sale: sale, items: input.items, earlier: earlier);
-  final ratio = sale.total > 0 ? refundTotal / sale.total : 0.0;
+  int share(int whole, int Function(double) round) => thisNotesShare(
+    whole,
+    sale: sale,
+    refundTotal: refundTotal,
+    earlier: earlier,
+    round: round,
+  );
 
   ({double totalSpend, int points})? customerAfter;
   if (customer != null) {
     final basePoints = sale.pointsGranted > 0
         ? sale.pointsGranted
         : (sale.total / 10).floor();
-    final pointsToReverse = (basePoints * ratio).floor();
+    final pointsToReverse = share(basePoints, (v) => v.floor());
     customerAfter = (
       totalSpend: math.max(0.0, customer.totalSpend - refundTotal),
       points: math.max(0, customer.points - pointsToReverse),
@@ -154,8 +185,9 @@ ReturnPlan planReturn({
   MechanicTotals? mechanicAfter;
   if (mechanic != null) {
     final origDelta = sale.mechanicDelta ?? 0;
-    final reverseCredit = origDelta < 0 ? -origDelta * ratio : 0.0;
-    final reverseMarkup = origDelta > 0 ? origDelta * ratio : 0.0;
+    final part = share(toSatang(origDelta.abs()), (v) => v.round()) / 100;
+    final reverseCredit = origDelta < 0 ? part : 0.0;
+    final reverseMarkup = origDelta > 0 ? part : 0.0;
     final reduceBalance = input.refundMethod == 'หักจากเครดิต'
         ? refundTotal
         : 0.0;
