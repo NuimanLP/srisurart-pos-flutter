@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -16,6 +17,7 @@ import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/core/utils/money.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/customers_repository.dart';
+import 'package:srisurart_pos/data/repositories/mechanics_repository.dart';
 import 'package:srisurart_pos/data/repositories/parked_repository.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/repositories/quotes_repository.dart';
@@ -54,10 +56,16 @@ class _Products extends ProductsRepository {
   _Products(super.db);
   Completer<void>? gate;
 
+  /// Holds the list back once it has been read.
+  Completer<void>? answerGate;
+
   @override
   Future<List<ProductRow>> getAll() async {
+    final answerGate = this.answerGate;
     await gate?.future;
-    return super.getAll();
+    final list = await super.getAll();
+    await answerGate?.future;
+    return list;
   }
 }
 
@@ -774,6 +782,98 @@ void main() {
       expect(bill(), [b.id]);
       expect(await parked.getParked(), isEmpty);
       expect(find.textContaining('เรียกคืนไปแล้ว'), findsOneWidget);
+    });
+  });
+
+  // ── What is sold is the bill that was made ──
+
+  testWidgets('a quote sold after it was parked: its customer, its mechanic, '
+      'what he got off, and the quote', (tester) async {
+    await run(tester, () async {
+      await leave(tester);
+      await stageQuote(forSale: true);
+      final quoteId = quote.state!.quote.id;
+      await comeBack(tester);
+      final customer = (await CustomersRepository(db).getCustomers()).first;
+      final mechanic = (await MechanicsRepository(db).getMechanics()).first;
+      await pickFirstCustomer(tester);
+      await pickBillMechanic(tester, mechanic.nameTH ?? mechanic.name);
+      expect(cart.setPrice(b.id, b.price - 1), isNull);
+      await settle(tester);
+
+      await tester.tap(find.text('พักบิล'));
+      await wait(tester);
+      expect(cart.state, isEmpty);
+      recall(tester, (await parked.getParked()).single);
+      await wait(tester);
+      await openPayment(tester, PaymentMethod.qr);
+      await tester.tap(paymentConfirm);
+      await wait(tester);
+
+      final sold = sales.inputs.single;
+      expect(sold.quoteId, quoteId);
+      expect(sold.customerId, customer.id);
+      expect(sold.mechanicId, mechanic.id);
+      expect(sold.mechanicDelta, -1);
+    });
+  });
+
+  testWidgets('the mechanic\'s debt grew while the counter was elsewhere: the '
+      'limit is asked about', (tester) async {
+    await run(tester, () async {
+      final repo = MechanicsRepository(db);
+      final mechanic = (await repo.getMechanics()).first;
+      Future<void> owes(double debt) => repo.updateMechanic(
+        mechanic.id,
+        MechanicsCompanion(
+          creditBalance: Value(debt),
+          creditLimit: const Value(100000),
+        ),
+      );
+      await owes(0);
+      await leave(tester);
+      await comeBack(tester);
+      cart.add(a);
+      await settle(tester);
+      await pickBillMechanic(tester, mechanic.nameTH ?? mechanic.name);
+      await leave(tester);
+      await owes(100000);
+      await comeBack(tester);
+      await openPayment(tester, PaymentMethod.credit);
+      await tester.tap(paymentConfirm);
+      await wait(tester);
+      expect(find.textContaining('ยืนยันขายเครดิต?'), findsOneWidget);
+      expect(sales.inputs, isEmpty);
+    });
+  });
+
+  testWidgets('an older product list that comes late does not bring back the '
+      'old stock', (tester) async {
+    await run(tester, () async {
+      Future<void> sellOne() async {
+        cart.add(a);
+        await settle(tester);
+        await openPayment(tester, PaymentMethod.qr);
+        await tester.tap(paymentConfirm);
+        await wait(tester);
+        await tester.tap(find.byKey(const Key('receipt-next-sale')));
+        await settle(tester);
+      }
+
+      int shown() => tester
+          .widget<CheckoutProductPane>(find.byType(CheckoutProductPane))
+          .products
+          .singleWhere((p) => p.id == a.id)
+          .stock;
+
+      final late = products.answerGate = Completer<void>();
+      await sellOne();
+      products.answerGate = null;
+      await sellOne();
+      expect(shown(), a.stock - 2);
+      late.complete();
+      await wait(tester);
+      expect(shown(), a.stock - 2);
     });
   });
 }
