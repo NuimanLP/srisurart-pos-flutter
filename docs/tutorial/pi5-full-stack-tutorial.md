@@ -355,7 +355,7 @@ export REPO="$(cd "$WT" && pwd -W)"
 **1. ส่งสคริปต์ขึ้น Pi จาก worktree §3.5:**
 
 ```bash
-scp "$WT/deploy/scripts/host-setup.sh" pi5:/tmp/host-setup.sh
+scp "$WT/deploy/scripts/host-setup.sh" "$WT/deploy/scripts/pi-durability.sh" pi5:/tmp/
 ```
 
 ```bash
@@ -436,6 +436,22 @@ ssh pi5 'sudo docker info --format "{{.DockerRootDir}} {{.Driver}}"; systemctl c
 
 **6. (ทางเลือก) ซ้อมถอดดิสก์ — ยังไม่เคยมีใครทำ:** ปิดเครื่อง → ถอดดิสก์ข้อมูล → boot (รอได้ถึง ~90 วิ) → `systemctl status docker` ต้อง **ไม่ active**
 (ตั้งใจ — §12) → ปิด เสียบกลับ boot → `docker` active · ทำก่อนมีข้อมูลจริง
+
+### 4.0 ไฟดับแล้วบิลต้องไม่หาย — `pi-durability.sh` (2026-12-29)
+
+`host-setup.sh` เรียกให้เองบน Pi เครื่องใหม่ · Pi ที่ใช้งานอยู่แล้วทำทีละข้อ **นอกเวลาขาย หลัง backup** · ทุกข้อรันซ้ำได้ · ย้อน = `off` ข้อเดียวกัน
+
+| คำสั่ง (`sudo bash /tmp/pi-durability.sh …`) | ทำอะไร | ดีเป็นอย่างไร |
+|---|---|---|
+| `status` | อ่านอย่างเดียว | ก่อนเปิด: `write through`, `0 flushes`, `Write cache is: Enabled` = ดิสก์มี cache แต่ Linux ไม่รู้ |
+| `check` | ส่ง flush 3 ครั้งถึงกล่อง USB (`sg_sync`) | `GOOD` · 🔴 `BAD` = **ห้ามเปิด `flush`** (ext4 จะหยุด journal) → เปลี่ยนเป็น SSD |
+| `measure` | วัดเวลารอดิสก์ 100 ครั้ง ในไฟล์ชั่วคราว | หลังเปิด `flush` บนจานหมุน 5400 rpm ≈ 11 ms, ส่ง flush ≥ 100 · > 50 ms = แจ้งทีม |
+| `on flush` / `off flush` | udev rule เฉพาะดิสก์ลูกนี้ (ตาม serial) | ตรวจเองแล้วย้อนเองถ้าไม่ผ่าน |
+| `on readonly` / `off readonly` | `errors=remount-ro` | |
+| `on clock` / `off clock` | `chronyd -s` (มีผลตอนเปิดเครื่องครั้งหน้า) | ไม่มีแบตเตอรี่ RTC: เริ่มจากเวลาล่าสุดที่ chrony บันทึก (ช้าไม่เกินราว 1 ชม. + เวลาที่ไฟดับ) แทนวันที่ build ของ OS |
+| `on watchdog` / `off watchdog` | ค้างเกิน 60 วิ = เปิดใหม่เอง | |
+
+**Data checksums (Postgres):** database ใหม่เปิดให้แล้ว · ของเดิม: `backup-db.sh` → `./pg-checksums.sh check` → `./pg-checksums.sh on` (ในนาม `deploy`, แอปหยุดไม่ถึงนาที) · ย้อน `off`
 
 ### 4.1 (ทางเลือก) Tailscale — เข้าถึงจากนอกร้าน
 

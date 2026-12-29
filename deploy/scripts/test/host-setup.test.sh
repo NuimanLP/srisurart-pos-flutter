@@ -206,7 +206,7 @@ check "interrupted run: files unchanged" has 'unchanged: /etc/docker/daemon.json
 check "interrupted run: docker restarted (old data-root)" logged 'systemctl restart docker'
 run "$PI" STUB_ARCH=arm64 STUB_DATA_UUID=data-uuid-1 STUB_DOCKER_ROOT=/var/lib/docker STUB_DOCKER_ACTIVE=0 -- --data-disk /dev/sda
 check "old data-root, docker stopped: not restarted" test -z "$(grep 'restart docker' "$STUB_LOG")"
-check "ext4: fstab line exactly once" test "$(grep -cxF 'UUID=data-uuid-1 /srv/pos-data ext4 defaults,noatime,nofail 0 2' "$PI/etc/fstab")" = 1
+check "ext4: fstab line exactly once" test "$(grep -cxF 'UUID=data-uuid-1 /srv/pos-data ext4 defaults,noatime,nofail,errors=remount-ro 0 2' "$PI/etc/fstab")" = 1 -a "$(grep -c pos-data "$PI/etc/fstab")" = 1
 check "ext4: fstab backed up" grep -q '^/dev/mmcblk0p2' "$PI/etc/fstab.pos-bak"
 check "ext4: daemon.json content" test "$(cat "$PI/etc/docker/daemon.json")" = '{"data-root": "/srv/pos-data/docker", "log-driver": "local", "features": {"containerd-snapshotter": false}}'
 check "ext4: drop-in content" test "$(cat "$PI/etc/systemd/system/docker.service.d/10-pos-data.conf")" = "$(printf '[Unit]\nRequiresMountsFor=/srv/pos-data')"
@@ -215,6 +215,12 @@ check "ext4: HDD warning (ROTA=1)" has '27 W'
 check "ext4: backups stay on the boot disk (said)" has 'backups stay'
 run "$PI" STUB_ARCH=arm64 STUB_DATA_UUID=data-uuid-1 -- --data-disk /dev/sda1
 check "ext4 partition named directly: exits 0" test "$rc" -eq 0
+# The durability steps (pi-durability.sh) run under the same root; one that cannot work here (no chrony
+# in the fixture) warns and does not stop the setup.
+check "ext4: a durability step that fails only warns" has 'pi-durability.sh on clock failed'
+mkdir -p "$WORK/alone" && cp "$SCRIPT" "$WORK/alone/"
+out="$(env PATH="$STUBS:$PATH" HOST_SETUP_ROOT="$PI" STUB_ARCH=arm64 STUB_DATA_UUID=data-uuid-1 bash "$WORK/alone/host-setup.sh" --data-disk /dev/sda 2>&1 </dev/null)"
+check "host-setup.sh copied without pi-durability.sh: says what is missing" has 'pi-durability.sh is not beside this script'
 PW="$(mkroot pw ubuntu 26.04 resolute "$PI5" 8000000 '' "$PI_DISKS" /dev/mmcblk0p2)"
 run "$PW" STUB_ARCH=arm64 STUB_DATA_UUID=wrong -- --data-disk /dev/nvme1n1
 check "mount not from the expected UUID: refused" test "$rc" -eq 1 -a -n "$(grep 'not mounted from UUID=nvme-uuid' <<<"$out")"
@@ -229,7 +235,7 @@ check "verify fails: nothing mounted" test -z "$(grep '^mount' "$STUB_LOG")"
 printf '# fstab\n/dev/mmcblk0p2 / ext4 defaults 0 1' > "$PV/etc/fstab"
 run "$PV" STUB_ARCH=arm64 STUB_DATA_UUID=data-uuid-1 -- --data-disk /dev/sda
 check "no trailing newline: root line intact" grep -qx '/dev/mmcblk0p2 / ext4 defaults 0 1' "$PV/etc/fstab"
-check "no trailing newline: our line on its own" grep -qx 'UUID=data-uuid-1 /srv/pos-data ext4 defaults,noatime,nofail 0 2' "$PV/etc/fstab"
+check "no trailing newline: our line on its own" grep -qx 'UUID=data-uuid-1 /srv/pos-data ext4 defaults,noatime,nofail,errors=remount-ro 0 2' "$PV/etc/fstab"
 PM="$(mkroot pm ubuntu 26.04 resolute "$PI5" 8000000 '' "$PI_DISKS" /dev/mmcblk0p2)"
 run "$PM" STUB_ARCH=arm64 STUB_DATA_MOUNTED=1 STUB_DATA_UUID=other -- --data-disk /dev/sda
 check "/srv/pos-data already mounted from another fs: refused" test "$rc" -eq 1 -a -n "$(grep 'already mounted' <<<"$out")"
