@@ -20,6 +20,8 @@ import '../../core/utils/product_image.dart';
 import '../../domain/models/ai_product_suggestion.dart';
 import '../db/database.dart';
 import '../services/tenant_cache_guard.dart';
+import '../sync/outbox_ledger_refs.dart' show earlierStamp;
+import '../sync/outbox_product_refs.dart';
 import '../sync/single_pull.dart';
 import 'api/api_wire.dart';
 import 'movements_repository.dart';
@@ -151,36 +153,8 @@ class ApiProductsRepository extends ProductsRepository {
         afterId = null;
       }
 
-      // Collect product IDs associated with active pending ops in outbox_ops.
-      // ADR-0010 §D3 / 08 §15: pull must NOT overwrite local stock of products with pending ops.
-      final pendingOps = await (db.select(db.outboxOps)
-            ..where((t) => t.status.isIn(const ['pending', 'stuck'])))
-          .get();
-      final pendingProductIds = <String>{};
-      for (final op in pendingOps) {
-        try {
-          final aggs = jsonDecode(op.aggregates);
-          if (aggs is List) {
-            for (final a in aggs) {
-              if (a is String && a.startsWith('product:')) {
-                pendingProductIds.add(a.substring('product:'.length));
-              }
-            }
-          }
-        } catch (_) {}
-        try {
-          final payload = jsonDecode(op.payload);
-          if (payload is Map && payload['items'] is List) {
-            for (final item in payload['items']) {
-              if (item is Map && item['productId'] != null) {
-                pendingProductIds.add(item['productId'].toString());
-              }
-            }
-          }
-        } catch (_) {}
-      }
-
       bool hasMore = true;
+      String? protectedFloor;
 
       while (hasMore) {
         final queryParams = <String, dynamic>{
@@ -198,41 +172,59 @@ class ApiProductsRepository extends ProductsRepository {
         final pageCursor = next?['updatedSince'] as String?;
 
         if (items.isNotEmpty) {
-          final companions = <ProductsCompanion>[];
-          for (final item in items) {
-            if (item is Map) {
+          if (!await db.writeCacheIfCurrent(gen, () async {
+            // 08 §15: the stock of a product with an unsent op is this till's. The
+            // server's is not lost: the row stays as old as it was and the cursor
+            // before it, so the pull after that op reads it again. Asked with the
+            // page in hand, for ops come and go while it is on its way.
+            final guarded = await productIdsInOutbox(db);
+            final companions = <ProductsCompanion>[];
+            for (final item in items) {
+              if (item is! Map) continue;
               var comp = _productToCompanion(Map<String, dynamic>.from(item));
-              final prodId = comp.id.value;
-              if (pendingProductIds.contains(prodId)) {
-                final localProd = await (db.select(db.products)
-                      ..where((t) => t.id.equals(prodId)))
+              if (guarded.contains(comp.id.value)) {
+                final local = await (db.select(db.products)
+                      ..where((t) => t.id.equals(comp.id.value)))
                     .getSingleOrNull();
-                if (localProd != null) {
-                  // Protect local stock from being overwritten by server.
-                  comp = comp.copyWith(stock: Value(localProd.stock));
+                // Drift keeps whole seconds.
+                if (local != null &&
+                    comp.updatedAt.value?.copyWith(
+                          millisecond: 0,
+                          microsecond: 0,
+                        ) !=
+                        local.updatedAt) {
+                  protectedFloor = earlierStamp(
+                    protectedFloor,
+                    item['updatedAt'],
+                  );
+                }
+                if (local != null) {
+                  comp = comp.copyWith(
+                    stock: Value(local.stock),
+                    updatedAt: Value(local.updatedAt),
+                  );
                 }
               }
               companions.add(comp);
             }
-          }
-
-          if (companions.isNotEmpty) {
-            if (!await db.writeCacheIfCurrent(gen, () async {
-              await db.batch((batch) {
-                for (final comp in companions) {
-                  batch.insert(
-                    db.products,
-                    comp,
-                    onConflict: DoUpdate((old) => comp),
-                  );
-                }
-              });
-              if (pageCursor != null) {
-                await savePullCursor(db, 'products', pageCursor);
+            await db.batch((batch) {
+              for (final comp in companions) {
+                batch.insert(
+                  db.products,
+                  comp,
+                  onConflict: DoUpdate((old) => comp),
+                );
               }
-            })) {
-              return;
+            });
+            if (pageCursor != null) {
+              await savePullCursor(
+                db,
+                'products',
+                earlierStamp(pageCursor, protectedFloor),
+              );
             }
+          })) {
+            return;
           }
         }
 
