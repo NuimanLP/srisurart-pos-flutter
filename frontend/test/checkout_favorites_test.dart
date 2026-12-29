@@ -200,7 +200,12 @@ void main() {
           find.byKey(Key('pos-card-image-${first.id}')),
         );
         expect(
-          tester.renderObject<RenderParagraph>(price).constraints.maxWidth,
+          tester
+              .renderObject<RenderBox>(
+                find.ancestor(of: price, matching: find.byType(FittedBox)),
+              )
+              .constraints
+              .maxWidth,
           closeTo(card.width - 20, 0.5),
         );
         // The 40 px star is on the picture, never over the card's text.

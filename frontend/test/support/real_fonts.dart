@@ -7,8 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 /// what fits, wraps or is cut says nothing about the real screen.
 Future<void> loadRealFonts() async {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final material =
-      '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+  // By name whatever its case: the SDK's own differs between systems.
+  final sdkFonts = Directory(
+    '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts',
+  ).listSync().map((f) => f.path);
+  String material(String name) =>
+      sdkFonts.firstWhere((f) => f.toLowerCase().endsWith(name));
   for (final (family, files) in [
     (
       'Sarabun',
@@ -18,9 +22,9 @@ Future<void> loadRealFonts() async {
       ],
     ),
     ('BarlowCondensed', ['assets/fonts/BarlowCondensed-Bold.ttf']),
-    ('MaterialIcons', ['$material/materialicons-regular.otf']),
-    ('Roboto', ['$material/roboto-regular.ttf']),
-    ('monospace', ['$material/roboto-regular.ttf']),
+    ('MaterialIcons', [material('materialicons-regular.otf')]),
+    ('Roboto', [material('roboto-regular.ttf')]),
+    ('monospace', [material('roboto-regular.ttf')]),
   ]) {
     final loader = FontLoader(family);
     for (final f in files) {
