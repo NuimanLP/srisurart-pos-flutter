@@ -1,47 +1,4 @@
-name: Weekly
 
-# Reports, never a gate: what changes without a commit, or takes too long for a pull request.
-# GitHub mails a red scheduled run to whoever last changed the schedule below.
-# GitHub starts scheduled runs from the default branch only, so a change here works after a release.
-
-on:
-  pull_request:
-  schedule:
-    - cron: '17 19 * * 6' # Sunday 02:17 in Thailand
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: weekly
-  cancel-in-progress: true
-
-jobs:
-  actions-advisories:
-    name: pinned actions (known-bad versions, tag moved)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      ZIZMOR_VERSION: 1.33.1 # with its sha256: also in server.yml (ci-guards)
-      ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      # GitHub raises no Dependabot alert for an action pinned by commit, so ask here. Online, unlike
-      # ci-guards: it compares each pin with the advisories and its `# vX.Y.Z` with the tag.
-      - name: zizmor, online
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/zizmor.tgz" \
-            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
-          echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/zizmor.tgz" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/zizmor" --no-progress .github
-
-<<<<<<< HEAD
   mutation:
     name: money code, bugs no test would see (${{ matrix.area }})
     runs-on: ubuntu-latest
@@ -58,17 +15,10 @@ jobs:
     env:
       MUTATION_AREA: ${{ matrix.area }}
       COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
-=======
-  image-scan:
-    name: known holes in the images we did not build (Trivy)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
->>>>>>> origin/develop
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-<<<<<<< HEAD
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -92,9 +42,3 @@ jobs:
           name: mutation-${{ matrix.area }}
           path: server/reports/mutation
           retention-days: 30
-=======
-      # As in server.yml. Here also red when a reason in deploy/image-findings.txt is due for a second look.
-      - run: deploy/scripts/scan-images.sh
-        env:
-          REVIEW_DATES: '1'
->>>>>>> origin/develop
