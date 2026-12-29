@@ -259,8 +259,9 @@ class ShiftsRepository {
   Future<DrawerEntryRow> addDrawerEntry(
     String type,
     double amount,
-    String? note,
-  ) async {
+    String? note, {
+    Object? action,
+  }) async {
     final shift =
         await (db.select(db.shifts)
               ..where((t) => t.isActive.equals(true))

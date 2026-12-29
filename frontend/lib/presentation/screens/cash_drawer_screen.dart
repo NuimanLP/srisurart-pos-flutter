@@ -87,6 +87,10 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
   // A category chip was tapped for the entry being typed — only then is the
   // note normalised on save (no chip = the note goes exactly as typed).
   bool _chipUsed = false;
+  // The money entry in the form, until it is edited: pressed again after a lost
+  // answer it is the same one, however late (`PendingWrites`).
+  var _entry = Object();
+  var _entryForm = ('out', '', '');
   // ปิดลิ้นชัก was pressed: the count takes the place of the money entries.
   bool _counting = false;
   bool _busy = false;
@@ -98,6 +102,8 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
   @override
   void initState() {
     super.initState();
+    _amountCtl.addListener(_entryEdited);
+    _noteCtl.addListener(_entryEdited);
     _dataFuture = _loadData();
     Stream<int> remaining;
     try {
@@ -203,7 +209,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
       final note = _entryType == 'out' && _chipUsed
           ? normaliseExpenseNote(_noteCtl.text)
           : _noteCtl.text;
-      await repo.addDrawerEntry(_entryType, amount, note);
+      await repo.addDrawerEntry(_entryType, amount, note, action: _entry);
       _amountCtl.clear();
       _noteCtl.clear();
       _chipUsed = false;
@@ -215,6 +221,14 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// The fields tell of a moved cursor too; that is no edit.
+  void _entryEdited() {
+    final form = (_entryType, _amountCtl.text, _noteCtl.text);
+    if (form == _entryForm) return;
+    _entryForm = form;
+    _entry = Object();
   }
 
   /// A category chip: put its prefix in the note, keep any free text typed,
@@ -240,6 +254,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
       _chipUsed = false;
     }
     _entryType = value;
+    _entryEdited();
   });
 
   /// Counted − expected: what the count, its confirm and the closed
