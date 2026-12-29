@@ -687,7 +687,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                 ),
-                decoration: _boxed('จำนวนเงิน'),
+                decoration: _labelled('จำนวนเงิน'),
                 onSubmitted: (_) => _handleAddEntry(d),
               ),
             );
@@ -699,8 +699,9 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
               TextField(
                 controller: _noteCtl,
                 style: const TextStyle(fontSize: 17),
-                decoration: _boxed(
-                  'หมายเหตุ เช่น จ่ายซัพ / เติมทอน / ค่าน้ำมัน',
+                decoration: _labelled(
+                  'หมายเหตุ',
+                  hint: 'หมายเหตุ เช่น จ่ายซัพ / เติมทอน / ค่าน้ำมัน',
                 ),
                 onSubmitted: (_) => _handleAddEntry(d),
               ),
@@ -961,6 +962,15 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
     hintText: hint,
     border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
   );
+
+  /// [_boxed] with a name that stays while something is typed.
+  InputDecoration _labelled(String label, {String? hint}) =>
+      _boxed(hint ?? '').copyWith(
+        labelText: label,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        // A floating label is drawn at three quarters of its size.
+        floatingLabelStyle: const TextStyle(fontSize: 19),
+      );
 
   Widget _quickAmounts(List<int> amounts, TextEditingController into) => Wrap(
     spacing: 8,

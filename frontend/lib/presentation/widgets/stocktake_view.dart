@@ -43,6 +43,7 @@ import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
 import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
+import 'checkout_cart_line.dart' show thaiNameFirst;
 import 'confirm_dialog.dart';
 import 'low_stock_alert.dart' show StockLevel, stockLevel;
 import 'page_controls.dart';
@@ -682,7 +683,9 @@ class _StocktakePageState extends State<StocktakePage> {
                   leading: l.product.id == failedId
                       ? Icon(Icons.error, color: AppTones.of(context).danger)
                       : null,
-                  title: Text(l.product.name),
+                  title: Text(
+                    thaiNameFirst(l.product.nameTH, l.product.name),
+                  ),
                   subtitle: Text(
                     // agent ร่าง
                     '${l.product.partNo} · ในระบบ ${l.product.stock} → นับได้ ${l.counted}',
@@ -760,7 +763,9 @@ class _StocktakePageState extends State<StocktakePage> {
 
   Widget _failureBox(ThemeData theme, int remaining) {
     final f = _failed;
-    final name = f?.product.name ?? '';
+    final name = f == null
+        ? ''
+        : thaiNameFirst(f.product.nameTH, f.product.name);
     return Container(
       key: const Key('stocktake-failure'),
       margin: const EdgeInsets.only(bottom: 12),
@@ -790,7 +795,7 @@ class _StocktakePageState extends State<StocktakePage> {
             for (final l in _applied)
               Text(
                 // agent ร่าง
-                '${l.product.name} (${l.product.partNo}) → ${l.counted}',
+                '${thaiNameFirst(l.product.nameTH, l.product.name)} (${l.product.partNo}) → ${l.counted}',
               ),
           ],
         ],

@@ -138,6 +138,9 @@ void main() {
     test('requests persistent storage on boot (F8)', () {
       expect(indexContent, contains('navigator.storage.persist'));
       expect(indexContent, contains('navigator.storage.persisted'));
+      // Settings reads the answer; a browser that has none is not protected.
+      expect(indexContent, contains('__POS_STORAGE_PERSISTED__ = finalStatus'));
+      expect(indexContent, contains('__POS_STORAGE_PERSISTED__ = false'));
     });
 
     test('acquires single-tab lock with ifAvailable and retry duration (D10)', () {

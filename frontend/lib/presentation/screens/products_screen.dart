@@ -52,6 +52,7 @@ import '../widgets/lazy_data_table.dart';
 import '../widgets/low_stock_alert.dart' show StockLevel, stockLevel;
 import '../widgets/loading_view.dart';
 import '../widgets/money_input_formatters.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/page_controls.dart';
 import '../widgets/product_image_editor.dart';
 import '../widgets/search_field.dart';
@@ -645,6 +646,15 @@ class _StockTabState extends State<_StockTab> {
                   child: Column(
                     children: [
                       _controls(filtered, isDegraded),
+                      // Why เพิ่มสินค้า and ปรับสต็อก are grey.
+                      if (isDegraded)
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: Text(_degradedMessage, style: AppType.second),
+                          ),
+                        ),
                       _filters(filtered),
                     ],
                   ),
@@ -797,6 +807,16 @@ class _StockTabState extends State<_StockTab> {
   }
 
   Widget _nothingFound(bool isDegraded) {
+    // No เพิ่มสินค้ารหัสนี้ either: the part may well be there.
+    if (!context.read<ProductsRepository>().upToDate) {
+      return NotLoaded.products(
+        none: _products.isEmpty,
+        onRetry: () {
+          setState(() => _loading = true);
+          _load();
+        },
+      );
+    }
     final code = isDegraded || _busy ? null : _unmatchedCode;
     return EmptyState(
       icon: Icons.inventory_2_outlined,
@@ -3376,6 +3396,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
             ),
             const SizedBox(width: 4),
             IconButton(
+              tooltip: 'เพิ่มประเภท', // agent ร่าง — owner approval
               onPressed: _addCat,
               icon: const Icon(Icons.add, size: 18),
             ),

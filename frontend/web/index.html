@@ -269,6 +269,8 @@
       } else {
         console.log('[Storage] StorageManager persistence not supported');
       }
+      // Read by lib/core/utils/storage_persisted_web.dart (Settings).
+      window.__POS_STORAGE_PERSISTED__ = false;
       return false;
     }
 
