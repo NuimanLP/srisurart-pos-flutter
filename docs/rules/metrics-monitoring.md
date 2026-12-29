@@ -22,6 +22,10 @@
   **required** dependency of `IdempotencyService` — if that wiring is ever loosened back
   to `@Optional()`, a broken graph silently zeroes the counter instead of failing at
   bootstrap.
+- **Prometheus takes no pushed metrics by default (2026-12-29).** Its API has no login, so whoever reaches it could write any
+  series, the ones the alerts read included. A k6 run turns the receiver on in that host's `.env`
+  (`PROMETHEUS_REMOTE_WRITE_FLAG=--web.enable-remote-write-receiver`) and off again after: `server/test/k6/README.md` step 5.
+  The off value is `--no-web.enable-remote-write-receiver`; `=false` or an empty argument stops Prometheus from starting.
 - **Business/runtime metrics (2026-10-04):** `pos_documents_total{kind=sale|void|return}`,
   `pos_db_pool_connections{state=in_use|idle|waiting}` + `pos_db_pool_max_connections`,
   `pos_queue_jobs{queue,state}` — all named by `pos-overview.json` panels (ids 20–26).

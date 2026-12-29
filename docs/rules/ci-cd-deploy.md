@@ -20,6 +20,10 @@
   `refs/heads/main`, active, **no bypass actors**) refuses squash/rebase into `main` — so admins
   cannot push directly to `main` either. Verify: `gh api repos/NuimanLP/srisurart-pos-flutter/rules/branches/main`.
 - Base image digests are pinned and bumped by hand, never suppressed with `.trivyignore`.
+- **Images we only run (nginx, postgres, redis, etcd, monitoring) are scanned too (2026-12-29, ADR-0013 addendum):** job
+  `image-scan`, on the way to `main` and weekly. Red: bump the digest in **every** file that names the image
+  (`compose-image-pins.spec.ts` and `grep -rn '<image>:'` find them), or write one line with a reason and a review date in
+  `deploy/image-findings.txt`. Our own images have no such file. nginx: read each advisory against `nginx.conf` first.
 - **Backup before migration (2026-10-13, 30-day retention owner-ratified 2026-10-18; released in `main` `21ad935` via PR #727 — no migration pending at that deploy, so it has never dumped on `mob04`):** `deploy.yml` runs `migrate.js status` with the NEW image and, when migrations are pending
   (or the check fails), a DB-only `backup-db.sh` (`BACKUP_VOLUMES=0`, shipped to the VM with `ansible.builtin.script` because `/opt/pos/scripts`
   is stale until `provision.yml`) into `/opt/pos/backups-pre-migrate/` (sibling of `backups/`, 30 days, no offsite). A failed dump stops the deploy before

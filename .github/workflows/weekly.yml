@@ -39,3 +39,16 @@ jobs:
           echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/zizmor.tgz" -C "$RUNNER_TEMP"
           "$RUNNER_TEMP/zizmor" --no-progress .github
+
+  image-scan:
+    name: known holes in the images we did not build (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # As in server.yml. Here also red when a reason in deploy/image-findings.txt is due for a second look.
+      - run: deploy/scripts/scan-images.sh
+        env:
+          REVIEW_DATES: '1'

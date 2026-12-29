@@ -12,6 +12,7 @@
 #     only NO_SERIES_IN_TEST below may be absent (the backup gauge is seeded, not allowlisted);
 #   * Gatus loads its config (every endpoint shows up in /api/v1/endpoints/statuses), its
 #     grafana + prometheus checks pass, and Prometheus scrapes it (up{job="gatus"} == 1);
+#   * Prometheus refuses pushes, and takes them with the one .env line of the k6 run;
 #   * the amd64 Gatus binary is GOAMD64=v1 (mob04 is a qemu64 CPU, below x86-64-v2);
 #   * deploy/gatus-ca/pos-ca.crt is still a byte copy of frontend/assets/certs/pos-ca.crt.
 # No webhook is set, so the placeholder in monitoring.yml is what boots (nothing is ever sent).
@@ -206,5 +207,14 @@ monitoring_green() {
 check "gatus reports grafana + prometheus healthy" wait_for 90 "gatus monitoring endpoints green" monitoring_green
 gatus_scraped() { curl -sf "$PROM/api/v1/query" --data-urlencode 'query=up{job="gatus"}' | jq -e '.data.result[0].value[1] == "1"'; }
 check "prometheus scrapes gatus (up{job=\"gatus\"} == 1)" wait_for 60 "gatus scrape" gatus_scraped
+
+
+# 7. Prometheus takes no pushes unless the .env says so (the distributed k6 run, 07 §10.3).
+push_answer() { curl -s -o /dev/null -w '%{http_code}' -X POST --data x "$PROM/api/v1/write"; }
+check "a push to prometheus is refused (404)" test "$(push_answer)" = 404
+PROMETHEUS_REMOTE_WRITE_FLAG=--web.enable-remote-write-receiver compose up -d --no-deps prometheus >/dev/null 2>&1
+PROM="http://$(port_of prometheus 9090)"
+receiver_on() { test "$(push_answer)" = 400; } # listening: the body is just no valid push
+check "with PROMETHEUS_REMOTE_WRITE_FLAG set it takes them" wait_for 60 "prometheus with the receiver on" receiver_on
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
