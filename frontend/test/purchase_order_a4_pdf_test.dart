@@ -10,6 +10,8 @@ import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/widgets/purchase_order_a4.dart';
 
+import 'support/pdf_text.dart';
+
 // Distinctive costs: 4 × 357.25 = 1,429 and 12 × 1,234.75 = 14,817; the
 // grand total is 16,246. None of these digits occur anywhere else on the page.
 PurchaseOrderA4View _view({String status = 'received'}) => PurchaseOrderA4View(
@@ -53,49 +55,6 @@ PurchaseOrderA4View _view({String status = 'received'}) => PurchaseOrderA4View(
   ),
 );
 
-/// The text actually drawn on the page. The `pdf` package writes text as
-/// glyph codes (Identity-H) per font, with a ToUnicode `bfchar` map on each
-/// font; this decodes every `TJ` through the map of the font set by the
-/// preceding `Tf`. Needs an uncompressed document. Runs are joined by a space.
-String _pdfText(List<int> bytes) {
-  final raw = String.fromCharCodes(bytes);
-  final cmaps = <String, Map<int, int>>{}; // object number → code → rune
-  for (final m in RegExp(
-    r'(\d+) 0 obj(?:(?!endobj)[^])*?beginbfchar([^]*?)endbfchar',
-  ).allMatches(raw)) {
-    cmaps[m.group(1)!] = {
-      for (final p in RegExp(
-        r'<([0-9A-F]{4})> <([0-9A-F]{4})>',
-      ).allMatches(m.group(2)!))
-        int.parse(p.group(1)!, radix: 16): int.parse(p.group(2)!, radix: 16),
-    };
-  }
-  final fonts = <String, Map<int, int>>{}; // /Fn → map
-  for (final m in RegExp(
-    r'/Type/Font/Subtype/Type0/Name/(F\d+)(?:(?!endobj)[^])*?/ToUnicode (\d+) 0 R',
-  ).allMatches(raw)) {
-    fonts[m.group(1)!] = cmaps[m.group(2)!]!;
-  }
-  final out = StringBuffer();
-  Map<int, int>? font;
-  for (final m in RegExp(r'/(F\d+) [\d.]+ Tf|\[([^\]]*)\]TJ').allMatches(raw)) {
-    if (m.group(1) != null) {
-      font = fonts[m.group(1)!];
-      continue;
-    }
-    for (final h in RegExp(r'<([0-9A-Fa-f]+)>').allMatches(m.group(2)!)) {
-      final hex = h.group(1)!;
-      for (var i = 0; i + 4 <= hex.length; i += 4) {
-        out.writeCharCode(
-          font![int.parse(hex.substring(i, i + 4), radix: 16)]!,
-        );
-      }
-    }
-    out.write(' ');
-  }
-  return out.toString();
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => initializeDateFormatting('th'));
@@ -110,7 +69,7 @@ void main() {
   });
 
   test('the page text has the PO, but no price and no status', () async {
-    final text = _pdfText(
+    final text = pdfText(
       await _view().buildPdf(PdfPageFormat.a4, compress: false),
     );
     // A font-fallback label is drawn one glyph per run, so a number in it
