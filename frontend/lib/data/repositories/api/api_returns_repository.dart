@@ -89,7 +89,10 @@ class ApiReturnsRepository implements ReturnsRepository {
   /// cashier who reads an error may change the refund method, the reason or the
   /// goods before pressing again: under one id the server makes one note of it
   /// (`409 CLIENT_ID_REUSED` when the first was recorded and this one differs).
-  final PendingWrites _noteIds = PendingWrites();
+  ///
+  /// It never expires: a second refund like it is another one only once the first
+  /// is known, and then the cashier is asked ([ReturnAlreadyRecorded]).
+  final PendingWrites _noteIds = PendingWrites(expires: false);
 
   /// The `Idempotency-Key` of such a note, keyed by its id and the refund asked
   /// for: a key goes with one body.
@@ -98,7 +101,7 @@ class ApiReturnsRepository implements ReturnsRepository {
   /// `requested ≤ sold − refunded`, so returning 3 of 10 twice is two legal
   /// credit notes and ฿600 refunded for ฿300 of goods. The key and the client
   /// `id` (#452) are what make the second press a replay of the first.
-  final PendingWrites _pending = PendingWrites();
+  final PendingWrites _pending = PendingWrites(expires: false);
 
   /// What was sent under each open note id and got no verdict ([_whatOf]).
   final Map<String, Set<String>> _sent = {};

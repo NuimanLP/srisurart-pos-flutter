@@ -53,6 +53,7 @@ class _GatedProducts extends ProductsRepository {
   Object? failCategory;
   int adds = 0;
   int adjusts = 0;
+  final adjustedBy = <Object?>[];
 
   @override
   Future<void> addCategory(String name) async {
@@ -73,11 +74,14 @@ class _GatedProducts extends ProductsRepository {
     String productId,
     int delta,
     String type,
-    String? note,
-  ) async {
+    String? note, {
+    Object? action,
+  }) async {
     adjusts++;
+    adjustedBy.add(action);
     if (gate != null) await gate!.future;
-    return super.adjustStock(productId, delta, type, note);
+    if (failWith != null) throw failWith!;
+    return super.adjustStock(productId, delta, type, note, action: action);
   }
 }
 
@@ -89,8 +93,9 @@ class _FailingAdjust extends ProductsRepository {
     String productId,
     int delta,
     String type,
-    String? note,
-  ) async =>
+    String? note, {
+    Object? action,
+  }) async =>
       throw error;
 }
 
@@ -422,6 +427,36 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       expect(repo.adjusts, 1);
+      await db.close();
+    });
+  });
+
+  testWidgets('adjust stock: บันทึก after an error is the same adjustment, a '
+      'new dialog another', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final repo = _GatedProducts(db)
+      ..failWith = const PosException('SERVER_ERROR', 'x');
+    await tester.runAsync(() async {
+      await _pump(tester, db, const ProductsScreen(), products: repo);
+      Future<void> save() async {
+        await tester.tap(_saveButton);
+        await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      }
+
+      await _openAdjust(tester);
+      await tester.tap(find.byKey(const Key('adjust-step-5')));
+      await tester.pump();
+      await save();
+      repo.failWith = null;
+      await save();
+      await _openAdjust(tester);
+      await tester.tap(find.byKey(const Key('adjust-step-5')));
+      await tester.pump();
+      await save();
+      final [first, again, other] = repo.adjustedBy;
+      expect(first, isNotNull);
+      expect(again, same(first));
+      expect(other, isNot(same(first)));
       await db.close();
     });
   });

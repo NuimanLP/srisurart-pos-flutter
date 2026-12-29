@@ -112,11 +112,13 @@ class StocktakeApplyResult {
 /// Applies the FROZEN [lines] one by one through [repo]'s adjustStock — each
 /// with its own [StocktakeLine.diff], never recomputed — and stops at the first
 /// failure. Called again with the same lines and [note] after a failure, it
-/// sends the same bytes, so a parked API adjustment is replayed, not repeated.
+/// sends the same bytes, so a parked API adjustment is replayed, not repeated;
+/// with the same [action] however long after (`PendingWrites`).
 Future<StocktakeApplyResult> applyStocktake(
   ProductsRepository repo,
   List<StocktakeLine> lines,
   String note, {
+  Object? action,
   void Function(int done)? onProgress,
 }) async {
   final applied = <StocktakeLine>[];
@@ -130,6 +132,7 @@ Future<StocktakeApplyResult> applyStocktake(
         line.diff,
         line.diff > 0 ? 'adjustment-in' : 'adjustment-out',
         note,
+        action: action,
       );
     } catch (e) {
       return StocktakeApplyResult(applied, failed: line, error: e);
@@ -179,6 +182,7 @@ class _StocktakePageState extends State<StocktakePage> {
 
   /// This page's tag in the note (see the header).
   final String _tag = newStocktakeTag();
+  final _action = Object();
 
   /// Set at the first ยืนยัน and kept: a retry must send the same rows
   /// (product + delta) and the same note. [_plan] holds what is still left.
@@ -365,6 +369,7 @@ class _StocktakePageState extends State<StocktakePage> {
       repo,
       plan,
       _frozenNote!,
+      action: _action,
       onProgress: (n) {
         if (mounted) setState(() => _progress = n);
       },

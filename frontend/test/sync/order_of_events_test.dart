@@ -17,6 +17,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:srisurart_pos/core/errors/pos_exception.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
+import 'package:srisurart_pos/data/repositories/mechanics_repository.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api/api_returns_repository.dart';
 import 'package:srisurart_pos/data/repositories/api/api_sales_repository.dart';
@@ -102,6 +103,11 @@ class _Shop {
   /// A refund without a clear answer is asked for again until it has one.
   ReturnInput? _refund;
   var _refunding = false;
+
+  /// Pages with a payment or an adjustment that has no clear answer yet: pressed
+  /// again until it has one.
+  final _open = <Future<void> Function()>[];
+  var _pressing = false;
 
   Future<void> open() async {
     await db.customStatement('PRAGMA foreign_keys = OFF');
@@ -209,6 +215,8 @@ class _Shop {
       (3, 'probe', () async => unawaited(sync.checkHealth())),
       (2, 'unclear bill', _unclear),
       (1, 'owner', _owner),
+      if (_open.length < 2) (4, 'pay, adjust, edit', _otherPage),
+      if (_open.isNotEmpty && !_pressing) (3, 'press again', _press),
       (1, 'count the shelf', () async {
         final id = _any(server.products.keys.toList());
         final n = _r.nextInt(12);
@@ -262,6 +270,8 @@ class _Shop {
   void _refresh() {
     sync.dispose();
     _selling = 0;
+    _open.clear();
+    _pressing = false;
     // The old page is gone: its requests go on, its code does not.
     for (final r in net) {
       r.over = true;
@@ -311,6 +321,49 @@ class _Shop {
       }
     }());
   }
+
+  Future<void> _otherPage() async {
+    final there = await db.select(db.mechanics).get();
+    if (there.isEmpty) return; // nobody to pick yet
+    final page = Object();
+    final n = 1 + _r.nextInt(4);
+    final m = _any(there).id, p = _any(server.products.keys.toList());
+    final pay = ('$m pays $n', () => mechanics.addCreditPayment(
+      mechanicId: m, amount: n * 10.0, paymentMethod: 'เงินสด',
+      allowOverpayment: true, action: page,
+    ));
+    final (what, run) = _any(<(String, Future<Object?> Function())>[
+      pay, pay, // the only one of them that can be queued
+      ('$p adjusted by $n', () => products.adjustStock(
+        p, n, 'adjustment-in', null, action: page,
+      )),
+      ('phone $n of c1', () => customers.updateCustomer(
+        'c1', CustomersCompanion(phone: Value('$n')),
+      )),
+    ]);
+    late final Future<void> Function() press;
+    press = () async {
+      trace.add('  $what');
+      final open = _page;
+      _pressing = true;
+      try {
+        await run();
+        trace.add('  done: $what');
+        _open.remove(press);
+      } on CreditPaymentQueued {
+        trace.add('  queued: $what');
+        _open.remove(press);
+      } on Object catch (e) {
+        trace.add('  $what: $e');
+      } finally {
+        if (open == _page) _pressing = false;
+      }
+    };
+    _open.add(press);
+    if (!_pressing) unawaited(press());
+  }
+
+  Future<void> _press() async => unawaited(_any(_open)());
 
   Future<void> _unclear() async {
     final open = await sales.unclearSale();
@@ -432,7 +485,9 @@ class _Shop {
         await _arrive(r);
         await _answer(r);
       }
-      if (_refund != null && !_refunding) {
+      if (_open.isNotEmpty && !_pressing) {
+        await _press();
+      } else if (_refund != null && !_refunding) {
         await _sendRefund();
       } else if (await sales.unclearSale() != null) {
         await _unclear();
