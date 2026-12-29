@@ -355,24 +355,16 @@ jobs:
       - run: timeout --kill-after=10 330 npx playwright test
 
   e2e:
-    name: browser tests (${{ matrix.browser }})
+    name: browser tests (Chromium, then WebKit)
     runs-on: ubuntu-latest
     needs: [changes, web-bundle]
     if: contains(needs.changes.outputs.jobs, ' e2e ')
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, webkit]
-    # WebKit is the engine of the shop's iPad, but it hung once in 76 runs on a PC and has no record on
-    # this runner yet: it reports and does not block. Make it count after 20 clean runs in a row.
-    continue-on-error: ${{ matrix.browser == 'webkit' }}
+    timeout-minutes: 25
     env:
       COMPOSE_CMD: docker compose -p e2e --env-file server/.env.example -f server/docker-compose.yml -f frontend/e2e/compose.override.yml
       E2E_WEB_DIR: ${{ github.workspace }}/e2e-web
       E2E_NEW_WEB: ${{ github.workspace }}/e2e-new
       E2E_OLD_WEB: ${{ github.workspace }}/e2e-old
-      BROWSER: ${{ matrix.browser }}
     defaults:
       run:
         working-directory: .
@@ -393,28 +385,36 @@ jobs:
           for _ in 1 2 3; do docker pull -q "$WEB_IMAGE:main" && break; sleep 5; done
           id=$(docker create "$WEB_IMAGE:main" none)
           docker cp -q "$id:/web" e2e-old
-      - name: API image, browser
+      - name: API image, browsers
         run: |
           $COMPOSE_CMD build -q api-1 &
           image=$!
-          (cd frontend/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps "$BROWSER")
+          (cd frontend/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium webkit)
           wait "$image"
       - name: start the stack
         run: $COMPOSE_CMD up -d --wait --wait-timeout 180 nginx worker
-      - name: the day of a till
-        # `timeout`: the hang above was one that Playwright's own limits did not see.
-        run: cd frontend/e2e && timeout --kill-after=10 600 npx playwright test --project="$BROWSER"
+      - name: the day of a till (Chromium)
+        id: chromium
+        run: cd frontend/e2e && timeout --kill-after=10 600 npx playwright test --project=chromium
+      # The engine of the shop's iPad. It hung once in 76 runs on a PC, past Playwright's own limits
+      # (hence `timeout`), so it reports and does not block. After 20 clean runs in a row delete
+      # `continue-on-error`.
+      - name: what depends on the engine (WebKit, does not block yet)
+        id: webkit
+        if: success() || steps.chromium.outcome == 'failure'
+        continue-on-error: true
+        run: cd frontend/e2e && timeout --kill-after=10 300 npx playwright test --project=webkit --output=test-results/webkit
       - name: container logs
-        if: failure()
+        if: failure() || steps.webkit.outcome == 'failure'
         run: |
           mkdir -p frontend/e2e/test-results
           $COMPOSE_CMD ps -a
           $COMPOSE_CMD logs --no-color --tail 300 > frontend/e2e/test-results/stack.log
       # Traces and screenshots of the failed tests. Everything in them was invented by the test.
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: failure()
+        if: failure() || steps.webkit.outcome == 'failure'
         with:
-          name: browser-tests-${{ matrix.browser }}-${{ github.run_attempt }}
+          name: browser-tests-${{ github.run_attempt }}
           path: frontend/e2e/test-results
           retention-days: 7
 

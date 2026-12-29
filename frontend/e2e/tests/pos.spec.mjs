@@ -17,7 +17,7 @@ const APIS = ['e2e-api-1-1', 'e2e-api-2-1', 'e2e-api-3-1'];
 async function hold(page, list) {
   const held = { asked: 0, release: () => {} };
   const gate = new Promise((resolve) => { held.release = resolve; });
-  await page.route(new RegExp(`/api/v1/${list}(\\?|$)`), async (route) => {
+  await page.route((url) => url.pathname === `/api/v1/${list}`, async (route) => {
     held.asked++;
     await gate;
     await route.continue().catch(() => {});
