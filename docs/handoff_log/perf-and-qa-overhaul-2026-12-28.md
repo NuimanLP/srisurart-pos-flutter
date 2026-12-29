@@ -216,8 +216,8 @@ The outside review of the whole release (`329eb2ed` to `develop`) put 24 known f
 | #923, #925 | A lost sale answer is not counted twice; papers read back from the PDF | merged |
 | #927 | Design review, second set: `บิลต่อไป` after a sale, a banner for what a mechanic's tab could not take, icons for signs our fonts lack | merged |
 | #930 | The receipt on the screen shows Thai without a font from the internet | merged |
-| #931 | `ลองอีกครั้ง` more than 10 minutes later wrote a count, a payment or a part refund twice; an old payment answer overwrote a newer debt | approved, waiting for CI |
-| #919 | Browser test: add a product by photo; a red browser or image-scan job now stops the images and the automatic deploy | draft, last repeats running |
+| #931 | `ลองอีกครั้ง` more than 10 minutes later wrote a count, a payment or a part refund twice; an old payment answer overwrote a newer debt | merged |
+| #919 | Browser test: add a product by photo; a red browser or image-scan job now stops the images and the automatic deploy | approved, last repeats running |
 
 **On the Pi until this release is there:** a stock adjustment that failed must not be sent again after 10 minutes without looking at the stock first.
 
