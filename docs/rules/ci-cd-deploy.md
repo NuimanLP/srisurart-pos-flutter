@@ -5,8 +5,8 @@
 
 **CI/CD (`.github/workflows/`, `deploy/`):**
 - Both `flutter.yml` and `server.yml` trigger on every PR (any base) and on push to `main` **and
-  `develop`** (develop added 2026-10-07, so develop's head always has a full CI result); a `changes`
-  job gates each workflow's own jobs internally so a `server/`-only PR still runs (and
+  `develop`** (develop added 2026-10-07); a `changes`
+  job plans each workflow's own jobs internally (`ci-plan.sh`, below) so a `server/`-only PR still runs (and
   can satisfy) the Flutter required check, and vice versa. Each workflow ends in one
   always-reported status job (`flutter-ci-status`/`server-ci-status`) — the only
   required checks on `main`. On `main`/`develop` `concurrency.group` is keyed by ref + commit SHA
@@ -32,7 +32,7 @@
   - push to `develop`: nothing again when the pull request passed with this very tree (record: artifact `tested-<workflow>-<tree>`, 7
     days). Two pull requests merged one after the other give a new tree, and that one is tested.
   - So a release pull request can find what `develop` did not (coverage below the baseline, an image CVE): open it early. By hand, on any
-    branch: `gh workflow run server.yml --ref <branch>` (or `flutter.yml`) runs every job that publishes no server image.
+    branch: `gh workflow run server.yml --ref <branch>` (or `flutter.yml`) runs every job except the server image legs (the web leg pushes its `<sha>` tag).
   - A path without a rule runs every job. Add the rule with the folder; `ci-plan-status.test.sh` (in every Server CI run) fails when a
     test starts to read a file of another folder that has no rule for it.
 - **`flutter test` runs on 4 runners (`frontend/tool/test_shard.sh`, 2026-12-29).** A new test file needs nothing. Job `coverage` compares the
@@ -137,7 +137,6 @@
   `deploy/scripts/push-changes-kind.sh`, 07 §2 rule 2). Docs = `*.md` or `docs/**` except
   `docs/Backend_design/fixtures/**` and `docs/ai-form-fill/**` (tests read them); anything else is code. `deploy.yml` `resolve` applies the same rule to
   the range run-SHA..main-head, so a docs commit after a code commit does not strand that code deploy.
-  A docs-only push to `develop` skips the same test jobs (develop never builds images or deploys).
 - **Runner offline while its service is `active`** (2026-10-08): `BrokerServer` TLS read errors in the runner log
   ("Operation canceled") leave a Deploy run queued forever. Fix: `sudo systemctl restart
   actions.runner.NuimanLP-srisurart-pos-flutter.mob04-demo.service` as `cloud`. Check
