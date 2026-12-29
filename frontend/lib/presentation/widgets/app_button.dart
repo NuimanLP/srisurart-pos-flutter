@@ -19,6 +19,9 @@ class AppButton extends StatelessWidget {
   final bool busy;
   final bool fullWidth;
 
+  /// 64 px high with a large label: the page's one next step.
+  final bool big;
+
   const AppButton({
     super.key,
     required this.label,
@@ -27,6 +30,7 @@ class AppButton extends StatelessWidget {
     this.icon,
     this.busy = false,
     this.fullWidth = false,
+    this.big = false,
   });
 
   const AppButton.secondary({
@@ -36,7 +40,8 @@ class AppButton extends StatelessWidget {
     this.icon,
     this.busy = false,
     this.fullWidth = false,
-  }) : variant = AppButtonVariant.secondary;
+  }) : variant = AppButtonVariant.secondary,
+       big = false;
 
   const AppButton.danger({
     super.key,
@@ -45,7 +50,8 @@ class AppButton extends StatelessWidget {
     this.icon,
     this.busy = false,
     this.fullWidth = false,
-  }) : variant = AppButtonVariant.danger;
+  }) : variant = AppButtonVariant.danger,
+       big = false;
 
   /// A comfortable touch target (≥ 48 dp tall) whatever the label length.
   static const Size _minSize = Size(64, 48);
@@ -100,7 +106,14 @@ class AppButton extends StatelessWidget {
           onPressed: enabled ? onPressed : null,
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-            minimumSize: _minSize,
+            minimumSize: big ? const Size(64, 64) : _minSize,
+            textStyle: big
+                ? const TextStyle(
+                    fontFamily: 'Sarabun',
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                  )
+                : null,
           ),
           child: child,
         );
