@@ -74,13 +74,13 @@ export async function logIn(page, shop) {
 
 // ── the sell screen ──
 /** The products are there, [left] of one of them. */
-export const seeStock = (page, left, timeout) => see(page, ` ${left} เหลือ`, timeout);
+export const seeStock = (page, left, timeout) => see(page, `คงเหลือ ${left}`, timeout);
 
 /** Pieces on the bill, 0 when it is empty, null when no bill is on the screen. */
 export async function pieces(page) {
   const all = await words(page);
   if (all.includes('ยังไม่มีสินค้า')) return 0;
-  const found = /รวม (\d+) ชิ้น/.exec(all);
+  const found = /· (\d+) ชิ้น/.exec(all);
   return found && Number(found[1]);
 }
 
