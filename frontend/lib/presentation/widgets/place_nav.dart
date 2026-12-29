@@ -70,8 +70,8 @@ const List<NavPlace> navPlaces = [
   // agent ร่าง — owner approval
   NavPlace(Icons.inventory_2_outlined, 'สินค้า', [
     NavScreen(AppRoutes.products, 'สินค้า/สต็อก'),
-    NavScreen(AppRoutes.purchaseOrders, 'สั่งซื้อ'),
-  ]),
+    NavScreen(AppRoutes.purchaseOrders, 'สั่งซื้อ', ownControls: true),
+  ], switcher: false),
   // Opens on ช่าง: only mechanics can owe the shop money.
   // agent ร่าง — owner approval
   NavPlace(Icons.people_outlined, 'ลูกค้า·ช่าง', [

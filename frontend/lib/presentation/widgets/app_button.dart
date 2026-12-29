@@ -19,7 +19,8 @@ class AppButton extends StatelessWidget {
   final bool busy;
   final bool fullWidth;
 
-  /// 64 px high with a large label: the page's one next step.
+  /// 60 px, 19 px label: the page's one next step, or beside a big search box
+  /// (`searchDecoration`'s big).
   final bool big;
 
   const AppButton({
@@ -27,10 +28,10 @@ class AppButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.variant = AppButtonVariant.primary,
+    this.big = false,
     this.icon,
     this.busy = false,
     this.fullWidth = false,
-    this.big = false,
   });
 
   const AppButton.secondary({
@@ -72,12 +73,11 @@ class AppButton extends StatelessWidget {
     // Busy spinner takes the disabled label's colour (secondary keeps its own:
     // it has no fill).
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final spinnerColor =
-        variant != AppButtonVariant.secondary
-            ? AppTones.of(context).muted
-            : isDark
-            ? AppColors.white
-            : AppColors.navy;
+    final spinnerColor = variant != AppButtonVariant.secondary
+        ? AppTones.of(context).muted
+        : isDark
+        ? AppColors.white
+        : AppColors.navy;
     final child = busy
         ? SizedBox(
             width: 18,
@@ -106,11 +106,10 @@ class AppButton extends StatelessWidget {
           onPressed: enabled ? onPressed : null,
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-            minimumSize: big ? const Size(64, 64) : _minSize,
+            minimumSize: big ? const Size(64, 60) : _minSize,
             textStyle: big
-                ? const TextStyle(
-                    fontFamily: 'Sarabun',
-                    fontSize: 21,
+                ? Theme.of(context).textTheme.labelLarge!.copyWith(
+                    fontSize: 19,
                     fontWeight: FontWeight.w700,
                   )
                 : null,
@@ -119,9 +118,7 @@ class AppButton extends StatelessWidget {
         );
         break;
       case AppButtonVariant.secondary:
-        final secondaryFg = isDark
-            ? AppColors.white
-            : AppColors.navy;
+        final secondaryFg = isDark ? AppColors.white : AppColors.navy;
         button = OutlinedButton(
           onPressed: enabled ? onPressed : null,
           style: OutlinedButton.styleFrom(

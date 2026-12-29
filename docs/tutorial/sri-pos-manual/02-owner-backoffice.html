@@ -153,8 +153,8 @@
   <div class="runhead"><span>Srisurart POS · ภาค 02</span><span class="r">4 · สินค้า</span></div>
   <div class="sec-no">Section 4</div>
   <h1 class="sec">สินค้า · สต็อก · หมวด · ป้ายราคา <span class="en">Products</span></h1>
-  <p class="sec-lede">เมนู <span class="ui ghost">สินค้า</span> → <span class="ui ghost">สินค้า/สต็อก</span> มี 4 แท็บ: <span class="ui ghost">สต็อก</span> <span class="ui ghost">คำนวณราคา</span> <span class="ui ghost">ซัพพลายเออร์</span> <span class="ui ghost">รายงานสต็อก</span> — ทุกงานแก้ไขต้องออนไลน์</p>
-  <figure><img src="img/products.png" alt="สินค้า/สต็อก — แท็บ สต็อก" loading="lazy"><figcaption>สินค้า/สต็อก — แท็บ สต็อก · ช่อง สถานะ บอก <span class="msg">มีของ</span> / <span class="msg">ใกล้หมด</span> (เหลือไม่เกินขั้นต่ำ) / <span class="msg">หมด</span></figcaption></figure>
+  <p class="sec-lede">เมนู <span class="ui ghost">สินค้า</span> → <span class="ui ghost">สินค้า/สต็อก</span> เปิดมาที่รายการสต็อก · งานอื่นอยู่ในปุ่ม <span class="ui ghost">งานสต็อก</span>: ตรวจนับสต็อก · พิมพ์ป้าย · สั่งซื้อ · ซัพพลายเออร์ · คำนวณราคา · รายงานสต็อก · ค้นหาตามรุ่นรถ · จัดการประเภท · เลือกเพื่อลบ — ทุกงานแก้ไขต้องออนไลน์ (ปรับหน้าจอใหม่ 29 ธ.ค. 2569 ภาพประกอบบางภาพยังเป็นแบบเดิม)</p>
+  <figure><img src="img/products.png" alt="สินค้า/สต็อก — รายการสต็อก" loading="lazy"><figcaption>สินค้า/สต็อก — รายการสต็อก · ช่องหน้าแถวบอกจำนวนคงเหลือ: เหลือง = ใกล้หมด (เหลือไม่เกินขั้นต่ำ) / แดง = <span class="msg">หมด</span></figcaption></figure>
 
   <h2 class="sub">เพิ่มสินค้า <span class="en">Add</span></h2>
   <ol class="steps">
@@ -181,13 +181,13 @@
   <ol class="steps">
     <li><span class="st-title">แถวสินค้า → <span class="ui ghost">ปรับสต็อก</span></span></li>
     <li><span class="st-title">กรอก <span class="ui ghost">จำนวนที่ปรับ (+ เพิ่ม / - ลด)</span> เช่น <code>+10</code> หรือ <code>-3</code> และ <span class="ui ghost">หมายเหตุ</span></span><span class="see"><span class="msg">สต็อกหลังปรับ</span> — ลดต่ำกว่า 0 ไม่ได้ ระบบหยุดที่ 0 และบันทึกประวัติทุกครั้ง</span></li>
-    <li><span class="st-title">กด <span class="ui">บันทึก</span></span>ประวัติอยู่ที่แท็บ <span class="ui ghost">รายงานสต็อก</span> → <span class="ui ghost">ประวัติสต็อก</span></li>
+    <li><span class="st-title">กด <span class="ui">บันทึก</span></span>ประวัติอยู่ที่ <span class="ui ghost">งานสต็อก</span> → <span class="ui ghost">รายงานสต็อก</span> → <span class="ui ghost">ประวัติสต็อก</span></li>
   </ol>
   <figure><img src="img/adjust-stock.png" alt="หน้าต่าง ปรับสต็อก · Adjust Stock — สต็อกปัจจุบัน 2 จำนวนที่ปรับ +6 สต็อกหลังปรับ 8" loading="lazy"><figcaption>ปรับสต็อก — กรอก +6 แล้วเห็น "สต็อกหลังปรับ" 8 ก่อนกด บันทึก</figcaption></figure>
 
   <h2 class="sub">ลบสินค้าหลายรายการ <span class="en">Bulk delete</span></h2>
   <ol class="steps">
-    <li><span class="st-title">แท็บ <span class="ui ghost">สต็อก</span> → กรองให้เหลือรายการที่จะลบ → ปุ่ม <span class="ui ghost">เลือกเพื่อลบ</span> (ข้าง <span class="ui ghost">พิมพ์ป้าย</span>)</span><span class="see">ทุกแถวมีช่องติ๊ก และแถบ <span class="msg">เลือกแล้ว {n} รายการ</span></span></li>
+    <li><span class="st-title">กรองให้เหลือรายการที่จะลบ → <span class="ui ghost">งานสต็อก</span> → <span class="ui ghost">เลือกเพื่อลบ</span></span><span class="see">ทุกแถวมีช่องติ๊ก และแถบ <span class="msg">เลือกแล้ว {n} รายการ</span></span></li>
     <li><span class="st-title">ติ๊กทีละแถว หรือ <span class="ui ghost">เลือกทั้งหมด (ที่กรองอยู่ {N})</span></span><span class="ui ghost">ล้างที่เลือก</span> = เอาติ๊กออกทั้งหมด · <span class="ui ghost">ยกเลิกการเลือก</span> = ออกจากโหมดเลือก</li>
     <li><span class="st-title">กด <span class="ui">ลบที่เลือก ({n})</span></span><span class="see">หน้าต่าง <span class="msg">ลบสินค้า {n} รายการ</span> แสดงชื่อ รหัส และสต็อกของทุกรายการ พร้อมคำเตือน:</span>
       <ul class="ticks">
@@ -202,9 +202,9 @@
 
   <h2 class="sub">งานอื่นในหน้านี้ <span class="en">Other</span></h2>
   <ul class="ticks">
-    <li><strong>แก้ไข / ลบสินค้า:</strong> <span class="ui ghost">แก้ไข</span> ที่แถว (จอกว้างเป็นไอคอนดินสอ) · ลบ: เปิด แก้ไข แล้วกด <span class="ui ghost">ลบ</span> มุมซ้ายล่างของหน้าต่าง <span class="msg">ลบสินค้า "{name}" ({partNo}) ? การลบจะไม่สามารถกู้คืนได้</span> — ประวัติการขายยังอยู่ · ใช้กฎเดียวกับการลบหลายรายการ (สินค้าที่มีรายการค้างส่งลบไม่ได้ เหตุผลขึ้นแถบล่างจอ)</li>
-    <li><strong>กรอง:</strong> การ์ด <span class="ui ghost">ทั้งหมด</span> / <span class="ui ghost">สต็อกต่ำ</span> / <span class="ui ghost">หมดสต็อก</span> · ช่อง <span class="ui ghost">ค้นหา ชื่อ / รหัส…</span> · ชิปหมวด</li>
-    <li><strong>ค้นหาตามรุ่นรถ:</strong> ปุ่ม <span class="ui ghost">ค้นหาตามรุ่นรถ</span> มุมขวาบน — ขั้นตอนอยู่ใน <a href="01-counter-staff.html#vehicle">ภาค 01 หัวข้อ 3.1</a></li>
+    <li><strong>แก้ไข / ลบสินค้า:</strong> แตะที่แถวสินค้า · ลบ: ในหน้าต่างเดียวกัน กด <span class="ui ghost">ลบ</span> มุมซ้ายล่างของหน้าต่าง <span class="msg">ลบสินค้า "{name}" ({partNo}) ? การลบจะไม่สามารถกู้คืนได้</span> — ประวัติการขายยังอยู่ · ใช้กฎเดียวกับการลบหลายรายการ (สินค้าที่มีรายการค้างส่งลบไม่ได้ เหตุผลขึ้นแถบล่างจอ)</li>
+    <li><strong>กรอง:</strong> ปุ่ม <span class="ui ghost">ทั้งหมด</span> / <span class="ui ghost">ใกล้หมด</span> / <span class="ui ghost">หมด</span> · ช่อง <span class="ui ghost">ค้นหาชื่อ รหัส รุ่นรถ</span> · ปุ่ม <span class="ui ghost">ทุกประเภท</span></li>
+    <li><strong>ค้นหาตามรุ่นรถ:</strong> <span class="ui ghost">งานสต็อก</span> → <span class="ui ghost">ค้นหาตามรุ่นรถ</span> — ขั้นตอนอยู่ใน <a href="01-counter-staff.html#vehicle">ภาค 01 หัวข้อ 3.1</a></li>
     <li><strong>หมวด · ซัพพลายเออร์ · ป้ายราคา · คำนวณราคา · รายงานสต็อก:</strong> หัวข้อ 4.1</li>
   </ul>
   <div class="runfoot"><span>ภาค 02 · เจ้าของร้าน</span><span class="pagenum">5</span></div>
@@ -219,17 +219,17 @@
 
   <h2 class="sub">หมวดสินค้า <span class="en">Categories</span></h2>
   <ol class="steps">
-    <li><span class="st-title">แท็บ <span class="ui ghost">สต็อก</span> → <span class="ui ghost">จัดการประเภท</span> (ขวา แถวชิปหมวด)</span><span class="see">แถบ <span class="msg">จัดการประเภท:</span> แสดงหมวดทั้งหมดพร้อม ✕</span></li>
+    <li><span class="st-title"><span class="ui ghost">งานสต็อก</span> → <span class="ui ghost">จัดการประเภท</span></span><span class="see">แถบ <span class="msg">จัดการประเภท:</span> แสดงหมวดทั้งหมดพร้อม ✕</span></li>
     <li><span class="st-title">เพิ่ม: พิมพ์ในช่อง <span class="ui ghost">ประเภทใหม่…</span> → <span class="ui ghost">+ เพิ่ม</span></span></li>
     <li><span class="st-title">ลบ: กด ✕ ที่ชิป</span><span class="see"><span class="msg">ลบประเภท "{name}"?</span></span></li>
-    <li><span class="st-title">กด <span class="ui ghost">จัดการประเภท</span> อีกครั้งเพื่อปิดแถบ</span></li>
+    <li><span class="st-title">กด ✕ มุมขวาของแถบเพื่อปิด</span></li>
   </ol>
   <figure><img src="img/products-categories.png" alt="แถบ จัดการประเภท — ชิปหมวดพร้อม ✕ ช่องประเภทใหม่ และปุ่ม + เพิ่ม" loading="lazy"><figcaption>แถบ จัดการประเภท — ร้านใหม่ได้ 5 หมวดเริ่มต้นตอนสร้างร้าน </figcaption></figure>
 
   <h2 class="sub">ซัพพลายเออร์และราคาทุน <span class="en">Suppliers</span></h2>
-  <p>แท็บ <span class="ui ghost">ซัพพลายเออร์</span> เปิดมาที่มุมมอง <span class="ui ghost">ตามซัพฯ</span>: เลือกร้านก่อน แล้วดูสินค้าทั้งหมดที่ร้านนั้นเสนอราคาไว้ (ปรับตามคำขอเจ้าของร้าน 12 ต.ค. 2569)</p>
+  <p><span class="ui ghost">งานสต็อก</span> → <span class="ui ghost">ซัพพลายเออร์</span> เปิดมาที่มุมมอง <span class="ui ghost">ตามซัพฯ</span>: เลือกร้านก่อน แล้วดูสินค้าทั้งหมดที่ร้านนั้นเสนอราคาไว้ (ปรับตามคำขอเจ้าของร้าน 12 ต.ค. 2569)</p>
   <ol class="steps">
-    <li><span class="st-title">รายการซ้าย = ซัพพลายเออร์</span>ใต้ชื่อบอก <span class="msg">{n} สินค้า</span> · ร้านที่มีสินค้าหมดหรือใกล้หมดขึ้นก่อน พร้อมป้ายส้ม <span class="msg">ต้องสั่ง {m}</span> · ชื่อที่ต่างกันแค่ตัวพิมพ์เล็ก/ใหญ่หรือช่องว่างหัวท้ายนับเป็นร้านเดียวกัน</li>
+    <li><span class="st-title">รายการซ้าย = ซัพพลายเออร์</span>ใต้ชื่อบอก <span class="msg">{n} สินค้า</span> · ร้านที่มีสินค้าหมดหรือใกล้หมดขึ้นก่อน พร้อมป้ายเหลือง <span class="msg">ต้องสั่ง {m}</span> · ชื่อที่ต่างกันแค่ตัวพิมพ์เล็ก/ใหญ่หรือช่องว่างหัวท้ายนับเป็นร้านเดียวกัน</li>
     <li><span class="st-title">ช่อง <span class="ui ghost">ค้นหาซัพฯ หรือสินค้า</span></span>พิมพ์ชื่อร้าน หรือชื่อ/รหัสสินค้า ("ร้านไหนขายชิ้นนี้?") · กด Enter = เปิดร้านแรกที่ตรง</li>
     <li><span class="st-title">แตะร้าน → ตารางสินค้าของร้านนั้น</span>คอลัมน์ สินค้า · สต็อก · ทุน/ชิ้น · ค่าส่ง · รวม · จัดการ — สินค้า <span class="msg">หมด</span> / <span class="msg">ใกล้หมด</span> อยู่บนสุด<span class="see"><span class="msg">ราคาถูกสุด</span> = ราคารวม (ทุน + ค่าส่ง) ต่ำที่สุดในบรรดาซัพฯ ของสินค้านั้น (เท่ากันได้หลายร้าน) · ถ้าไม่ใช่ร้านถูกสุดจะบอก <span class="msg">แพงกว่า ฿x · ถูกสุด {ร้าน}</span></span></li>
     <li><span class="st-title">แตะชื่อสินค้า</span>สลับไปมุมมอง <span class="ui ghost">ตามสินค้า</span> เพื่อเทียบทุกร้านของสินค้านั้น (มุมมองเดิม)</li>
@@ -241,19 +241,19 @@
   </ol>
   <p class="muted">บนมือถือหรือเมื่อซูมหน้าจอมาก: รายการร้านเต็มจอ แตะร้านเพื่อเปิด แล้วกดลูกศร <span class="ui ghost">กลับ</span> (หรือปุ่มย้อนกลับของเครื่อง) เพื่อกลับไปรายการ · ทุกปุ่มที่แก้ข้อมูลใช้ไม่ได้ขณะออฟไลน์</p>
   <p class="muted">เปลี่ยนชื่อร้าน / รวมสองชื่อเป็นร้านเดียว ยังทำไม่ได้ (ต้องแก้ทีละแถว)</p>
-  <figure><img src="img/products-suppliers.png" alt="แท็บ ซัพพลายเออร์ มุมมอง ตามซัพฯ — รายชื่อร้านทางซ้าย ตารางสินค้าของร้านทางขวา" loading="lazy"><figcaption>มุมมอง ตามซัพฯ — แตะร้านทางซ้าย เห็นสินค้าของร้านนั้นทางขวา พร้อมป้าย ราคาถูกสุด</figcaption></figure>
+  <figure><img src="img/products-suppliers.png" alt="หน้า ซัพพลายเออร์ มุมมอง ตามซัพฯ — รายชื่อร้านทางซ้าย ตารางสินค้าของร้านทางขวา" loading="lazy"><figcaption>มุมมอง ตามซัพฯ — แตะร้านทางซ้าย เห็นสินค้าของร้านนั้นทางขวา พร้อมป้าย ราคาถูกสุด</figcaption></figure>
   <div class="note tip"><span class="nt">ข้อความเหล่านี้ยังเป็นร่าง</span>ถ้อยคำใหม่ของมุมมอง <span class="ui ghost">ตามซัพฯ</span> (เช่น <span class="msg">ต้องสั่ง {m}</span>, <span class="msg">ใกล้หมด</span>, <span class="msg">แพงกว่า ฿x</span>, <span class="ui ghost">ซัพพลายเออร์ใหม่</span>) เป็น <code>agent ร่าง</code> — ยังไม่ผ่านการรับรองจากเจ้าของโปรเจกต์ อาจเปลี่ยนถ้อยคำ</div>
   <p class="muted">ราคาซัพฯ ถูกสุดไปโผล่ในไฟล์ <span class="msg">สต็อกปัจจุบัน</span> (ตั้งค่า → ส่งออก CSV) · ราคาทุนของสินค้าจริงเปลี่ยนตอนรับของจากใบสั่งซื้อ (หัวข้อ 5) ไม่ใช่จากตารางนี้</p>
 
   <h2 class="sub">พิมพ์ป้ายราคาติดชั้น <span class="en">Shelf labels</span></h2>
   <ol class="steps">
-    <li><span class="st-title">แท็บ <span class="ui ghost">สต็อก</span> → กรองรายการที่ต้องการก่อน (เช่น การ์ด <span class="ui ghost">สต็อกต่ำ</span>) → ปุ่ม <span class="ui ghost">พิมพ์ป้าย</span> ด้านบน</span>หรือไอคอนเครื่องพิมพ์ที่แถวสินค้าเพื่อพิมพ์ตัวเดียว<span class="see"><span class="msg">พิมพ์ป้ายราคา</span> — สินค้าที่กรองไว้ถูกเลือกให้แล้ว</span></li>
+    <li><span class="st-title">กรองรายการที่ต้องการก่อน (เช่น <span class="ui ghost">ใกล้หมด</span>) → <span class="ui ghost">งานสต็อก</span> → <span class="ui ghost">พิมพ์ป้าย</span></span>พิมพ์ตัวเดียว: แตะแถวสินค้า แล้วกด <span class="ui ghost">พิมพ์ป้าย</span> มุมขวาบนของหน้าต่าง<span class="see"><span class="msg">พิมพ์ป้ายราคา</span> — สินค้าที่กรองไว้ถูกเลือกให้แล้ว</span></li>
     <li><span class="st-title">ปรับรายการ</span>ติ๊กสินค้าในรายการซ้าย หรือชิป <span class="ui ghost">เลือกทั้งหมด</span> · <span class="ui ghost">ล้าง</span> · <span class="ui ghost">สต็อกต่ำ</span></li>
     <li><span class="st-title">ตั้ง <span class="ui ghost">จำนวนสำเนา / ป้าย</span> ด้วย − / +</span>ใช้กับทุกสินค้าที่เลือก<span class="see">ด้านล่างบอก <span class="msg">{n} สินค้า × {copies} ชุด = {total} ป้าย</span> และด้านขวาแสดง <span class="msg">ตัวอย่างป้าย</span></span></li>
     <li><span class="st-title">กด <span class="ui">พิมพ์ป้ายราคา</span></span>→ หน้าต่างพิมพ์ของเครื่อง เลือกเครื่องพิมพ์ป้ายความร้อน 58 มม. (ระบบไม่ได้สั่งเครื่องพิมพ์ตรง)</li>
   </ol>
   <figure><img src="img/label-printer.png" alt="หน้าต่าง พิมพ์ป้ายราคา — เลือกสินค้าสต็อกต่ำ 3 รายการ ตัวอย่างป้ายมีบาร์โค้ดและราคา" loading="lazy"><figcaption>พิมพ์ป้ายราคา — ป้ายมีหมวด ชื่อ รหัส บาร์โค้ด Code128 รุ่นรถ และราคา "รวม VAT 7%"</figcaption></figure>
-  <p class="muted">ข้อความ <span class="msg">รวม VAT {N}%</span> บนป้ายอ่านค่าจากช่อง VAT (%) ในหน้าตั้งค่าจริง (แก้ 2026-09-28, #480) — เปลี่ยนเลข VAT ในหน้าตั้งค่าแล้วป้าย/ตัวอย่างป้าย/แท็บคำนวณราคาจะตามเลขนั้นทันที ไม่ใช่ค่าตายตัว 7% อีกต่อไป</p>
+  <p class="muted">ข้อความ <span class="msg">รวม VAT {N}%</span> บนป้ายอ่านค่าจากช่อง VAT (%) ในหน้าตั้งค่าจริง (แก้ 2026-09-28, #480) — เปลี่ยนเลข VAT ในหน้าตั้งค่าแล้วป้าย/ตัวอย่างป้าย/หน้าคำนวณราคาจะตามเลขนั้นทันที ไม่ใช่ค่าตายตัว 7% อีกต่อไป</p>
 
   <h2 class="sub">คำนวณราคา · รายงานสต็อก <span class="en">Price calc &amp; stock reports</span></h2>
   <ul class="ticks">
@@ -271,7 +271,7 @@
   <figure><img src="img/orders.png" alt="สั่งซื้อ — สถานะ รอรับสินค้า / รับแล้ว / ยกเลิก" loading="lazy"><figcaption>สั่งซื้อ — สถานะ รอรับสินค้า / รับแล้ว / ยกเลิก</figcaption></figure>
   <h2 class="sub">สร้างใบสั่งซื้อ <span class="en">Create</span></h2>
   <ol class="steps">
-    <li><span class="st-title">เมนู <span class="ui ghost">สินค้า</span> → <span class="ui ghost">สั่งซื้อ</span> → <span class="ui">สร้างใบสั่งซื้อ</span></span><span class="see"><span class="msg">สร้างใบสั่งซื้อใหม่</span></span></li>
+    <li><span class="st-title">เมนู <span class="ui ghost">สินค้า</span> → <span class="ui ghost">งานสต็อก</span> → <span class="ui ghost">สั่งซื้อ</span> → <span class="ui">สร้างใบสั่งซื้อ</span></span><span class="see"><span class="msg">สร้างใบสั่งซื้อใหม่</span></span></li>
     <li><span class="st-title">กรอก <span class="ui ghost">ซัพพลายเออร์</span></span></li>
     <li><span class="st-title">ค้นสินค้าในช่อง <span class="ui ghost">เพิ่มสินค้า</span> แล้วแตะเพื่อเพิ่ม</span>แก้จำนวนและราคาทุนได้ · แตะสินค้าเดิมซ้ำ = เพิ่มจำนวน</li>
     <li><span class="st-title">กด <span class="ui">บันทึกใบสั่งซื้อ</span></span>(กดได้เมื่อมีซัพพลายเออร์ สินค้าอย่างน้อย 1 รายการ และกรอกจำนวน/ราคาทุนครบทุกแถว)<span class="see">การ์ดสถานะ <span class="msg">รอรับสินค้า</span></span></li>
