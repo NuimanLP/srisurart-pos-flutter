@@ -146,6 +146,7 @@ jobs:
         shard: ${{ fromJSON(needs.changes.outputs.shards) }}
     env:
       SHARDS: 4
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -163,11 +164,11 @@ jobs:
         # Includes test/silent_failure_guard_test.dart (an awaited repository
         # write with no surfacing catch fails the build).
         run: |
-          tool/test_shard.sh "${{ matrix.shard }}" "$SHARDS" > "$RUNNER_TEMP/files"
+          tool/test_shard.sh "$SHARD" "$SHARDS" > "$RUNNER_TEMP/files"
           mapfile -t files < "$RUNNER_TEMP/files"
-          [[ ${#files[@]} -gt 0 ]] || { echo "::error::shard ${{ matrix.shard }} has no test files"; exit 1; }
+          [[ ${#files[@]} -gt 0 ]] || { echo "::error::shard $SHARD has no test files"; exit 1; }
           mkdir -p coverage
-          if [[ "${{ matrix.shard }}" == browser ]]; then how=(--platform chrome); else how=(--coverage); fi
+          if [[ "$SHARD" == browser ]]; then how=(--platform chrome); else how=(--coverage); fi
           flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" "${how[@]}" "${files[@]}"
 
       - name: list the files that ran
