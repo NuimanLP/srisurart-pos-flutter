@@ -106,6 +106,8 @@ Two Opus engineers, each on files of their own, then each attacks the other's wo
 - **A, app and server:** the product bugs above with failing tests first, then the client, server and paper tests.
 - **B, pipeline:** restore fix, smoke test after a deploy, deploy/rollback/restore rehearsal, hang protection, sharding, no double test runs, budgets, and the browser e2e job once that report is in.
 
+**2026-12-29 03:24 to 17:53: the PC was off** (its own shutdown timer). The browser agent and both engineers stopped, nothing was lost; started again at 18:00, and so was the AI link for the Pi. Pi checked: `2b547e90` = `main`, no error since the deploy; Ubuntu's updates are in, one waits for a restart.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
