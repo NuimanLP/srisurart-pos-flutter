@@ -146,3 +146,5 @@ test('a new worker that takes over by itself does not reload the page', async ({
   expect(reloads).toBe(0);
   expect(await billIsStillOpen(page)).toBe(true);
 });
+
+test('planted fault', () => { expect(1).toBe(2); });
