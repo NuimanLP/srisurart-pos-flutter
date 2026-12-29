@@ -61,6 +61,7 @@ void main() {
       cart.add(products.firstWhere((x) => x.stock > 0));
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
+      await openBillDiscount(tester);
       final field = find.widgetWithText(TextField, '0');
       expect(field, findsOneWidget);
       String text() => tester.widget<TextField>(field).controller!.text;
@@ -155,6 +156,7 @@ void main() {
       ]);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
+      await openBillDiscount(tester);
       final field = find.widgetWithText(TextField, '0');
       String text() => tester.widget<TextField>(field).controller!.text;
       await tester.enterText(field, '5'); // above subtotal -> clamped

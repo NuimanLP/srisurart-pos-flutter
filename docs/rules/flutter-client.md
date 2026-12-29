@@ -7,6 +7,10 @@
 - `setState(() { x = …; })`, never the arrow form, **when the assigned value is a
   `Future`** — the arrow form trips a Flutter assertion (compiled out in release builds,
   which is why it hid for a while).
+- **The look (owner 2026-12-29, `docs/report/new-look-2026-12-29/SPEC.md` + two pictures):** white sheets on the grey-blue
+  page, no borders, square corners (7-10), no pills. Orange is the one main button of a screen (`FilledButton`), never an icon
+  or a second button (`OutlinedButton` = grey block). Yellow = low stock, red = out or debt. Nothing under 13 px, 48 px to
+  touch. Colours from `ColorScheme`/`AppTones`, sizes from `AppType`, filters are `PageChip`.
 - **Whole-screen zoom (#686):** `UiZoom` wraps the app in `MaterialApp.builder`. Code that needs the real
   window size must use `MediaQueryData.fromView(View.of(context))`; everything else uses `MediaQuery`
   (the zoomed logical screen). The route smoke test runs every screen at 3x on 1920x1080 and 2x on

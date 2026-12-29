@@ -16,6 +16,8 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 
+import 'support/checkout_actions.dart';
+
 CartLine _line(String id, double price, {int qty = 1}) => CartLine(
   productId: id,
   name: id,
@@ -76,6 +78,8 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       cart.setLines(lines);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await openBillTab(tester);
+      await openBillDiscount(tester);
       await body(cart);
       tester.takeException();
     });
@@ -183,8 +187,6 @@ void main() {
       tester,
       [_line('a', 100)],
       (_) async {
-        await tester.tap(find.text('ตะกร้า'));
-        await tester.pumpAndSettle(const Duration(milliseconds: 100));
         final toggle = tester.getRect(
           find.byKey(const Key('discountModeToggle')),
         );

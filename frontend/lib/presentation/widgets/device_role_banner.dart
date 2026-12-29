@@ -123,7 +123,7 @@ class NotPosDeviceBanner extends StatelessWidget {
                     ),
                   ],
                 ),
-                FilledButton.icon(
+                OutlinedButton.icon(
                   onPressed: () => context.go(AppRoutes.devices),
                   icon: const Icon(Icons.devices, size: 18),
                   label: const Text(goToDevicesLabel),

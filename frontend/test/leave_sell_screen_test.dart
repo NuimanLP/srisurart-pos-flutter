@@ -101,6 +101,7 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, customer.nameTH).first);
     await pumpQuiet(tester);
     await pickBillMechanic(tester, mechanic.nameTH!);
+    await openBillDiscount(tester);
     await tester.tap(
       find.descendant(
         of: find.byKey(const Key('discountModeToggle')),
