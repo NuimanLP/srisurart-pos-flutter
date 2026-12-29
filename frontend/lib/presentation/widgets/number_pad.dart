@@ -211,12 +211,13 @@ class _NumberPadState extends State<NumberPad> {
               ),
             ),
           ),
-          if (widget.note case final note?)
-            Text(
-              note,
-              textAlign: TextAlign.end,
-              style: AppType.second.copyWith(color: tones.muted),
-            ),
+          // Both quiet lines keep their room when empty: from one pad to the
+          // next no key moves under the finger.
+          Text(
+            widget.note ?? '',
+            textAlign: TextAlign.end,
+            style: AppType.second.copyWith(color: tones.muted),
+          ),
           const SizedBox(height: 8),
           Expanded(
             child: Center(
@@ -267,7 +268,9 @@ class _NumberPadState extends State<NumberPad> {
               style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
               onPressed: widget.busy ? null : widget.onQuiet,
               child: Text(label),
-            ),
+            )
+          else
+            const SizedBox(height: 48),
         ],
       ),
     );

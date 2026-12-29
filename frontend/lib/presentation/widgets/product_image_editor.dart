@@ -153,7 +153,7 @@ class ProductImageEditor extends StatefulWidget {
   /// product, or uploading this picture).
   final bool enabled;
 
-  /// No [product]: a shrunk photo the dialog took for the AI. It becomes the
+  /// No [product]: a shrunk the photo flow's picture. It becomes the
   /// product's picture (shown, and handed to [onPicked]) when this user may
   /// store one, unless a picture was picked here. Back to null takes it off
   /// again.

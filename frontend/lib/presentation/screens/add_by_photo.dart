@@ -978,7 +978,8 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
                                     label: 'พิมพ์เอง',
                                     onPressed: _openForm,
                                   )
-                                : ConstrainedBox(
+                                : Container(
+                                    margin: const EdgeInsets.only(left: 12),
                                     constraints: const BoxConstraints(
                                       maxWidth: 220,
                                     ),

@@ -367,8 +367,11 @@ void main() {
           );
           await tap(tester, next);
           expect(find.text('ขายชิ้นละเท่าไร'), findsOneWidget);
+          final at = tester.getCenter(padDone);
           await pad(tester, '185');
           expect(find.text('มีกี่ชิ้น'), findsOneWidget);
+          expect(tester.getCenter(padDone), at, reason: 'the button stays put');
+
           await pad(tester, '24');
 
           expect(server.questions, hasLength(1));
