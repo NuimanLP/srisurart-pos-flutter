@@ -331,6 +331,7 @@ jobs:
       - name: flutter build web
         run: >-
           flutter build web
+          --no-tree-shake-icons
           --dart-define=USE_API_WRITES=true
           --dart-define=API_BASE_URL=
 
