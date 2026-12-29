@@ -12,9 +12,6 @@ class AppColors {
   ); // Primary — text, borders, fascia
   static const Color orange = Color(0xFFE8601C); // Accent — prices, CTAs
   static const Color steelBlue = Color(0xFF6B8FAF); // Support — secondary text
-  static const Color offWhite = Color(
-    0xFFFFFBF2,
-  ); // Background — signage, receipt
   static const Color forestGreen = Color(0xFF3B6D11); // Confirm — in stock
 
   // Navy tints
@@ -41,12 +38,12 @@ class AppColors {
   static const Color gray600 = Color(0xFF2E3D4A);
   static const Color black = Color(0xFF0A0E14);
 
-  // Surfaces (semantic)
-  static const Color surfaceLight = offWhite;
-  static const Color surfaceLightAlt = Color(0xFFF5F0E6);
-  static const Color surfaceLightStrong = Color(0xFFF1EBDF);
-  static const Color surfaceDark = navyMid;
-  static const Color bgDark = navy;
+  // Surfaces: the page colour separates the sheets (tiles, tables, the bill)
+  // that lie on it, so a sheet needs no border and no shadow.
+  static const Color page = Color(0xFFE6EBF1);
+  static const Color sheet = white;
+  static const Color pageDark = navy;
+  static const Color sheetDark = navyMid;
 
   // Status
   static const Color success = forestGreen; // #3B6D11
@@ -63,6 +60,11 @@ class AppColors {
   // Dark theme (light text on a deep tint):
   static const Color warningTextOnDark = Color(0xFFFFD56B);
   static const Color errorTextOnDark = Color(0xFFFF8E99);
+
+  // Low stock: fill and text, the same in both themes. Out of stock is white on
+  // [error].
+  static const Color low = Color(0xFFFFE9A8);
+  static const Color onLow = Color(0xFF5F4700);
 
   // Alert-banner fills (SyncAlertBanner): light / dark.
   static const Color warningBanner = Color(0xFFFFF3CD);

@@ -373,7 +373,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
 
-        final rail = find.byType(NavigationRail);
+        final rail = find.byKey(const Key('app-shell-rail'));
         expect(
           find.descendant(of: rail, matching: find.text('ร้านวันนี้')),
           findsOneWidget,

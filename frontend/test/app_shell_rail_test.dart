@@ -1,4 +1,4 @@
-// #465 — two AppShell/NavigationRail bugs found rehearsing the local stack:
+// #465 — two bugs of the AppShell's rail found rehearsing the local stack:
 //
 // (a) The rail overflows by ~4px at 1440x900. `_Rail` sized its
 //     `ConstrainedBox(minHeight: ...)` from a hardcoded `MediaQuery.height - 68`
@@ -149,11 +149,11 @@ void main() {
         await settle(tester);
 
         expect(find.byType(CheckoutScreen), findsOneWidget);
-        expect(find.byType(NavigationRail), findsOneWidget);
+        expect(find.byKey(const Key('app-shell-rail')), findsOneWidget);
         expect(
           tester.takeException(),
           isNull,
-          reason: 'NavigationRail overflowed at 1440x900 (#465a)',
+          reason: 'the rail overflowed at 1440x900 (#465a)',
         );
         await finish(tester);
       });
@@ -169,7 +169,7 @@ void main() {
         await pumpApp(tester, const Size(1440, 640));
         await settle(tester);
 
-        expect(find.byType(NavigationRail), findsOneWidget);
+        expect(find.byKey(const Key('app-shell-rail')), findsOneWidget);
         expect(tester.takeException(), isNull);
         await finish(tester);
       });
@@ -189,17 +189,21 @@ void main() {
         ).go(AppRoutes.devices);
         await settle(tester);
 
-        final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+        final rail = find.byKey(const Key('app-shell-rail'));
         expect(
-          rail.selectedIndex,
-          isNull,
-          reason: '/devices is not in _destinations — nothing should be highlighted',
+          tester
+              .widgetList<Semantics>(
+                find.descendant(of: rail, matching: find.byType(Semantics)),
+              )
+              .where((s) => s.properties.selected ?? false),
+          isEmpty,
+          reason: '/devices is not in the menu — nothing should be highlighted',
         );
         expect(tester.takeException(), isNull);
 
         // Leave the shared appRouter back where the next test/file expects it.
         GoRouter.of(
-          tester.element(find.byType(NavigationRail)),
+          tester.element(rail),
         ).go(AppRoutes.checkout);
         await settle(tester);
         await finish(tester);

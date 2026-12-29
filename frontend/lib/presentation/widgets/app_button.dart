@@ -1,8 +1,7 @@
 // AppButton — brand button with primary / secondary / danger variants.
 //
-// Ports the preview/buttons.html language: orange primary CTA, navy secondary,
-// red danger. Uppercase-ish dense POS feel via FilledButton/OutlinedButton.
-// Use [AppButton] for actions; pass [icon] for a leading icon and [busy] to
+// Orange primary: the main button, one per screen. Quiet grey secondary for
+// every other action, red danger. Pass [icon] for a leading icon and [busy] to
 // show a spinner + disable while an async action runs.
 
 import 'package:flutter/material.dart';
@@ -102,17 +101,11 @@ class AppButton extends StatelessWidget {
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
             minimumSize: _minSize,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
-            ),
           ),
           child: child,
         );
         break;
       case AppButtonVariant.secondary:
-        // Brightness-aware label: navy reads on the light surface, but on the
-        // dark theme's navy surface navy-on-navy is invisible — use a light
-        // foreground there. The steel-blue outline reads in both themes.
         final secondaryFg = isDark
             ? AppColors.white
             : AppColors.navy;
@@ -120,12 +113,8 @@ class AppButton extends StatelessWidget {
           onPressed: enabled ? onPressed : null,
           style: OutlinedButton.styleFrom(
             foregroundColor: secondaryFg,
-            side: const BorderSide(color: AppColors.steelBlue),
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
             minimumSize: _minSize,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
-            ),
           ),
           child: child,
         );
@@ -138,9 +127,6 @@ class AppButton extends StatelessWidget {
             foregroundColor: scheme.onError,
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
             minimumSize: _minSize,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(6),
-            ),
           ),
           child: child,
         );
