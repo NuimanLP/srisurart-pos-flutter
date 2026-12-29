@@ -1,4 +1,4 @@
-// stocktake_view.dart — ตรวจนับสต็อก (stocktake), opened from the Stock tab of
+// stocktake_view.dart — ตรวจนับสต็อก (stocktake), opened from งานสต็อก in
 // products_screen.dart (which owns it, CONTRACT.md §5).
 //
 // Count → see the difference against the system → review → apply. There is no
