@@ -21,10 +21,13 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 
+import 'support/real_fonts.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
+  setUpAll(() async {
+    await loadRealFonts();
     SharedPreferences.setMockInitialValues({});
     GoogleFonts.config.allowRuntimeFetching = false;
   });
@@ -178,7 +181,7 @@ void main() {
     return first;
   }
 
-  testWidgets('390px: the star sits on the picture and takes no width from a 99,999 price', (
+  testWidgets('390px: the star sits in the corner and takes no width from a 99,999 price', (
     tester,
   ) async {
     late ProductRow first;
@@ -192,29 +195,24 @@ void main() {
       (db, cart, products) async {
         final price = find.text(baht(99999));
         expect(price, findsOneWidget);
-        // Since the picture card (owner 2026-10-10) the price has a line of
-        // its own: it may use the card's whole text width (card − 2 × 10 px
-        // padding), and no star or count shares that line.
         final card = tester.getRect(
-          find.byKey(Key('pos-card-image-${first.id}')),
+          find.byKey(Key('pos-card-${first.id}')),
         );
+        // Not made smaller to fit.
         expect(
-          tester
-              .renderObject<RenderBox>(
-                find.ancestor(of: price, matching: find.byType(FittedBox)),
-              )
-              .constraints
-              .maxWidth,
-          closeTo(card.width - 20, 0.5),
+          tester.getSize(
+            find.ancestor(of: price, matching: find.byType(FittedBox)),
+          ),
+          tester.getSize(price),
         );
-        // The 40 px star is on the picture, never over the card's text.
+        // The star is in the corner, never over the price or the part number.
         final star = tester.getRect(find.byKey(Key('fav-star-${first.id}')));
         expect(card.contains(star.topLeft) && card.contains(star.bottomRight - const Offset(1, 1)),
             isTrue);
         final partNo = tester.getRect(find.text(first.partNo).first);
         expect(star.bottom, lessThanOrEqualTo(partNo.top));
-        expect(star.width, greaterThanOrEqualTo(40));
-        expect(star.height, greaterThanOrEqualTo(40));
+        expect(star.width, greaterThanOrEqualTo(48));
+        expect(star.height, greaterThanOrEqualTo(48));
       },
     );
   });

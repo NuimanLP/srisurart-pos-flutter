@@ -3103,5 +3103,65 @@ describe('POST /sync/push (e2e)', () => {
       expect(res.body.data).toEqual({ serverHasRow: false });
     });
   });
-});
 
+  describe('a part deleted in the office while the till was offline', () => {
+    const P = testId('p_gone');
+    const bill = (sale: string, qty: number) => ({
+      id: testId(sale), date: new Date().toISOString(), subtotal: `${qty * 100}.00`, discount: '0.00', total: `${qty * 100}.00`,
+      paymentMethod: 'เงินสด', items: [{ lineNo: 1, productId: P, partNo: 'GONE-1', name: 'g', qty, price: '100.00' }],
+    });
+    const op = (sale: string, qty: number) => ({
+      opId: testId(`op_${sale}`), idempotencyKey: `k_${sale}`, type: 'sale.create', payload: bill(sale, qty),
+    });
+    const ledger = () => admin.query(
+      `SELECT type, delta, stock_after FROM movements WHERE tenant_id = $1::uuid AND product_id = $2 ORDER BY id`, [TENANT, P],
+    );
+    const part = async () => (await admin.query(
+      `SELECT stock, deleted_at IS NOT NULL AS deleted FROM products WHERE tenant_id = $1::uuid AND id = $2`, [TENANT, P],
+    ))[0];
+    const deletedWith = async (stock: number) => {
+      await seedOpenShift(admin, TENANT, fixture.posDeviceId);
+      await seedProduct(admin, TENANT, { id: P, partNo: 'GONE-1', name: 'g', price: 100, cost: 40, stock });
+      await admin.query(`UPDATE products SET deleted_at = now() WHERE tenant_id = $1::uuid AND id = $2`, [TENANT, P]);
+    };
+
+    it('its bill is taken, the part stays deleted', async () => {
+      await deletedWith(5);
+      const res = await push({ outboxRemaining: 1, ops: [op('s_gone', 2)] });
+      expect(res.body.data.results).toMatchObject([
+        { status: 'applied', response: { total: '200.00', products: [{ id: P, stock: 3 }], items: [{ costAtSale: '40.00' }] } },
+      ]);
+      expect(await part()).toEqual({ stock: 3, deleted: true });
+      expect(await ledger()).toEqual([{ type: 'sale', delta: -2, stock_after: 3 }]);
+    });
+
+    it('also when its stock was set to 0 first: the missing pieces are put on record, nobody could add them by hand', async () => {
+      await deletedWith(1);
+      const res = await push({ outboxRemaining: 1, ops: [op('s_gone', 3)] });
+      expect(res.body.data.results).toMatchObject([{ status: 'applied', response: { products: [{ id: P, stock: 0 }] } }]);
+      expect(await part()).toEqual({ stock: 0, deleted: true });
+      expect(await ledger()).toEqual([
+        { type: 'adjustment-in', delta: 2, stock_after: 3 },
+        { type: 'sale', delta: -3, stock_after: 0 },
+      ]);
+    });
+
+    it('a part still on sale is refused as before when it is short', async () => {
+      await deletedWith(1);
+      await admin.query(`UPDATE products SET deleted_at = NULL WHERE tenant_id = $1::uuid AND id = $2`, [TENANT, P]);
+      const res = await push({ outboxRemaining: 1, ops: [op('s_gone', 3)] });
+      expect(res.body.data.results).toMatchObject([{ status: 'rejected', code: 'INSUFFICIENT_STOCK' }]);
+      expect(await ledger()).toEqual([]);
+    });
+
+    it('sold online it is still refused', async () => {
+      await deletedWith(5);
+      const { date: _date, ...body } = bill('s_gone', 1);
+      const res = await request(app.getHttpServer()).post('/api/v1/sales')
+        .set('Authorization', `Bearer ${accessToken({ tenantId: TENANT, userId: fixture.userId, role: 'owner', deviceId: fixture.posDeviceId, deviceRole: 'pos' })}`)
+        .set('Idempotency-Key', 'k_online_gone').send(body);
+      expect([res.status, res.body.error.code]).toEqual([409, 'INSUFFICIENT_STOCK']);
+      expect(await part()).toEqual({ stock: 5, deleted: true });
+    });
+  });
+});

@@ -73,11 +73,11 @@ class BarcodeScanButton extends StatelessWidget {
         excludeFromSemantics: true,
         child: const Icon(
           Icons.photo_camera_outlined,
-          size: 22,
+          size: 26,
           semanticLabel: scanTooltip,
         ),
       ),
-      color: AppColors.orange,
+      color: Theme.of(context).colorScheme.onSurface,
       visualDensity: VisualDensity.standard,
       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.padded),

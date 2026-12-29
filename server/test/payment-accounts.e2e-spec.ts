@@ -475,7 +475,7 @@ describe('payment accounts (e2e)', () => {
       const account = promptpay();
       await create(account);
       for (const paymentMethod of ['เงินสด', 'เครดิตช่าง']) {
-        const res = await sell(saleBody({ paymentMethod, paymentAccountId: account.id }));
+        const res = await sell(saleBody({ paymentMethod, mechanicId: testId('m1'), paymentAccountId: account.id }));
         expect(res.status).toBe(400);
         expect(res.body.error.message).toMatch(/paymentAccountId is only allowed/);
       }

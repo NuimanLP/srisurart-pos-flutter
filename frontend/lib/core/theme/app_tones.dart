@@ -1,6 +1,6 @@
 // AppTones — text colours that reach 4.5:1 on every surface of their own theme.
 //
-// One fixed colour cannot do that on both the cream page and the dark navy
+// One fixed colour cannot do that on both the grey page and the dark navy
 // one, so text takes its colour from here, not straight from AppColors:
 //
 //   Text('…', style: TextStyle(color: AppTones.of(context).muted))
@@ -20,6 +20,7 @@ class AppTones {
     required this.action,
     required this.onAction,
     required this.disabledFill,
+    required this.quiet,
   });
 
   /// Secondary text: labels, part numbers, timestamps, hints.
@@ -43,6 +44,10 @@ class AppTones {
   /// so it never stands out more than an enabled one.
   final Color disabledFill;
 
+  /// Fill of a quiet button or block, see-through: it shows on the page and on
+  /// a sheet alike.
+  final Color quiet;
+
   static const light = AppTones._(
     muted: AppColors.gray500,
     success: AppColors.forestGreen,
@@ -51,6 +56,7 @@ class AppTones {
     action: AppColors.action,
     onAction: AppColors.white,
     disabledFill: AppColors.gray200,
+    quiet: Color(0x120B2444),
   );
 
   static const dark = AppTones._(
@@ -61,6 +67,7 @@ class AppTones {
     action: Color(0xFFFF9A5C),
     onAction: AppColors.navyDeep,
     disabledFill: AppColors.navyLight,
+    quiet: Color(0x1FFFFFFF),
   );
 
   static AppTones of(BuildContext context) =>

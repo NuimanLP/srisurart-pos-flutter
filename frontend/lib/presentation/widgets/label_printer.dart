@@ -15,10 +15,12 @@ import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/settings_repository.dart';
+import 'search_field.dart';
 
 // Fixed brand hexes used on the white printed label (parity with the JSX).
 const _navyLabel = Color(0xFF0B2444);
@@ -459,19 +461,13 @@ class _LabelPrinterState extends State<LabelPrinter> {
                       .map((p) => p.id)
                       .toSet(),
                 ),
-                color: AppTones.of(context).warning,
               ),
             ],
           ),
           const SizedBox(height: 8),
           TextField(
             key: const Key('label-printer-search'),
-            decoration: const InputDecoration(
-              isDense: true,
-              hintText: 'ค้นหา ชื่อ / รหัส…',
-              prefixIcon: Icon(Icons.search, size: 20),
-              border: OutlineInputBorder(),
-            ),
+            decoration: searchDecoration(context, hint: 'ค้นหา ชื่อ / รหัส…'),
             onChanged: (v) => setState(() => _query = v),
           ),
           const SizedBox(height: 8),
@@ -508,20 +504,12 @@ class _LabelPrinterState extends State<LabelPrinter> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                p.name,
+                                p.nameTH.isNotEmpty ? p.nameTH : p.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
+                                style: AppType.name,
                               ),
-                              Text(
-                                p.partNo,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: AppTones.of(context).muted,
-                                ),
-                              ),
+                              Text(p.partNo, style: AppType.partNo),
                             ],
                           ),
                         ),
@@ -578,7 +566,7 @@ class _LabelPrinterState extends State<LabelPrinter> {
 
   Widget _previewCol(ThemeData theme, List<ProductRow> printProducts) {
     return Container(
-      color: theme.colorScheme.surfaceContainerLowest,
+      color: AppTones.of(context).quiet,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -636,18 +624,13 @@ class _LabelPrinterState extends State<LabelPrinter> {
     ),
   );
 
-  Widget _selChip(String label, VoidCallback onTap, {Color? color}) {
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: color,
-        side: color != null ? BorderSide(color: color) : null,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        minimumSize: const Size(0, 32),
-      ),
-      onPressed: onTap,
-      child: Text(label, style: const TextStyle(fontSize: 13)),
-    );
-  }
+  Widget _selChip(String label, VoidCallback onTap) => OutlinedButton(
+    style: OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+    ),
+    onPressed: onTap,
+    child: Text(label),
+  );
 }
 
 // On-screen preview label (parity with ShelfLabel in the JSX).

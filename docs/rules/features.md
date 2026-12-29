@@ -77,12 +77,12 @@
   any camera permission prompt. The iOS `NSCameraUsageDescription` is one key shared with sale photos
   (`ใช้กล้องเพื่อสแกนบาร์โค้ดและถ่ายรูปหลักฐานสินค้า`, `agent ร่าง`).
 - **Supplier-first tab (owner request 2026-10-12, PR #703; plan + as-built `docs/research/supplier-first-plan-2026-10-12.md`):**
-  Products → `ซัพพลายเออร์` opens on `ตามซัพฯ` (supplier list → that supplier's products); the old per-product view stays behind
+  Products → `งานสต็อก` → `ซัพพลายเออร์` opens on `ตามซัพฯ` (supplier list → that supplier's products); the old per-product view stays behind
   `ตามสินค้า`. Code lives in `products_suppliers_tab.part.dart` (a `part` of `products_screen.dart`). A "supplier" is the group
   of `Suppliers` quote rows by `supplierKey()` (`core/utils/supplier_name.dart`, trim + lower-case) — the **same key** the
   create-PO dialog uses; no supplier entity, no schema change (rename/merge and contact details are "later"). Cheapest =
   integer-satang `cost + freight`, compared only against **other** suppliers. 🔴 **One stock rule: `stockLevel()`**
-  (`low_stock_alert.dart`; out = `stock <= 0`, low = `stock <= minStock`) — the Stock tab, `lowStockBuckets` and the PO
+  (`low_stock_alert.dart`; out = `stock <= 0`, low = `stock <= minStock`) — the stock list, `lowStockBuckets` and the PO
   dialog's low-stock list all use it; never inline `stock <= minStock` in new code. `สร้างใบสั่งซื้อ (n)` passes a `PoPrefill`
   **class** via go_router `extra` (never a String/Map — it would be serialised into history and reopen on back). Writes keep
   the API-build rules (Degraded refused at press, `_busy`, no local write, dialog keeps values on error, add body byte-stable
@@ -131,6 +131,9 @@
   🔴 **Every import (platform + owner) must raise `doc_counters` from the imported RC/CN/PO/QT/CP numbers**
   (`GREATEST`; legacy-random numbers skipped; a `device_no` the tenant lacks is skipped and reported as
   `docCounterSkippedDevices`) — without it the first new sale collides (`409 RECEIPT_NO_CONFLICT`).
+  🔴 **A new column of a shop table goes into `tenant-snapshot.ts` and `tenant-import.service.ts` in the same
+  PR**: `backup-every-column.e2e-spec.ts` is red until it does, or until it is on that test's list with the
+  reason why a backup does not carry it. New keys are optional: a backup from before them must still go in.
   🔴 The pre-import copy (`/app/exports/<tenant>/pre-import/<jobId>.json`, `exports` volume) is **never
   auto-deleted** (PDPA — retention is the owner's call) and lives only on the VM disk (outside `/opt/pos/backups`, so the PC backup pull, #363, does not copy it).
   Known limits: other devices keep stale rows after a replace (clear site data); shifts, drawer entries,

@@ -753,6 +753,7 @@ describe('POST /sales (e2e)', () => {
     const credit = await post(
       bill([{ productId: testId('p1'), name: 'Oil Filter', qty: 1, price: '85.00' }], {
         paymentMethod: 'เครดิตช่าง',
+        mechanicId: await seedMechanic(admin, TENANT, { id: testId('m1'), code: 'M001', name: 'm', creditLimit: 1000 }),
       }),
     );
     expect(credit.status).toBe(201);

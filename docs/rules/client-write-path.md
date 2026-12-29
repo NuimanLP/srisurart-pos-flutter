@@ -88,6 +88,10 @@
   (`server/src/common/unstorable-input.ts`): SQLSTATE classes 22 and 23 but not 23505. 🔴 Everything
   else (deadlock, timeout, lost connection, a bug of ours) stays `retry`: a wrong "final" loses a sale.
   A NUL character is dropped from bills, credit notes and queued ops (`withoutNul`), refused elsewhere.
+- **A queued bill for a part deleted meanwhile is taken** (`SalesService.lockProducts`, `coverDeleted`): the
+  goods and the money have changed hands. The part stays deleted; pieces beyond its stock go on record as
+  an `adjustment-in` first, because nobody can correct the stock of a deleted part. Online it is refused.
+- **A `เครดิตช่าง` bill must name its mechanic** (`parseSaleParty`): sales, quote conversion and queued bills.
 - **A refund with no verdict keeps one note id per BILL**, whatever the cashier changes
   before pressing again (method, reason, goods); the `Idempotency-Key` goes with the body.
   The server then answers `409 CLIENT_ID_REUSED` instead of making a second note, and the
