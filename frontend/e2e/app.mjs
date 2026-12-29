@@ -73,6 +73,9 @@ export async function logIn(page, shop) {
 }
 
 // ── the sell screen ──
+/** How many products the stock page counts. */
+export const seeProducts = (page, count) => see(page, `ทั้งหมด ${count.toLocaleString('en-US')} `);
+
 /** The products are there, [left] of one of them. */
 export const seeStock = (page, left, timeout) => see(page, ` ${left} เหลือ`, timeout);
 
@@ -144,8 +147,12 @@ export async function pickCustomer(page, name) {
 /** Gives back one piece of the first line of the only bill. */
 export async function returnOnePiece(page) {
   await goTo(page, '/returns');
-  await button(page, /RC01-/).click();
-  await see(page, /เลือกรายการที่จะคืน/);
+  // A row of a table is no button; a finger lands on it all the same.
+  const bill = page.getByRole('cell', { name: /RC01-/ });
+  await bill.waitFor();
+  const box = await bill.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await see(page, 'คืนเงินทั้งสิ้น');
   await page.getByRole('button', { name: '+', exact: true }).first().click();
   await button(page, /^คืน 1 รายการ/).click();
   await button(page, 'ตกลง').click();
