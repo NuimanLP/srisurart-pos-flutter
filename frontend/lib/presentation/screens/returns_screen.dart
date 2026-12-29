@@ -405,17 +405,7 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
   void _toast(String msg) {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(msg),
-          // Over the list: the buttons of the open bill are at the bottom, and
-          // after a lost answer they are pressed again.
-          behavior: showsSidePane(context) ? SnackBarBehavior.floating : null,
-          margin: showsSidePane(context)
-              ? const EdgeInsets.fromLTRB(14, 0, sidePaneWidth + 28, 14)
-              : null,
-        ),
-      );
+      ..showSnackBar(listSnackBar(context, msg));
   }
 
   /// Pairs the freshly-created ReturnRow with the line inputs used (the row

@@ -65,7 +65,7 @@ const List<NavPlace> navPlaces = [
   NavPlace(Icons.receipt_long_outlined, 'บิล', [
     NavScreen(AppRoutes.bills, 'บิลทั้งหมด', ownControls: true),
     NavScreen(AppRoutes.returns, 'คืนสินค้า', ownControls: true),
-    NavScreen(AppRoutes.quotes, 'ใบเสนอราคา'),
+    NavScreen(AppRoutes.quotes, 'ใบเสนอราคา', ownControls: true),
   ]),
   // agent ร่าง — owner approval
   NavPlace(Icons.inventory_2_outlined, 'สินค้า', [

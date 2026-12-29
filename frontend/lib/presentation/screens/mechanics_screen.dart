@@ -725,19 +725,6 @@ class _DetailPanel extends StatelessWidget {
     final bal = m.creditBalance;
     final lim = m.creditLimit;
     final over = _overLimit(m);
-    Widget stat(String label, double value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Expanded(child: QuietText(label)),
-          Text(
-            baht(value),
-            style: AppType.second.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
-    );
-
     return SidePane(
       title: _nameOf(m),
       subtitle: [
@@ -798,9 +785,9 @@ class _DetailPanel extends StatelessWidget {
               child: Text(m.note!, style: AppType.second),
             ),
           const SizedBox(height: 14),
-          stat('ยอดซื้อสะสม', m.totalSales),
-          stat('ลดให้ช่าง', m.totalCredit),
-          stat('ส่วนต่างช่าง', m.totalMarkup),
+          PaneRow('ยอดซื้อสะสม', baht(m.totalSales)),
+          PaneRow('ลดให้ช่าง', baht(m.totalCredit)),
+          PaneRow('ส่วนต่างช่าง', baht(m.totalMarkup)),
           const SizedBox(height: 14),
           _AccountHistory(
             mechanic: m,

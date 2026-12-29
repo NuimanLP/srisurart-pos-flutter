@@ -25,6 +25,19 @@ const double sidePaneWidth = 420;
 bool showsSidePane(BuildContext context) =>
     MediaQuery.sizeOf(context).width >= 900;
 
+/// A message that stays over the list: the buttons of the open row are at the
+/// bottom, and after an error they are pressed again.
+SnackBar listSnackBar(BuildContext context, String message) {
+  final wide = showsSidePane(context);
+  return SnackBar(
+    content: Text(message),
+    behavior: wide ? SnackBarBehavior.floating : null,
+    margin: wide
+        ? const EdgeInsets.fromLTRB(14, 0, sidePaneWidth + 28, 14)
+        : null,
+  );
+}
+
 class ListPage extends StatelessWidget {
   const ListPage({
     super.key,
@@ -423,6 +436,60 @@ class PaneBody extends StatelessWidget {
             child: footer,
           ),
         ),
+      ],
+    ),
+  );
+}
+
+/// "ลูกค้า ........ สมชาย" in a [SidePane].
+class PaneRow extends StatelessWidget {
+  const PaneRow(this.label, this.value, {super.key});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        QuietText(label),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: AppType.second.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// One product on a paper, as on the sell bill.
+class PaneLine extends StatelessWidget {
+  const PaneLine(this.name, {super.key, this.under = const [], this.amount});
+
+  final String name;
+  final List<Widget> under;
+  final String? amount;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Text(name, style: AppType.name), ...under],
+          ),
+        ),
+        if (amount != null) Text(amount!, style: AppType.amount),
       ],
     ),
   );

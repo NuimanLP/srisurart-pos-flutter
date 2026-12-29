@@ -313,23 +313,6 @@ class _CustomerDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = customer;
-    Widget row(String label, String value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 16,
-        children: [
-          QuietText(label),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: AppType.second.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
     return SidePane(
       title: _nameOf(c),
       subtitle: [
@@ -343,10 +326,10 @@ class _CustomerDetail extends StatelessWidget {
         children: [
           PaneTotal('ยอดซื้อรวม', baht(c.totalSpend)),
           const SizedBox(height: 8),
-          row('จำนวนบิล', thaiInt(billCount)),
-          row('แต้ม', thaiInt(c.points)),
-          if ((c.phone ?? '').isNotEmpty) row('เบอร์โทร', c.phone!),
-          if ((c.address ?? '').isNotEmpty) row('ที่อยู่', c.address!),
+          PaneRow('จำนวนบิล', thaiInt(billCount)),
+          PaneRow('แต้ม', thaiInt(c.points)),
+          if ((c.phone ?? '').isNotEmpty) PaneRow('เบอร์โทร', c.phone!),
+          if ((c.address ?? '').isNotEmpty) PaneRow('ที่อยู่', c.address!),
           const SizedBox(height: 14),
           AppButton.secondary(
             label: 'แก้ไข',

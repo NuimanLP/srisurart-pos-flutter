@@ -357,24 +357,6 @@ class _BillDetail extends StatelessWidget {
     final s = entry.bill.sale;
     final marks = _marks(entry);
 
-    Widget row(String label, String value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          QuietText(label),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: AppType.second.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-
     return SidePane(
       title: s.receiptNo,
       subtitle: '${thaiDateTime(s.date)} · ${s.paymentMethod}',
@@ -385,8 +367,8 @@ class _BillDetail extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (s.discount > 0) ...[
-              row('ยอดรวม', baht(s.subtotal)),
-              row('ส่วนลด', '-${baht(s.discount)}'),
+              PaneRow('ยอดรวม', baht(s.subtotal)),
+              PaneRow('ส่วนลด', '-${baht(s.discount)}'),
             ],
             PaneTotal('รวมทั้งสิ้น', baht(s.total)),
             const SizedBox(height: 10),
@@ -410,11 +392,11 @@ class _BillDetail extends StatelessWidget {
             ),
           if (s.voided && (s.voidReason ?? '').isNotEmpty)
             // agent ร่าง — owner approval
-            row('เหตุผลที่ยกเลิก', s.voidReason!),
+            PaneRow('เหตุผลที่ยกเลิก', s.voidReason!),
           if ((s.customerName ?? '').trim().isNotEmpty)
-            row('ลูกค้า', s.customerName!.trim()),
+            PaneRow('ลูกค้า', s.customerName!.trim()),
           if ((s.mechanicName ?? '').trim().isNotEmpty)
-            row('ช่าง', s.mechanicName!.trim()),
+            PaneRow('ช่าง', s.mechanicName!.trim()),
           for (final (i, it) in entry.bill.items.indexed) ...[
             if (i > 0) const Divider(),
             _line(tones, it),
@@ -430,33 +412,21 @@ class _BillDetail extends StatelessWidget {
       if ((it.nameTH ?? '').trim().isNotEmpty) it.nameTH!.trim(),
       if ((it.partNo ?? '').trim().isNotEmpty) it.partNo!.trim(),
     ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 12,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(it.name, style: AppType.name),
-                if (under.isNotEmpty) QuietText(under, maxLines: 2),
-                Text('${it.qty} x ${baht(it.price)}', style: AppType.second),
-                if (back > 0)
-                  Text(
-                    'คืนแล้ว $back', // agent ร่าง — owner approval
-                    style: AppType.second.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: tones.warning,
-                    ),
-                  ),
-              ],
+    return PaneLine(
+      it.name,
+      amount: baht(it.qty * it.price),
+      under: [
+        if (under.isNotEmpty) QuietText(under, maxLines: 2),
+        Text('${it.qty} x ${baht(it.price)}', style: AppType.second),
+        if (back > 0)
+          Text(
+            'คืนแล้ว $back', // agent ร่าง — owner approval
+            style: AppType.second.copyWith(
+              fontWeight: FontWeight.w700,
+              color: tones.warning,
             ),
           ),
-          Text(baht(it.qty * it.price), style: AppType.amount),
-        ],
-      ),
+      ],
     );
   }
 }
