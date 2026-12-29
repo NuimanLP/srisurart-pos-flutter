@@ -151,7 +151,13 @@ void main() {
       expect(find.text('ดูข้อมูลที่ส่ง'), findsNWidgets(2));
       await tester.tap(find.text('ดูข้อมูลที่ส่ง').first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('"total": "500.00"'), findsOneWidget);
+      final sent = find.textContaining('"total": "500.00"');
+      expect(sent, findsOneWidget);
+      // Names in Thai are in it.
+      expect(
+        tester.widget<Text>(sent).style!.fontFamilyFallback,
+        contains('Sarabun'),
+      );
     });
 
     testWidgets('resend button calls syncFacade.resend', (tester) async {

@@ -102,7 +102,11 @@ Future<void> _showSavedFileDialog(
                 const SizedBox(height: 8),
                 SelectableText(
                   path,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontFamilyFallback: ['Sarabun'],
+                    fontSize: 14,
+                  ),
                 ),
               ],
       ),

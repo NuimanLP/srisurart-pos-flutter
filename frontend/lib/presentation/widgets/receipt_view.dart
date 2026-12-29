@@ -430,7 +430,9 @@ class ReceiptView extends StatelessWidget {
 
     const mono = TextStyle(
       fontFamily: 'monospace',
-      fontFamilyFallback: ['Courier New', 'Courier'],
+      // Last, the app's own: the others have no Thai, and a till that reaches
+      // only its server cannot fetch a font that has.
+      fontFamilyFallback: ['Courier New', 'Courier', 'Sarabun'],
       fontSize: 11,
       color: Color(0xFF111111),
       height: 1.5,
