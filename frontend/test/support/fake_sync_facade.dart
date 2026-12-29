@@ -3,6 +3,7 @@
 // without requiring real outbox_ops or network connectivity.
 
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
 
 class FakeSyncFacade implements SyncFacade {
@@ -90,6 +91,13 @@ class FakeSyncFacade implements SyncFacade {
 
   @override
   Stream<int> get outboxRemaining => _outboxRemainingStream;
+
+  @override
+  final ValueNotifier<List<CreditNotDeducted>> creditNotDeducted =
+      ValueNotifier(const []);
+
+  @override
+  void creditNotDeductedRead() => creditNotDeducted.value = const [];
 
   @override
   Future<void> resend(String opId) async {

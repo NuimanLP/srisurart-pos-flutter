@@ -423,8 +423,8 @@ void main() {
         expect(payload['paymentMethod'], 'เครดิตช่าง');
 
         // Dismiss receipt dialog if open
-        if (find.text('ปิด').evaluate().isNotEmpty) {
-          await tester.tap(find.text('ปิด'));
+        if (find.text('บิลต่อไป').evaluate().isNotEmpty) {
+          await tester.tap(find.text('บิลต่อไป'));
           await tester.pumpAndSettle();
         }
         await Future<void>.delayed(const Duration(milliseconds: 200));

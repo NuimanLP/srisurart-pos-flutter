@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier;
 import 'package:http/http.dart' as http;
 
 import '../../core/network/api_client.dart';
@@ -262,6 +264,35 @@ class SyncService implements SyncFacade {
   @override
   Stream<int> get outboxRemaining => _outboxRemainingStream;
 
+  final _creditNotDeducted = ValueNotifier<List<CreditNotDeducted>>(const []);
+
+  @override
+  ValueListenable<List<CreditNotDeducted>> get creditNotDeducted =>
+      _creditNotDeducted;
+
+  @override
+  void creditNotDeductedRead() => _creditNotDeducted.value = const [];
+
+  /// [answer] is the server's to a credit note or a void, online or pushed. A
+  /// server that does not know the field says nothing, and neither does the till.
+  Future<void> tellCreditNotDeducted(Map<String, dynamic>? answer) async {
+    if (answer == null) return;
+    final amount = double.tryParse('${answer['creditNotDeducted']}') ?? 0;
+    if (amount <= 0) return;
+    final bill = await (db.select(
+      db.sales,
+    )..where((t) => t.id.equals('${answer['saleId']}'))).getSingleOrNull();
+    if (_isDisposed) return;
+    _creditNotDeducted.value = [
+      ..._creditNotDeducted.value,
+      CreditNotDeducted(
+        receiptNo: bill?.receiptNo ?? '${answer['receiptNo'] ?? '-'}',
+        mechanicName: bill?.mechanicName,
+        amount: amount,
+      ),
+    ];
+  }
+
   void _setStatus(SyncStatus newStatus) {
     if (_isDisposed) return;
     if (_currentStatus == newStatus) return;
@@ -480,6 +511,7 @@ class SyncService implements SyncFacade {
                   .go();
               await AppliedEffects.forget(db, opId);
             });
+            await tellCreditNotDeducted(resp);
           } else if (status == 'rejected') {
             final code = r['code'] as String?;
             final msg = r['message'] as String?;
@@ -1413,5 +1445,6 @@ class SyncService implements SyncFacade {
     _statusController.close();
     _needsOwnerController.close();
     _outboxRemainingController.close();
+    _creditNotDeducted.dispose();
   }
 }

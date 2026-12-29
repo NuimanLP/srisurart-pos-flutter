@@ -202,6 +202,7 @@ class ApiReturnsRepository implements ReturnsRepository {
       if (figures.withheld) unawaited(syncService?.pull());
       // Closed only after the cache agrees — same rule as the sale path.
       _close(input, id);
+      await syncService?.tellCreditNotDeducted(res);
       return row;
     });
   }

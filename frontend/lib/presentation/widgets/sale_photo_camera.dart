@@ -23,6 +23,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import 'icon_in_text.dart';
 import 'photo_camera_session.dart';
 
 const _title = 'ถ่ายรูป';
@@ -223,8 +224,14 @@ class _SalePhotoCameraViewState extends State<SalePhotoCameraView> {
           if (_shotError != null || c != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Text(
-                _shotError ?? widget.hint ?? _hint(widget.limit),
+              child: Text.rich(
+                iconInText(
+                  _shotError ?? widget.hint ?? _hint(widget.limit),
+                  '✕',
+                  Icons.close,
+                  size: 16,
+                  color: AppColors.gray300,
+                ),
                 key: const Key('sale-camera-hint'),
                 textAlign: TextAlign.center,
                 maxLines: 2,

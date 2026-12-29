@@ -267,6 +267,47 @@ void main() {
     expect(kind.labelTh, 'สินค้าใหม่ที่พนักงานเพิ่ม');
   });
 
+  testWidgets('credit_not_deducted: bill, mechanic and money in words', (
+    tester,
+  ) async {
+    ReviewItem item(String id, String? cnNo) => ReviewItem(
+      id: id,
+      kind: ReviewItemKind.fromString('credit_not_deducted'),
+      refId: 'uuid-$id',
+      details: {
+        'mechanicId': 'uuid-m',
+        'mechanicName': 'ช่างนิด',
+        'receiptNo': 'RC-$id',
+        'saleId': 'uuid-s',
+        'cnNo': cnNo,
+        'amount': '1000.00',
+        'notDeducted': '800.00',
+      },
+      createdAt: DateTime(2026, 12, 29),
+    );
+    fakeReviewItemsRepo.items = [item('1', 'CN-1'), item('2', null)];
+    await tester.pumpWidget(
+      buildTestWidget(
+        child: const OwnerReviewScreen(),
+        syncFacade: fakeSyncFacade,
+        reviewItemsRepo: fakeReviewItemsRepo,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('รอตรวจ'));
+    await tester.pumpAndSettle();
+    expect(find.text('หักจากเครดิตช่างได้ไม่ครบ'), findsNWidgets(2));
+    expect(find.text('บิล: RC-1'), findsOneWidget);
+    expect(find.text('ใบลดหนี้: CN-1 ฿1,000.00'), findsOneWidget);
+    expect(find.text('ยกเลิกบิล: ฿1,000.00'), findsOneWidget);
+    expect(find.text('ช่าง: ช่างนิด'), findsNWidgets(2));
+    expect(
+      find.text('หักไม่ได้ ต้องคืนเงินให้ช่าง: ฿800.00'),
+      findsNWidgets(2),
+    );
+    expect(find.textContaining('uuid'), findsNothing);
+  });
+
   group('OwnerReviewScreen - Tab 2 (รอตรวจ)', () {
     testWidgets('loads and renders review items and handles markReviewed',
         (tester) async {

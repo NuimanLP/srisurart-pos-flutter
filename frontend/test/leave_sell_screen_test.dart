@@ -178,7 +178,7 @@ void main() {
             await confirmPayment(tester);
             await pumpUntil(tester, () => cart.state.isEmpty);
             await pumpQuiet(tester);
-            await tester.tap(find.text('ปิด').last);
+            await tester.tap(find.text('บิลต่อไป').last);
           case 'parked':
             bill(tester).onPark();
           case 'cleared':
