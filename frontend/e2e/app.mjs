@@ -17,15 +17,16 @@ const enableSemantics = () => {
 
 export const button = (page, name) => page.getByRole('button', { name }).last();
 
-/** All words on the screen. */
+/** All words on the screen, one space between them. */
 export const words = (page) =>
   page.evaluate(() => {
     const own = (e) =>
       e.getAttribute('aria-label') ||
       [...e.childNodes].filter((n) => n.nodeType === 3 || n.tagName === 'SPAN').map((n) => n.textContent).join('');
-    return [...document.querySelectorAll('flt-semantics, flt-semantics input')].map(own).filter(Boolean).join('\n');
+    return [...document.querySelectorAll('flt-semantics, flt-semantics input')].map(own).join(' ').replace(/\s+/g, ' ');
   });
 
+/** [what]: the words themselves, or a pattern. */
 export const see = (page, what, timeout = 30_000) =>
   expect.poll(() => words(page), { timeout, message: `on the screen: ${what}` }).toMatch(what);
 
@@ -72,14 +73,14 @@ export async function logIn(page, shop) {
 }
 
 // ── the sell screen ──
-/** The products are there, [left] of the first ones. */
-export const seeStock = (page, left, timeout) => see(page, new RegExp(`คงเหลือ ${left}\\b|\\b${left}\\s*เหลือ`), timeout);
+/** The products are there, [left] of one of them. */
+export const seeStock = (page, left, timeout) => see(page, ` ${left} เหลือ`, timeout);
 
 /** Pieces on the bill, 0 when it is empty, null when no bill is on the screen. */
 export async function pieces(page) {
   const all = await words(page);
   if (all.includes('ยังไม่มีสินค้า')) return 0;
-  const found = /(?:รวม|·) (\d+) ชิ้น/.exec(all);
+  const found = /รวม (\d+) ชิ้น/.exec(all);
   return found && Number(found[1]);
 }
 
@@ -133,8 +134,10 @@ export async function discount(page, baht) {
 }
 export async function pickCustomer(page, name) {
   await button(page, 'ลูกค้า').click();
-  await button(page, new RegExp(name)).click();
-  await see(page, new RegExp(`ลูกค้า[^]*${name}`));
+  await see(page, 'ค้นหาลูกค้า');
+  await button(page, name).click();
+  await expect.poll(() => words(page), 'the picker is closed').not.toContain('ค้นหาลูกค้า');
+  await see(page, name);
 }
 
 // ── returns ──
