@@ -2,13 +2,14 @@ import type { AiConfig } from '../config/config.js';
 import { suggestionPrompt, suggestionSchema } from './product-suggestion.js';
 
 /**
- * One `generateContent` call to Google. This exact request was checked against the real API on
- * 2026-12-26, with no category up to the maximum of 60. Reference:
+ * One `generateContent` call to Google, whatever the number of photos. With one photo and without
+ * `compat` this request was checked against the real API on 2026-12-26, with no category up to the
+ * maximum of 60. Reference:
  * https://aistudio.google.com/api-reference/generate-content
  */
 export function askGemini(
   ai: AiConfig,
-  jpeg: Buffer,
+  jpegs: Buffer[],
   categories: string[],
   signal: AbortSignal,
 ): Promise<Response> {
@@ -26,7 +27,9 @@ export function askGemini(
         {
           role: 'user',
           parts: [
-            { inlineData: { mimeType: 'image/jpeg', data: jpeg.toString('base64') } },
+            ...jpegs.map((jpeg) => ({
+              inlineData: { mimeType: 'image/jpeg', data: jpeg.toString('base64') },
+            })),
             { text: 'Fill the form.' },
           ],
         },

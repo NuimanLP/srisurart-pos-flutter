@@ -28,6 +28,13 @@
   The add is sent when redis-queue is back; an API restart in between drops it, so a job may only do
   work that can be late or missing (today: the low-stock log line and the quote purge).
 
+**Tests that ask the running system, so nobody has to remember a list:**
+- `schema.e2e` reads every table's RLS and policy from the catalogue; `cross-tenant-read.e2e` takes every route from the
+  app. A new route with a parameter, or a new list, fails there until it has a line in one of the file's tables.
+- A new row lock needs its case in `both-at-once.e2e` (seen red without the lock). `random-traffic.e2e` sends random
+  parallel traffic and then balances the books in SQL; more of it: `FC_SEED=$RANDOM FC_RUNS=200 pnpm test:e2e random-traffic`.
+- `MUTATION_AREA=<area> pnpm test:mutation` (Stryker, `stryker.config.mjs`) lists the changes no test sees. Weekly, a report, no gate.
+
 **Lock order (money/stock writes):** `sales` → mechanic → products → `doc_counters` →
 customer, with a `shifts` `FOR SHARE` read inserted between the sale and mechanic locks
 on void/return paths. Keep this order in any new write touching more than one of these.

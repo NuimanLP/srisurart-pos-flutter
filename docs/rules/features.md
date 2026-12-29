@@ -89,7 +89,7 @@
   for `PendingWrites`). Owner question open: supplier routes have no role check (any role can edit costs).
 
 - **AI field suggestion + owner review of staff products (2026-12-25, server only; contract `02 §3.2.1`):** `server/src/ai/` sends one
-  photo to Google Gemini when `AI_GEMINI_API_KEY` is set, else to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`), never both
+  photo, or up to 4 of ONE product in one model call (2026-12-29, JSON body), to Google Gemini when `AI_GEMINI_API_KEY` is set, else to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`), never both
   and no fallback; `AI_TIMEOUT_MS` is for both; blank = off, a bad value = off + a boot warning.
   🔴 With Gemini the photo **leaves the shop**: on Google's free tier it may be used to improve Google's products and be seen by human
   reviewers, so staff must not photograph receipts or people. 🔴 The key goes in the `x-goog-api-key` header only, never in a URL, log,
@@ -97,7 +97,11 @@
   names `AI_GEMINI_API_KEY`.
   🔴 Never return a part number or barcode: `part_no`/`barcode` are asked of the model only so `parseSuggestion` can remove them from
   the names. 🔴 Never store or log the photo or the model's text. The model's answer is untrusted; `category` must be one of the shop's
-  own. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
+  own. `compat` (the car) is only what is printed on the box and is always in `unsure`: a wrong car sells a wrong part. Its code filter
+  (`withoutCodes(…, cars)`) is stricter than the names' — do not loosen it. Photos are decoded one after the other through the one image
+  slot, never in parallel (384 MB). 🔴 On this route the JSON body is parsed only for a verified device token; for anyone else
+  `app.setup.ts` drops the `Content-Type`, or Nest's 100 KB parser answers 413 where an expired token needs its 401. Four photos fit
+  `num_ctx` 4096 with `gemma4:12b` (~268 tokens each); measure again before another model. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
   (`product_created`, no `cost`) in the product's transaction — dormant today, because `users.role` can only be `owner`
   (migration `1788652803001`). The Grafana 5xx and p95 alerts and
   their overview panels leave this route out of every part of the expression (`alert-rules.spec.ts`); its own 5xx other than

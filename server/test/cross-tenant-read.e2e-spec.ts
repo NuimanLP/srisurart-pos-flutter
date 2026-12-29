@@ -1,372 +1,420 @@
-import type { INestApplication } from '@nestjs/common';
-import request from 'supertest';
-import type { DataSource } from 'typeorm';
-import type { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RequestMethod, type INestApplication } from '@nestjs/common';
+import { ModulesContainer } from '@nestjs/core';
+import type { Redis } from 'ioredis';
+import sharp from 'sharp';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
 import {
+  accessToken,
   createTestApp,
   resetTenant,
-  accessToken,
-  seedProduct,
+  seedCustomer,
+  seedMechanic,
   seedOpenShift,
+  seedProduct,
+  seedSettings,
   type TenantFixture,
 } from './support/fixture.js';
-import { TENANT_SCOPED_TABLES } from '../src/db/migrations/1788652800001-RowLevelSecurity.js';
-import { testId } from './support/test-ids.js';
 
-describe('Cross-Tenant Data Isolation E2E (DoD line 2, 03_ARCHITECTURE.md §8)', () => {
-  const TENANT_A = '11111111-aaaa-4aaa-8aaa-111111111111';
-  const TENANT_B = '22222222-bbbb-4bbb-8bbb-222222222222';
+// DoD line 2 (03_ARCHITECTURE.md §8): no shop reads or changes another shop's rows.
+//
+// The routes come from the running app, so a new one is tested, or fails here until it is
+// classified in one of the tables below. The database side, table by table, is in
+// `schema.e2e-spec.ts` (policies) and `tenant-isolation-sweep.e2e-spec.ts` (rows).
 
+const A = '11111111-aaaa-4aaa-8aaa-111111111111';
+const B = '22222222-bbbb-4bbb-8bbb-222222222222';
+/** In every name and note of shop B, so that shop A seeing any of them is a leak. */
+const MARK = 'ZZBMARK';
+/** Shop B's one price, and the value of its stock at cost (9 left at 71.30): the reports. */
+const PRICE = '1234.50';
+const STOCK_VALUE = '641.70';
+
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
+type Ids = Record<string, string>;
+interface Request {
+  /** `method /path/:param`, exactly as the app declares it. */
+  route: string;
+  /** Which of `ids` fills each parameter. */
+  params?: Ids;
+  query?: string;
+  body?: (ids: Ids) => object;
+}
+
+/** Open to a caller with no token, on purpose. */
+const PUBLIC = [
+  'get /health/live',
+  'get /health/ready',
+  'get /metrics',
+  'post /auth/token',
+  'post /auth/refresh',
+  'post /auth/change-password',
+  'post /auth/device',
+  'post /platform/auth/token',
+];
+
+/** Answers the same to every shop. */
+const NOTHING_OF_A_SHOP = ['get /ai/status'];
+/** What a list cannot answer without; both name a row of shop B. */
+const LIST_QUERY: Record<string, (ids: Ids) => string> = {
+  'get /reports/closing': (ids) => `&shiftId=${ids.shift}`,
+  'get /reports/product-sales': (ids) => `&productId=${ids.product}`,
+};
+
+/** Another shop's job is a 404 there too: a job needs the worker, which this file does not run. */
+const TESTED_ELSEWHERE: Record<string, string> = {
+  'get /backup/jobs/:id': 'backup.e2e-spec.ts, AC5',
+  'get /backup/jobs/:id/download': "backup.spec.ts, 404s another tenant's job",
+  'get /backup/import/:jobId': "owner-import.e2e-spec.ts, never shows another shop's job",
+};
+
+const PNG = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#c33' } })
+  .png()
+  .toBuffer();
+
+const line = (ids: Ids) => ({
+  lineNo: 1,
+  productId: ids.product,
+  partNo: `${MARK}-P`,
+  name: 'part',
+  qty: 1,
+  price: PRICE,
+});
+const bill = (extra: object) => ({
+  id: randomUUID(),
+  subtotal: PRICE,
+  discount: '0.00',
+  total: PRICE,
+  paymentMethod: 'เงินสด',
+  ...extra,
+});
+
+/** One request per route that names a row. Shop B may make it; shop A, with B's ids, may not. */
+const BY_ID: Request[] = [
+  { route: 'get /customers/:id', params: { id: 'customer' } },
+  { route: 'get /customers/:id/sales', params: { id: 'customer' } },
+  { route: 'patch /customers/:id', params: { id: 'customer' }, body: () => ({ name: 'taken' }) },
+  { route: 'delete /customers/:id', params: { id: 'customer' } },
+  { route: 'get /mechanics/:id', params: { id: 'mechanic' } },
+  { route: 'get /mechanics/:id/sales', params: { id: 'mechanic' } },
+  { route: 'patch /mechanics/:id', params: { id: 'mechanic' }, body: () => ({ name: 'taken' }) },
+  { route: 'delete /mechanics/:id', params: { id: 'mechanicWithoutTab' } },
+  {
+    route: 'post /mechanics/:id/credit-payments',
+    params: { id: 'mechanic' },
+    body: () => ({ amount: '1.00', paymentMethod: 'เงินสด' }),
+  },
+  { route: 'get /products/:id', params: { id: 'product' } },
+  { route: 'get /products/:id/suppliers', params: { id: 'product' } },
+  { route: 'patch /products/:id', params: { id: 'product' }, body: () => ({ name: 'taken' }) },
+  { route: 'delete /products/:id', params: { id: 'product' } },
+  {
+    route: 'post /products/:id/adjust-stock',
+    params: { id: 'product' },
+    body: () => ({ delta: -1, type: 'adjustment-out' }),
+  },
+  { route: 'put /products/:id/image', params: { id: 'product' }, body: () => PNG },
+  { route: 'delete /products/:id/image', params: { id: 'product' } },
+  { route: 'patch /suppliers/:id', params: { id: 'supplier' }, body: () => ({ name: 'taken' }) },
+  { route: 'delete /suppliers/:id', params: { id: 'supplier' } },
+  { route: 'delete /categories/:name', params: { name: 'category' } },
+  { route: 'get /purchase-orders/:id', params: { id: 'po' } },
+  { route: 'post /purchase-orders/:id/receive', params: { id: 'po' } },
+  { route: 'post /purchase-orders/:id/cancel', params: { id: 'po' } },
+  { route: 'delete /purchase-orders/:id', params: { id: 'po' } },
+  { route: 'get /quotes/:id', params: { id: 'quote' } },
+  { route: 'patch /quotes/:id', params: { id: 'quote' }, body: () => ({ notes: 'taken' }) },
+  { route: 'delete /quotes/:id', params: { id: 'quote' } },
+  { route: 'post /quotes/:id/duplicate', params: { id: 'quote' } },
+  {
+    route: 'post /quotes/:id/convert',
+    params: { id: 'quote' },
+    body: () => ({ id: randomUUID(), paymentMethod: 'เงินสด' }),
+  },
+  { route: 'get /sales/:id', params: { id: 'sale' } },
+  { route: 'get /sales/:id/refunded-qty', params: { id: 'sale' } },
+  { route: 'post /sales/:id/void', params: { id: 'sale' }, body: () => ({ reason: 'taken' }) },
+  { route: 'post /sales/:id/settle', params: { id: 'sale' } },
+  { route: 'get /sales/:saleId/photos', params: { saleId: 'sale' } },
+  {
+    route: 'put /sales/:saleId/photos/:photoId',
+    params: { saleId: 'sale', photoId: 'newPhoto' },
+    query: '?takenAt=2026-10-12T07:05:11.000Z&sortOrder=1',
+    body: () => PNG,
+  },
+  {
+    route: 'get /sales/:saleId/photos/:photoId/:variant',
+    params: { saleId: 'sale', photoId: 'photo', variant: 'thumbnail' },
+  },
+  { route: 'delete /parked-sales/:id', params: { id: 'parked' } },
+  {
+    route: 'patch /payment-accounts/:id',
+    params: { id: 'account' },
+    body: () => ({ nickname: 'taken' }),
+  },
+  { route: 'delete /payment-accounts/:id', params: { id: 'account' } },
+  { route: 'post /review-items/:id/reviewed', params: { id: 'review' } },
+  { route: 'post /devices/:id/retire', params: { id: 'spareDevice' } },
+  // Named in the body, not in the path.
+  { route: 'post /sales', body: (ids) => bill({ items: [line(ids)] }) },
+  {
+    route: 'post /returns',
+    body: (ids) => ({ saleId: ids.sale, refundMethod: 'เงินสด', items: [line(ids)] }),
+  },
+];
+
+const storage = mkdtempSync(join(tmpdir(), 'cross-tenant-'));
+const envBefore = {
+  SALE_PHOTOS_DIR: process.env.SALE_PHOTOS_DIR,
+  PRODUCT_IMAGES_DIR: process.env.PRODUCT_IMAGES_DIR,
+};
+process.env.SALE_PHOTOS_DIR = join(storage, 'sale-photos');
+process.env.PRODUCT_IMAGES_DIR = join(storage, 'products');
+
+/** Every `method /path` the app serves. */
+function routesOf(app: INestApplication): string[] {
+  const list = (value: string | string[]) => (Array.isArray(value) ? value : [value]);
+  const routes = new Set<string>();
+  for (const module of app.get(ModulesContainer).values()) {
+    for (const { metatype } of module.controllers.values()) {
+      const controller = metatype as { prototype: Record<string, object> };
+      for (const base of list(Reflect.getMetadata('path', controller) ?? '')) {
+        for (const name of Object.getOwnPropertyNames(controller.prototype)) {
+          const handler = controller.prototype[name]!;
+          if (name === 'constructor' || !Reflect.hasMetadata('path', handler)) continue;
+          const method = RequestMethod[Reflect.getMetadata('method', handler)]!.toLowerCase();
+          for (const sub of list(Reflect.getMetadata('path', handler))) {
+            routes.add(`${method} ${`/${base}/${sub}`.replace(/\/+/g, '/').replace(/(.)\/$/, '$1')}`);
+          }
+        }
+      }
+    }
+  }
+  return [...routes].sort();
+}
+
+describe('Cross-tenant isolation over every route (DoD line 2, 03_ARCHITECTURE.md §8)', () => {
   let app: INestApplication;
-  let ds: DataSource;
   let admin: DataSource;
   let cache: Redis;
-  let fixtureA: TenantFixture;
-  let fixtureB: TenantFixture;
+  let routes: string[];
   let tokenA: string;
   let tokenB: string;
+  let ids: Ids;
+
+  const send = (route: string, url: string, token: string | null, body?: object) => {
+    const method = route.split(' ')[0] as Method;
+    let req = request(app.getHttpServer())[method](`/api/v1${url}`).set('Idempotency-Key', randomUUID());
+    if (token) req = req.set('Authorization', `Bearer ${token}`);
+    if (Buffer.isBuffer(body)) req = req.set('Content-Type', 'image/png');
+    return req.send(body);
+  };
+  const urlOf = (r: Request) =>
+    r.route
+      .split(' ')[1]!
+      .replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(ids[r.params![name]!]!)) +
+    (r.query ?? '');
+
+  const posToken = (tenantId: string, f: TenantFixture) =>
+    accessToken({
+      tenantId,
+      userId: f.userId,
+      role: 'owner',
+      deviceId: f.posDeviceId,
+      deviceRole: 'pos',
+    });
+
+  /** Two shops: A with an open drawer and nothing else, B with one row of everything. */
+  async function seed(): Promise<void> {
+    const a = await resetTenant(admin, A, { cache });
+    const b = await resetTenant(admin, B, { cache, posDeviceNo: 2 });
+    tokenA = posToken(A, a);
+    tokenB = posToken(B, b);
+    await seedOpenShift(admin, A, a.posDeviceId);
+    ids = {
+      category: `${MARK}-category`,
+      thumbnail: 't',
+      spareDevice: b.backofficeDeviceId,
+      shift: await seedOpenShift(admin, B, b.posDeviceId),
+      user: b.userId,
+    };
+    for (const kind of [
+      'product', 'customer', 'mechanic', 'mechanicWithoutTab', 'supplier', 'sale', 'quote',
+      'parked', 'account', 'review', 'photo', 'newPhoto', 'oldShift', 'returnedSale',
+    ]) ids[kind] = randomUUID();
+    await seedSettings(admin, B, { shopName: MARK });
+    await seedProduct(admin, B, {
+      id: ids.product!, partNo: `${MARK}-P`, name: MARK, price: Number(PRICE), cost: 71.3, stock: 10,
+    });
+    await seedProduct(admin, B, {
+      id: randomUUID(), partNo: `${MARK}-LOW`, name: MARK, price: 1, cost: 1, stock: 0,
+    });
+    await seedCustomer(admin, B, { id: ids.customer!, code: `${MARK}-C`, name: MARK });
+    await seedMechanic(admin, B, {
+      id: ids.mechanic!, code: `${MARK}-M`, name: MARK, creditBalance: 500, creditLimit: 9999,
+    });
+    await seedMechanic(admin, B, { id: ids.mechanicWithoutTab!, code: `${MARK}-N`, name: MARK });
+    const insert = (sql: string, ...values: unknown[]) => admin.query(sql, [B, ...values]);
+    await insert(`UPDATE devices SET label = $2 WHERE tenant_id = $1::uuid`, MARK);
+    await insert(`INSERT INTO categories (tenant_id, name, position) VALUES ($1::uuid, $2, 1)`, ids.category);
+    await insert(
+      `INSERT INTO suppliers (tenant_id, id, product_id, name, unit_cost) VALUES ($1::uuid, $2, $3, $4, 50)`,
+      ids.supplier, ids.product, MARK,
+    );
+    await insert(
+      `INSERT INTO quotes (tenant_id, id, quote_no, status, valid_until, subtotal, total)
+       VALUES ($1::uuid, $2, $3, 'open', now() + interval '30 days', 100, 100)`,
+      ids.quote, `${MARK}-QT`,
+    );
+    await insert(
+      `INSERT INTO quote_items (tenant_id, quote_id, line_no, product_id, name, qty, price)
+       VALUES ($1::uuid, $2, 1, $3, $4, 1, 100)`,
+      ids.quote, ids.product, MARK,
+    );
+    await insert(
+      `INSERT INTO parked_sales (tenant_id, id, payload) VALUES ($1::uuid, $2, $3::jsonb)`,
+      ids.parked, JSON.stringify({ note: MARK }),
+    );
+    await insert(
+      `INSERT INTO payment_accounts (tenant_id, id, nickname, bank_code, kind, promptpay_id, is_default)
+       VALUES ($1::uuid, $2, $3, 'KBANK', 'promptpay', '0812345678', true)`,
+      ids.account, MARK,
+    );
+    await insert(
+      `INSERT INTO owner_review_items (tenant_id, id, kind, ref_id, details)
+       VALUES ($1::uuid, $2, 'shift_uncounted', $3, $4::jsonb)`,
+      ids.review, ids.shift, JSON.stringify({ note: MARK }),
+    );
+    await insert(
+      `INSERT INTO shifts (tenant_id, id, date_str, starting_cash, opened_at, is_active, device_id)
+       VALUES ($1::uuid, $2, '2026-01-02', 0, '2026-01-02', FALSE, $3)`,
+      ids.oldShift, b.posDeviceId,
+    );
+    // The rest through the API, as the shop itself would.
+    const made = async (route: string, body: object, url = route.split(' ')[1]!) => {
+      const res = await send(route, url, tokenB, body);
+      if (res.status >= 300) throw new Error(`seed ${route}: ${res.status} ${res.text}`);
+      return res.body.data as { id: string };
+    };
+    await made('post /sales', bill({ id: ids.sale, items: [line(ids)] }));
+    await made('post /sales', bill({ id: ids.returnedSale, items: [line(ids)] }));
+    await made('post /returns', {
+      saleId: ids.returnedSale, refundMethod: 'เงินสด', reason: MARK, items: [line(ids)],
+    });
+    ids.po = (
+      await made('post /purchase-orders', {
+        supplier: MARK,
+        items: [{ partNo: `${MARK}-P`, name: MARK, qty: 1, cost: '50.00' }],
+      })
+    ).id;
+    await made(
+      'put /photo', PNG, `/sales/${ids.sale}/photos/${ids.photo}?takenAt=2026-10-12T07:05:11.000Z&sortOrder=0`,
+    );
+  }
+
+  /** All rows of shop B, one digest per table; the tables come from the catalogue. */
+  async function rowsOfB(): Promise<Record<string, string>> {
+    const tables = (await admin.query(
+      `SELECT c.relname AS name FROM pg_class c
+         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id'
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' ORDER BY 1`,
+    )) as { name: string }[];
+    const digests: Record<string, string> = {};
+    for (const { name } of tables) {
+      const [row] = await admin.query(
+        `SELECT md5(coalesce(string_agg(x::text, ',' ORDER BY x::text), '')) AS h
+           FROM ${name} x WHERE x.tenant_id = $1::uuid`,
+        [B],
+      );
+      digests[name] = row.h;
+    }
+    return digests;
+  }
 
   beforeAll(async () => {
-    ({ app, ds, admin, cache } = await createTestApp());
+    ({ app, admin, cache } = await createTestApp());
+    routes = routesOf(app);
   });
-
-  beforeEach(async () => {
-    fixtureA = await resetTenant(admin, TENANT_A, { cache });
-    fixtureB = await resetTenant(admin, TENANT_B, { cache });
-
-    tokenA = accessToken({
-      tenantId: TENANT_A,
-      userId: fixtureA.userId,
-      role: 'owner',
-      deviceId: fixtureA.posDeviceId,
-      deviceRole: 'pos',
-    });
-
-    tokenB = accessToken({
-      tenantId: TENANT_B,
-      userId: fixtureB.userId,
-      role: 'owner',
-      deviceId: fixtureB.posDeviceId,
-      deviceRole: 'pos',
-    });
-  });
+  beforeEach(seed);
 
   afterAll(async () => {
-    await resetTenant(admin, TENANT_A, { cache });
-    await resetTenant(admin, TENANT_B, { cache });
-    await admin.query(`DELETE FROM tenants WHERE id IN ($1::uuid, $2::uuid)`, [
-      TENANT_A,
-      TENANT_B,
-    ]);
+    for (const tenant of [A, B]) {
+      await resetTenant(admin, tenant, { cache });
+      await admin.query(`DELETE FROM tenants WHERE id = $1::uuid`, [tenant]);
+    }
     await app?.close();
+    rmSync(storage, { recursive: true, force: true });
+    for (const [name, value] of Object.entries(envBefore)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   });
 
-  const http = () => request(app.getHttpServer());
-
-  describe('Database RLS Policy Sweep (All 25 tables in TENANT_SCOPED_TABLES)', () => {
-    it('with app.tenant_id = TENANT_A, pos_app reads ZERO rows for TENANT_B across ALL tables', async () => {
-      const qr = ds.createQueryRunner();
-      await qr.connect();
-      try {
-        await qr.startTransaction();
-        await qr.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT_A]);
-
-        for (const table of TENANT_SCOPED_TABLES) {
-          const rows = await qr.query(
-            `SELECT count(*)::int AS n FROM ${table} WHERE tenant_id = $1::uuid`,
-            [TENANT_B],
-          );
-          expect(rows[0].n, `table ${table} leaked rows from Tenant B`).toBe(0);
-        }
-
-        await qr.rollbackTransaction();
-      } finally {
-        await qr.release();
-      }
-    });
-
-    it('with app.tenant_id unset, pos_app reads ZERO rows across ALL tables in TENANT_SCOPED_TABLES', async () => {
-      const qr = ds.createQueryRunner();
-      await qr.connect();
-      try {
-        for (const table of TENANT_SCOPED_TABLES) {
-          const rows = await qr.query(`SELECT count(*)::int AS n FROM ${table}`);
-          expect(rows[0].n, `table ${table} returned rows with unset tenant`).toBe(0);
-        }
-      } finally {
-        await qr.release();
-      }
-    });
+  it('every route with a parameter is classified, and the tables name no route that is gone', () => {
+    const known = [...BY_ID.map((r) => r.route), ...Object.keys(TESTED_ELSEWHERE)];
+    const byId = routes.filter((r) => r.includes(':') && !r.includes(' /platform'));
+    expect(byId.filter((r) => !known.includes(r))).toEqual([]);
+    expect([...known, ...PUBLIC, ...NOTHING_OF_A_SHOP].filter((r) => !routes.includes(r))).toEqual([]);
   });
 
-  describe('HTTP API Cross-Tenant Isolation (0 rows / 404 in every domain read)', () => {
-    it('products: Tenant A cannot read Tenant B products in list or by ID (404)', async () => {
-      await seedProduct(admin, TENANT_B, {
-        id: testId('p-tb-1'),
-        partNo: 'TB-01',
-        name: 'Tenant B Part',
-        price: 200,
-        cost: 100,
-        stock: 15,
-      });
+  it("refuses every route that is not public without a token, and /platform with a shop's token", async () => {
+    const answered: string[] = [];
+    for (const route of routes) {
+      if (PUBLIC.includes(route)) continue;
+      const url = route.split(' ')[1]!.replace(/:\w+/g, randomUUID());
+      const callers = [null, ...(url.startsWith('/platform') ? [tokenB] : [])];
+      for (const token of callers) {
+        const { status } = await send(route, url, token);
+        if (![401, 403].includes(status)) answered.push(`${route} -> ${status}`);
+      }
+    }
+    expect(answered).toEqual([]);
+  });
 
-      // Tenant A list
-      const listRes = await http().get('/api/v1/products').set('Authorization', `Bearer ${tokenA}`);
-      expect(listRes.status).toBe(200);
-      const foundInList = (listRes.body.data as { id: string }[]).find((p) => p.id === testId('p-tb-1'));
-      expect(foundInList).toBeUndefined();
+  it("no list shows another shop's rows, and each does show the shop its own", async () => {
+    const lists = routes.filter(
+      (r) => r.startsWith('get ') && !r.includes(':') && !r.includes(' /platform') && !PUBLIC.includes(r),
+    );
+    const signs = [MARK, PRICE, STOCK_VALUE, ids.shift!, ids.oldShift!, ids.user!, '"docType":"receipt"'];
+    const leaks: string[] = [];
+    const empty: string[] = [];
+    for (const route of lists) {
+      const url = `${route.split(' ')[1]}?from=2000-01-01&to=2100-01-01${LIST_QUERY[route]?.(ids) ?? ''}`;
+      const seen = async (token: string) => {
+        const { text } = await send(route, url, token);
+        return signs.some((sign) => text.includes(sign));
+      };
+      if (await seen(tokenA)) leaks.push(route);
+      if (!(await seen(tokenB))) empty.push(route);
+    }
+    expect(leaks).toEqual([]);
+    // Not here: either seed a row of shop B for it, or say above that it holds none.
+    expect(empty).toEqual(NOTHING_OF_A_SHOP);
+  });
 
-      // Tenant A get by ID -> 404
-      const getRes = await http().get(`/api/v1/products/${testId('p-tb-1')}`).set('Authorization', `Bearer ${tokenA}`);
-      expect(getRes.status).toBe(404);
-    });
+  it('no pooled connection keeps a shop after its request', async () => {
+    const ds = app.get(DataSource);
+    const seen = await Promise.all(
+      // As many at once as the pool holds, so every connection answers.
+      Array.from({ length: 8 }, () => ds.query(`SELECT count(*)::int AS n FROM products`)),
+    );
+    expect(seen.map((rows) => rows[0].n)).toEqual(Array(8).fill(0));
+  });
 
-    it('categories: Tenant A list does not include Tenant B custom categories', async () => {
-      await admin.query(
-        `INSERT INTO categories (tenant_id, name, position) VALUES ($1::uuid, $2, 99)`,
-        [TENANT_B, 'หมวดเฉพาะร้านบี'],
-      );
-
-      const res = await http().get('/api/v1/categories').set('Authorization', `Bearer ${tokenA}`);
-      expect(res.status).toBe(200);
-      const found = (res.body.data as { name: string }[]).find((c) => c.name === 'หมวดเฉพาะร้านบี');
-      expect(found).toBeUndefined();
-    });
-
-    it('customers: Tenant A cannot list or read Tenant B customers (404)', async () => {
-      const custRes = await http()
-        .post('/api/v1/customers')
-        .set('Authorization', `Bearer ${tokenB}`)
-        .set('Idempotency-Key', `k-cust-b-${randomUUID()}`)
-        .send({ name: 'Walk-in B', nameTH: 'ลูกค้า B', phone: '0812345678' });
-      expect(custRes.status).toBe(201);
-      const custIdB = custRes.body.data.id;
-
-      // Tenant A list
-      const listRes = await http().get('/api/v1/customers').set('Authorization', `Bearer ${tokenA}`);
-      expect(listRes.status).toBe(200);
-      const foundInList = (listRes.body.data as { id: string }[]).find((c) => c.id === custIdB);
-      expect(foundInList).toBeUndefined();
-
-      // Tenant A get by ID -> 404
-      const getRes = await http().get(`/api/v1/customers/${custIdB}`).set('Authorization', `Bearer ${tokenA}`);
-      expect(getRes.status).toBe(404);
-    });
-
-    it('mechanics: Tenant A cannot list or read Tenant B mechanics (404)', async () => {
-      const mechRes = await http()
-        .post('/api/v1/mechanics')
-        .set('Authorization', `Bearer ${tokenB}`)
-        .set('Idempotency-Key', `k-mech-b-${randomUUID()}`)
-        .send({ name: 'ช่าง B', phone: '0899999999' });
-      expect(mechRes.status).toBe(201);
-      const mechIdB = mechRes.body.data.id;
-
-      // Tenant A list
-      const listRes = await http().get('/api/v1/mechanics').set('Authorization', `Bearer ${tokenA}`);
-      expect(listRes.status).toBe(200);
-      const foundInList = (listRes.body.data as { id: string }[]).find((m) => m.id === mechIdB);
-      expect(foundInList).toBeUndefined();
-
-      // Tenant A get by ID -> 404
-      const getRes = await http().get(`/api/v1/mechanics/${mechIdB}`).set('Authorization', `Bearer ${tokenA}`);
-      expect(getRes.status).toBe(404);
-    });
-
-    it('sales: Tenant A cannot list or read Tenant B sales (404)', async () => {
-      await seedProduct(admin, TENANT_B, {
-        id: testId('p-sale-b'),
-        partNo: 'PS-B',
-        name: 'Sale Part B',
-        price: 300,
-        cost: 150,
-        stock: 10,
-      });
-      await seedOpenShift(admin, TENANT_B, fixtureB.posDeviceId, { userId: fixtureB.userId });
-
-      const saleIdB = randomUUID();
-      const saleRes = await http()
-        .post('/api/v1/sales')
-        .set('Authorization', `Bearer ${tokenB}`)
-        .set('Idempotency-Key', `k-sale-b-${randomUUID()}`)
-        .send({
-          id: saleIdB,
-          subtotal: '300.00',
-          discount: '0.00',
-          total: '300.00',
-          paymentMethod: 'เงินสด',
-          items: [
-            {
-              lineNo: 1,
-              productId: testId('p-sale-b'),
-              name: 'Sale Part B',
-              qty: 1,
-              price: '300.00',
-            },
-          ],
-        });
-      expect(saleRes.status).toBe(201);
-
-      // Tenant A list
-      const listRes = await http().get('/api/v1/sales').set('Authorization', `Bearer ${tokenA}`);
-      expect(listRes.status).toBe(200);
-      const foundInList = (listRes.body.data as { id: string }[]).find((s) => s.id === saleIdB);
-      expect(foundInList).toBeUndefined();
-
-      // Tenant A get by ID -> 404
-      const getRes = await http().get(`/api/v1/sales/${saleIdB}`).set('Authorization', `Bearer ${tokenA}`);
-      expect(getRes.status).toBe(404);
-    });
-
-    it('returns: Tenant A cannot list or read Tenant B returns (404)', async () => {
-      await seedProduct(admin, TENANT_B, {
-        id: testId('p-ret-b'),
-        partNo: 'PR-B',
-        name: 'Return Part B',
-        price: 200,
-        cost: 100,
-        stock: 10,
-      });
-      await seedOpenShift(admin, TENANT_B, fixtureB.posDeviceId, { userId: fixtureB.userId });
-
-      const saleIdB = randomUUID();
-      await http()
-        .post('/api/v1/sales')
-        .set('Authorization', `Bearer ${tokenB}`)
-        .set('Idempotency-Key', `k-sale-ret-b-${randomUUID()}`)
-        .send({
-          id: saleIdB,
-          subtotal: '200.00',
-          discount: '0.00',
-          total: '200.00',
-          paymentMethod: 'เงินสด',
-          items: [{ lineNo: 1, productId: testId('p-ret-b'), name: 'Return Part B', qty: 1, price: '200.00' }],
-        });
-
-      const retRes = await http()
-        .post('/api/v1/returns')
-        .set('Authorization', `Bearer ${tokenB}`)
-        .set('Idempotency-Key', `k-ret-b-${randomUUID()}`)
-        .send({
-          saleId: saleIdB,
-          refundMethod: 'เงินสด',
-          items: [{ productId: testId('p-ret-b'), name: 'Return Part B', qty: 1, price: '200.00' }],
-        });
-      expect(retRes.status).toBe(201);
-      const returnIdB = retRes.body.data.id;
-
-      // Tenant A list
-      const listRes = await http().get('/api/v1/returns').set('Authorization', `Bearer ${tokenA}`);
-      expect(listRes.status).toBe(200);
-      const foundInList = (listRes.body.data as { id: string }[]).find((r) => r.id === returnIdB);
-      expect(foundInList).toBeUndefined();
-
-      // Tenant A get by ID -> 404
-      const getRes = await http().get(`/api/v1/returns/${returnIdB}`).set('Authorization', `Bearer ${tokenA}`);
-      expect(getRes.status).toBe(404);
-    });
-
-    it('purchase_orders: Tenant A cannot list or read Tenant B purchase orders (404)', async () => {
-      const poRes = await http()
-        .post('/api/v1/purchase-orders')
-        .set('Authorization', `Bearer ${tokenB}`)
-        .set('Idempotency-Key', `k-po-b-${randomUUID()}`)
-        .send({
-          supplier: 'Acme B',
-          items: [{ partNo: 'TEST-B', name: 'Widget B', qty: 5, cost: '50.00' }],
-        });
-      expect(poRes.status).toBe(201);
-      const poIdB = poRes.body.data.id;
-
-      // Tenant A list
-      const listRes = await http().get('/api/v1/purchase-orders').set('Authorization', `Bearer ${tokenA}`);
-      expect(listRes.status).toBe(200);
-      const foundInList = (listRes.body.data as { id: string }[]).find((po) => po.id === poIdB);
-      expect(foundInList).toBeUndefined();
-
-      // Tenant A get by ID -> 404
-      const getRes = await http().get(`/api/v1/purchase-orders/${poIdB}`).set('Authorization', `Bearer ${tokenA}`);
-      expect(getRes.status).toBe(404);
-    });
-
-    it('quotes: Tenant A cannot list or read Tenant B quotes (404)', async () => {
-      const qtRes = await http()
-        .post('/api/v1/quotes')
-        .set('Authorization', `Bearer ${tokenB}`)
-        .set('Idempotency-Key', `k-qt-b-${randomUUID()}`)
-        .send({
-          customerName: 'ลูกค้าใบเสนอราคา B',
-          subtotal: '500.00',
-          discount: '0.00',
-          total: '500.00',
-          items: [{ lineNo: 1, partNo: 'Q-01', name: 'Quote Part B', qty: 1, price: '500.00' }],
-        });
-      expect(qtRes.status).toBe(201);
-      const quoteIdB = qtRes.body.data.id;
-
-      // Tenant A list
-      const listRes = await http().get('/api/v1/quotes').set('Authorization', `Bearer ${tokenA}`);
-      expect(listRes.status).toBe(200);
-      const foundInList = (listRes.body.data as { id: string }[]).find((q) => q.id === quoteIdB);
-      expect(foundInList).toBeUndefined();
-
-      // Tenant A get by ID -> 404
-      const getRes = await http().get(`/api/v1/quotes/${quoteIdB}`).set('Authorization', `Bearer ${tokenA}`);
-      expect(getRes.status).toBe(404);
-    });
-
-    it('parked_sales: Tenant A cannot list or read Tenant B parked sales (404)', async () => {
-      const pkRes = await http()
-        .post('/api/v1/parked-sales')
-        .set('Authorization', `Bearer ${tokenB}`)
-        .set('Idempotency-Key', `k-pk-b-${randomUUID()}`)
-        .send({
-          payload: {
-            label: 'พักบิล B',
-            subtotal: '250.00',
-            discount: '0.00',
-            total: '250.00',
-            items: [{ lineNo: 1, partNo: 'PK-01', name: 'Parked Part B', qty: 1, price: '250.00' }],
-          },
-        });
-      expect(pkRes.status).toBe(201);
-      const parkedIdB = pkRes.body.data.id;
-
-      // Tenant A list
-      const listRes = await http().get('/api/v1/parked-sales').set('Authorization', `Bearer ${tokenA}`);
-      expect(listRes.status).toBe(200);
-      const foundInList = (listRes.body.data as { id: string }[]).find((p) => p.id === parkedIdB);
-      expect(foundInList).toBeUndefined();
-
-      // Tenant A delete -> 404
-      const delRes = await http()
-        .delete(`/api/v1/parked-sales/${parkedIdB}`)
-        .set('Authorization', `Bearer ${tokenA}`)
-        .set('Idempotency-Key', `k-del-pk-${randomUUID()}`);
-      expect(delRes.status).toBe(404);
-    });
-
-    it('shifts: Tenant A cannot see Tenant B shifts in history', async () => {
-      await seedOpenShift(admin, TENANT_B, fixtureB.posDeviceId, { userId: fixtureB.userId });
-
-      const res = await http().get('/api/v1/shifts/history').set('Authorization', `Bearer ${tokenA}`);
-      expect(res.status).toBe(200);
-      const found = (res.body.data as { tenantId?: string }[]).find((s) => s.tenantId === TENANT_B);
-      expect(found).toBeUndefined();
-    });
-
-    it('devices: Tenant A cannot see Tenant B devices', async () => {
-      const res = await http().get('/api/v1/devices').set('Authorization', `Bearer ${tokenA}`);
-      expect(res.status).toBe(200);
-      const found = (res.body.data as { id: string }[]).find((d) => d.id === fixtureB.posDeviceId);
-      expect(found).toBeUndefined();
-    });
-
-    it('settings: Tenant A reads only its own shop settings', async () => {
-      const res = await http().get('/api/v1/settings').set('Authorization', `Bearer ${tokenA}`);
-      expect(res.status).toBe(200);
-      expect(res.body.data.shopName).not.toBe('ร้าน B');
-    });
+  it.each(BY_ID)("$route: another shop's id shows nothing and changes nothing", async (r) => {
+    const url = urlOf(r);
+    const before = await rowsOfB();
+    const theirs = await send(r.route, url, tokenA, r.body?.(ids));
+    // A refusal or an empty answer. The id itself may come back: shop A sent it.
+    expect(theirs.status).toBeLessThan(500);
+    expect((theirs.text ?? '').replaceAll(ids.category!, '')).not.toContain(MARK);
+    expect(await rowsOfB()).toEqual(before);
+    // The same request is a good one when the shop makes it itself.
+    const own = await send(r.route, url, tokenB, r.body?.(ids));
+    expect([own.status, own.body?.error]).toEqual([expect.toBeOneOf([200, 201]), undefined]);
   });
 });
