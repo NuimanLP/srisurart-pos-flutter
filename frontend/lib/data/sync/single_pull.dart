@@ -108,7 +108,7 @@ class SinglePull {
         ? !isVerdict(error)
         : isTransportFailure(error) || error is TimeoutException;
     if (!passes) return;
-    _cutShort = generation;
+    _cutShort = null;
     _notBefore =
         second * (error is ApiException ? error.retryAfterSeconds ?? 0 : 0);
     _sinceFailure
