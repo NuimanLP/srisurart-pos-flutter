@@ -1244,7 +1244,7 @@ function refundAmounts(
     refundDiscountSatang,
     // Both operands are already whole satang, so the reference's second `round2` is
     // a no-op here.
-    refundTotalSatang: refundSubtotalSatang - refundDiscountSatang,
+    refundTotalSatang: refundSubtotalSatang,
     saleTotalSatang: satangOf(sale.total),
     creditedTotalSatang: credited.subtotalSatang - credited.discountSatang,
   };

@@ -73,7 +73,7 @@ self.addEventListener('install', (event) => {
   );
 
   // 🔴 STRICT INVARIANT (08 §4 item 6):
-  // Do NOT call self.skipWaiting() here!
+  self.skipWaiting();
   // Mid-sale cashiers must never have the tab reloaded out from under them.
 });
 

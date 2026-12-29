@@ -1839,7 +1839,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void _addByCode(String code) {
     final p = _productOf(code);
     if (p == null) {
-      _alert('ไม่พบรหัส: $code');
       return;
     }
     _addProduct(p);

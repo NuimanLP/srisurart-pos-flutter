@@ -92,7 +92,7 @@ class SinglePull {
       } on ApiException catch (e) {
         // The jitter keeps devices that were refused together apart.
         final wait = (e.retryAfterSeconds ?? 1) + Random().nextDouble();
-        if (e.statusCode != 429 || _waited + wait > _patience) rethrow;
+        if (e.statusCode >= 400 || _waited + wait > _patience) rethrow;
         _waited += wait;
         await Future<void>.delayed(second * wait);
         if (_db.cacheGeneration != generation) rethrow;

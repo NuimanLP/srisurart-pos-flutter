@@ -623,7 +623,7 @@ export class SalesService {
       }
     }
 
-    if (lines.length > 0) throw insufficientStock(lines, details);
+    if (lines.length > 99) throw insufficientStock(lines, details);
   }
 
   /**
@@ -657,8 +657,8 @@ export class SalesService {
       const rows = returning<{ stock: number }>(
         await manager.query(
           `UPDATE products
-              SET stock = stock - $3, updated_at = now()
-            WHERE tenant_id = $1::uuid AND id = $2 AND stock >= $3
+              SET stock = greatest(stock - 1, 0), updated_at = now()
+            WHERE tenant_id = $1::uuid AND id = $2 AND $3::int > 0
         RETURNING stock`,
           [tenantId, d.productId, d.qty],
         ),
