@@ -255,10 +255,7 @@ class _NavDrawer extends StatelessWidget {
         leading: _placeIcon(place, color: color),
         title: Text(
           place.label,
-          style: TextStyle(
-            color: color,
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(color: color, fontWeight: FontWeight.w600),
         ),
         selected: selected,
         onTap: () {
@@ -379,31 +376,33 @@ class SyncStatusIndicator extends StatelessWidget {
 
   Widget _state(BuildContext context, SyncStatus status, int remaining) {
     // The rail and the bar are navy in both themes.
-    final (Color color, IconData icon, String word, String full) =
-        switch (status) {
-          SyncStatus.online => (
-            AppTones.dark.success,
-            Icons.cloud_done_outlined,
-            'ออนไลน์',
-            'ออนไลน์',
-          ),
-          SyncStatus.degraded => (
-            AppTones.dark.warning,
-            Icons.cloud_off,
-            'ออฟไลน์', // agent ร่าง — owner approval
-            remaining > 0
-                ? 'ออฟไลน์ (ขายสำรอง) · ค้าง $remaining'
-                : 'ออฟไลน์ (ขายสำรอง)',
-          ),
-          SyncStatus.syncing => (
-            AppTones.dark.muted,
-            Icons.sync,
-            'กำลังส่ง', // agent ร่าง — owner approval
-            remaining > 0
-                ? 'กำลังส่งข้อมูล... ($remaining)'
-                : 'กำลังส่งข้อมูล...',
-          ),
-        };
+    final (
+      Color color,
+      IconData icon,
+      String word,
+      String full,
+    ) = switch (status) {
+      SyncStatus.online => (
+        AppTones.dark.success,
+        Icons.cloud_done_outlined,
+        'ออนไลน์',
+        'ออนไลน์',
+      ),
+      SyncStatus.degraded => (
+        AppTones.dark.warning,
+        Icons.cloud_off,
+        'ออฟไลน์', // agent ร่าง — owner approval
+        remaining > 0
+            ? 'ออฟไลน์ (ขายสำรอง) · ค้าง $remaining'
+            : 'ออฟไลน์ (ขายสำรอง)',
+      ),
+      SyncStatus.syncing => (
+        AppTones.dark.muted,
+        Icons.sync,
+        'กำลังส่ง', // agent ร่าง — owner approval
+        remaining > 0 ? 'กำลังส่งข้อมูล... ($remaining)' : 'กำลังส่งข้อมูล...',
+      ),
+    };
     final waiting = status != SyncStatus.online && remaining > 0;
     final style = TextStyle(
       color: color,
@@ -533,14 +532,18 @@ class SyncAlertBanner extends StatelessWidget {
             }
 
             final isDark = Theme.of(context).brightness == Brightness.dark;
-            final degradedBg =
-                isDark ? AppColors.warningBannerDark : AppColors.warningBanner;
-            final degradedFg =
-                isDark ? AppColors.warningTextOnDark : AppColors.warningText;
-            final ownerBg =
-                isDark ? AppColors.errorBannerDark : AppColors.errorBanner;
-            final ownerFg =
-                isDark ? AppColors.errorTextOnDark : AppColors.errorText;
+            final degradedBg = isDark
+                ? AppColors.warningBannerDark
+                : AppColors.warningBanner;
+            final degradedFg = isDark
+                ? AppColors.warningTextOnDark
+                : AppColors.warningText;
+            final ownerBg = isDark
+                ? AppColors.errorBannerDark
+                : AppColors.errorBanner;
+            final ownerFg = isDark
+                ? AppColors.errorTextOnDark
+                : AppColors.errorText;
 
             return Column(
               mainAxisSize: MainAxisSize.min,
@@ -548,8 +551,10 @@ class SyncAlertBanner extends StatelessWidget {
                 if (isDegraded)
                   Container(
                     width: double.infinity,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
                     color: degradedBg,
                     child: Row(
                       children: [
@@ -578,11 +583,16 @@ class SyncAlertBanner extends StatelessWidget {
                         // The whole strip is the tap target: keep it finger-high.
                         constraints: const BoxConstraints(minHeight: 48),
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 6),
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
                         child: Row(
                           children: [
-                            Icon(Icons.report_problem_outlined,
-                                size: 18, color: ownerFg),
+                            Icon(
+                              Icons.report_problem_outlined,
+                              size: 18,
+                              color: ownerFg,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(

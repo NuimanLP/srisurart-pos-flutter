@@ -21,10 +21,13 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 
+import 'support/real_fonts.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
+  setUpAll(() async {
+    await loadRealFonts();
     SharedPreferences.setMockInitialValues({});
     GoogleFonts.config.allowRuntimeFetching = false;
   });
@@ -98,12 +101,10 @@ void main() {
       ) async {
         await run(tester, size, useApi: useApi, (db, cart, products) async {
           // ⭐ with nothing starred yet → the how-to hint.
-          await tester.ensureVisible(favChip); // the test font is wide
           await tester.tap(favChip);
           await tester.pumpAndSettle(const Duration(milliseconds: 100));
           expect(stars, findsNothing);
           expect(find.text(hint), findsOneWidget);
-          await tester.ensureVisible(favChip); // the test font is wide
           await tester.tap(favChip);
           await tester.pumpAndSettle(const Duration(milliseconds: 100));
 
@@ -125,7 +126,6 @@ void main() {
           expect(icon, findsOneWidget);
 
           // ⭐ chip: only the starred product shows.
-          await tester.ensureVisible(favChip); // the test font is wide
           await tester.tap(favChip);
           await tester.pumpAndSettle(const Duration(milliseconds: 100));
           expect(starIds(tester), [target.id]);
@@ -153,7 +153,6 @@ void main() {
               .first;
           await tester.drag(chipRow, const Offset(2000, 0));
           await tester.pumpAndSettle(const Duration(milliseconds: 100));
-          await tester.ensureVisible(favChip); // the test font is wide
           await tester.tap(favChip);
           await tester.tap(find.text('ทั้งหมด'));
           await tester.pumpAndSettle(const Duration(milliseconds: 100));

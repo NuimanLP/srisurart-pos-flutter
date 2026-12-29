@@ -121,7 +121,8 @@ class PageControls extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       child: LayoutBuilder(
         builder: (context, box) {
-          final width = box.maxWidth / MediaQuery.textScalerOf(context).scale(1);
+          final width =
+              box.maxWidth / MediaQuery.textScalerOf(context).scale(1);
           if (width >= 900) {
             return row([
               ?nav,

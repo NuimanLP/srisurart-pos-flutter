@@ -86,9 +86,7 @@ class AppTheme {
     // so the same call selects the genuine Sarabun Bold instead — an
     // improvement, but it changes how every bold Thai label in the app
     // renders. Worth a look at one dense screen (checkout / products list).
-    final base = ThemeData(
-      brightness: scheme.brightness,
-    ).textTheme.apply(
+    final base = ThemeData(brightness: scheme.brightness).textTheme.apply(
       fontFamily: 'Sarabun',
       bodyColor: scheme.onSurface,
       displayColor: scheme.onSurface,
@@ -151,7 +149,11 @@ class AppTheme {
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(shape: _rounded(8)),
       ),
-      cardTheme: CardThemeData(color: scheme.surface, elevation: 0, shape: _box(10)),
+      cardTheme: CardThemeData(
+        color: scheme.surface,
+        elevation: 0,
+        shape: _box(10),
+      ),
       dialogTheme: DialogThemeData(shape: _box(10)),
       chipTheme: ChipThemeData(
         backgroundColor: scheme.surface,

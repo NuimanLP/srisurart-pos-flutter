@@ -37,10 +37,7 @@ class StockBlock extends StatelessWidget {
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: level == StockLevel.out
-            ? Text(
-                'หมด',
-                style: AppType.name.copyWith(color: ink, height: 1.2),
-              )
+            ? Text('หมด', style: AppType.name.copyWith(color: ink, height: 1.2))
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
