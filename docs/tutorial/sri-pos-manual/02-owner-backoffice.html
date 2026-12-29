@@ -86,7 +86,7 @@
   <div class="runhead"><span>Srisurart POS · ภาค 02</span><span class="r">2 · ผูกเครื่อง</span></div>
   <div class="sec-no">Section 2</div>
   <h1 class="sec">ผูกเครื่อง · ปลดเครื่อง <span class="en">Device management</span></h1>
-  <p class="sec-lede">เข้าหน้า <strong>จัดการเครื่อง</strong> จาก <span class="ui ghost">ตั้งค่า</span> → แท็บ <span class="ui ghost">บัญชี / ผูกเครื่อง</span> → <span class="ui ghost">เปิดหน้าจัดการเครื่อง</span> (ไม่มีในเมนูหลัก)</p>
+  <p class="sec-lede">เข้าหน้า <strong>จัดการเครื่อง</strong> จาก <span class="ui ghost">ตั้งค่า</span> → หัวข้อ <span class="ui ghost">บัญชี / ผูกเครื่อง</span> → <span class="ui ghost">เปิดหน้าจัดการเครื่อง</span> (ไม่มีในเมนูหลัก)</p>
   <div class="note key"><span class="nt">กติกาการใช้งานเครื่อง (ตามที่หน้าจอแสดง)</span>เครื่องขาย POS อนุญาตให้มีได้ 1 เครื่องต่อร้านค้า · หากต้องการเปลี่ยนเครื่องขาย ให้ปลดระวางเครื่องเดิมก่อน · หากล้างข้อมูลเบราว์เซอร์ของเครื่อง ต้องออกรหัสผูกเครื่องใหม่ และจะได้เลขเครื่องใหม่เสมอ</div>
   <figure><img src="img/devices.png" alt="จัดการเครื่อง — แยก POS / Backoffice / ปลดระวางแล้ว" loading="lazy"><figcaption>จัดการเครื่อง — แยก POS / Backoffice / ปลดระวางแล้ว</figcaption></figure>
 
@@ -396,28 +396,28 @@
   <div class="runhead"><span>Srisurart POS · ภาค 02</span><span class="r">8 · ตั้งค่า</span></div>
   <div class="sec-no">Section 8</div>
   <h1 class="sec">ตั้งค่า · ธีม · สำรอง/กู้คืน · ส่งออก CSV <span class="en">Settings &amp; theme</span></h1>
-  <p class="sec-lede">เมนู <span class="ui ghost">ตั้งค่า</span> (ล่างสุดของเมนู) มี 6 แท็บ: <span class="ui ghost">ทั่วไป</span> <span class="ui ghost">บัญชี / ผูกเครื่อง</span> <span class="ui ghost">บัญชีรับเงิน QR</span> <span class="ui ghost">ธีม</span> <span class="ui ghost">สำรอง/กู้คืน</span> <span class="ui ghost">ส่งออก CSV</span></p>
+  <p class="sec-lede">เมนู <span class="ui ghost">ตั้งค่า</span> (ล่างสุดของเมนู) มี 6 หัวข้อ (จอกว้าง: รายการอยู่ซ้าย เนื้อหาอยู่ขวา · จอแคบ: กดหัวข้อแล้วกลับด้วย <span class="ui ghost">← ตั้งค่า</span>): <span class="ui ghost">ทั่วไป</span> <span class="ui ghost">บัญชี / ผูกเครื่อง</span> <span class="ui ghost">บัญชีรับเงิน QR</span> <span class="ui ghost">ธีม</span> <span class="ui ghost">สำรอง/กู้คืน</span> <span class="ui ghost">ส่งออก CSV</span></p>
   <h2 class="sub">ข้อมูลร้าน <span class="en">General</span></h2>
   <figure><img src="img/settings.png" alt="แท็บ ทั่วไป — ข้อมูลร้านค้า" loading="lazy"><figcaption>แท็บ ทั่วไป — ข้อมูลร้านค้า</figcaption></figure>
   <ol class="steps">
-    <li><span class="st-title">แท็บ <span class="ui ghost">ทั่วไป</span></span>ชื่อร้าน (TH/EN) เบอร์ ชื่อแคชเชียร์ ที่อยู่ VAT (%) <span class="ui ghost">ใบเสนอราคา · มีอายุ (วัน)</span> (ใช้กับใบเสนอราคาที่ออกหลังบันทึก — ภาค 01 หัวข้อ 5)</li>
+    <li><span class="st-title">หัวข้อ <span class="ui ghost">ทั่วไป</span></span>ชื่อร้าน (TH/EN) เบอร์ ชื่อแคชเชียร์ ที่อยู่ VAT (%) <span class="ui ghost">ใบเสนอราคา · มีอายุ (วัน)</span> (ใช้กับใบเสนอราคาที่ออกหลังบันทึก — ภาค 01 หัวข้อ 5)</li>
     <li><span class="st-title">กด <span class="ui">บันทึกการตั้งค่า</span></span><span class="see"><span class="msg">บันทึกแล้ว</span> (ปุ่มกดได้เฉพาะตอนออนไลน์)</span></li>
   </ol>
   <div class="note key"><span class="nt">ค่าตั้งร้านอยู่ที่เซิร์ฟเวอร์ (API build)</span>ปุ่ม <span class="ui">บันทึกการตั้งค่า</span> ส่งค่าขึ้นเซิร์ฟเวอร์ (<code>PATCH /settings</code>) — ตอนออฟไลน์ถูกปฏิเสธด้วย <span class="msg">ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถบันทึกการตั้งค่าได้</span> ไม่มีการเก็บไว้ส่งทีหลัง · ทุกเครื่องดึงค่าตั้งล่าสุดจากเซิร์ฟเวอร์เองทุกครั้งที่เข้าสู่ระบบ (#460) — ชื่อร้านที่ทีมแพลตฟอร์มตั้งตอนสร้างร้านจึงขึ้นบนหัวจอและใบเสร็จตั้งแต่เข้าสู่ระบบครั้งแรก · เครื่องที่เปิดค้างไว้จะเห็นค่าที่แก้จากเครื่องอื่นเมื่อเข้าสู่ระบบใหม่หรือรีโหลดหน้าเว็บ — **หรือไม่ต้องรอด้วยซ้ำ**: ตั้งแต่ 2026-09-28 (#474) เครื่องที่เพิ่งกลับมามีเน็ตก็ดึงค่าตั้งใหม่ทันทีตอนซิงค์ ไม่ต้องออกจากระบบ/เข้าใหม่หรือรีโหลดหน้า</div>
   <h2 class="sub">ธีมและขนาดตัวอักษร <span class="en">Theme &amp; font size</span></h2>
   <ul class="ticks">
-    <li>แท็บ <span class="ui ghost">ธีม</span> → การ์ด <span class="ui ghost">โหมดมืด</span> หรือ <span class="ui ghost">โหมดสว่าง</span> (อันที่ใช้อยู่มี <span class="msg">ใช้งานอยู่</span>)</li>
+    <li>หัวข้อ <span class="ui ghost">ธีม</span> → การ์ด <span class="ui ghost">โหมดมืด</span> หรือ <span class="ui ghost">โหมดสว่าง</span> (อันที่ใช้อยู่มี <span class="msg">ใช้งานอยู่</span>)</li>
     <li>ส่วน <span class="msg">ขนาดตัวอักษร</span> — เลือก เล็ก 0.85x / ปกติ 1x / ใหญ่ 1.1x / ใหญ่มาก 1.2x / ใหญ่พิเศษ 1.25x หรือเลื่อนแถบ ดูผลในกล่องตัวอย่างด้านล่าง</li>
     <li>ส่วน <span class="msg">ขยายทั้งหน้าจอ</span> (agent ร่าง) — ขยายทุกอย่างพร้อมกัน (ตัวอักษร ปุ่ม ระยะห่าง) เลือก ปกติ / 1.5 เท่า / 2 เท่า / 2.5 เท่า / 3 เท่า เหมาะกับผู้ใช้สูงอายุ · ระดับที่จอเครื่องนี้ใหญ่ไม่พอจะแสดงได้จะเป็นสีเทา กดไม่ได้</li>
     <li>ค่าทั้งสามจำไว้ในเบราว์เซอร์เครื่องนี้ ไม่ต้องออนไลน์ และไม่มีผลกับเครื่องอื่น</li>
   </ul>
   <figure><img src="img/settings-theme.png" alt="แท็บ ธีม — Dark / Light Mode และขนาดตัวอักษร 5 ระดับพร้อมตัวอย่าง" loading="lazy"><figcaption>แท็บ ธีม — ธีมมืด/สว่าง และขนาดตัวอักษร</figcaption></figure>
-  <p><strong>ออกจากระบบ:</strong> แท็บ <span class="ui ghost">บัญชี / ผูกเครื่อง</span> → <span class="ui ghost">ออกจากระบบ</span> — เครื่องยังผูกอยู่และ PIN ออฟไลน์ยังอยู่ (ต่างจาก <span class="ui ghost">ยกเลิกการผูกเครื่อง</span> ในหัวข้อ 2) · ตะกร้าและใบเสนอราคาที่ค้างในตะกร้าถูกล้าง รายการรอส่งไม่หาย คนถัดไปเข้าสู่ระบบแล้วไปหน้า ขายสินค้า</p>
+  <p><strong>ออกจากระบบ:</strong> หัวข้อ <span class="ui ghost">บัญชี / ผูกเครื่อง</span> → <span class="ui ghost">ออกจากระบบ</span> — เครื่องยังผูกอยู่และ PIN ออฟไลน์ยังอยู่ (ต่างจาก <span class="ui ghost">ยกเลิกการผูกเครื่อง</span> ในหัวข้อ 2) · ตะกร้าและใบเสนอราคาที่ค้างในตะกร้าถูกล้าง รายการรอส่งไม่หาย คนถัดไปเข้าสู่ระบบแล้วไปหน้า ขายสินค้า</p>
   <div class="note key"><span class="nt">เครื่องเดียวใช้หลายร้าน (API build)</span>ข้อมูลในเครื่องผูกกับร้านที่เข้าสู่ระบบ — เข้าด้วยบัญชีอีกร้าน ระบบล้างข้อมูลร้านเดิมในเครื่องแล้วดึงของร้านใหม่ทั้งหมด (ร้านใหม่ไม่เห็นสินค้า/ลูกค้า/ค่าตั้งของร้านเดิม) · ถ้ายังมีรายการค้างส่ง ชำระเครดิตค้างส่ง หรือบิลพัก ระบบ<strong>ปฏิเสธ</strong>: <span class="msg">เครื่องนี้ยังมีงานของร้านเดิมค้างอยู่ … จึงจะเข้าสู่ระบบร้านอื่นได้</span> — กะที่ยังเปิดอยู่ไม่ขวาง</div>
 
   <h2 class="sub">สำรองข้อมูล <span class="en">Backup</span></h2>
   <ol class="steps">
-    <li><span class="st-title">แท็บ <span class="ui ghost">สำรอง/กู้คืน</span> → <span class="ui ghost">สำรองข้อมูล</span></span>ดูจำนวนระเบียน 14 ประเภท</li>
+    <li><span class="st-title">หัวข้อ <span class="ui ghost">สำรอง/กู้คืน</span> → <span class="ui ghost">สำรองข้อมูล</span></span>ดูจำนวนระเบียน 14 ประเภท</li>
     <li><span class="st-title">กด <span class="ui">ดาวน์โหลดไฟล์ backup (.zip)</span> (API build) หรือ <span class="ui">ดาวน์โหลดไฟล์ backup (.json)</span> (Drift build)</span><span class="see">API build: <span class="msg">กำลังเตรียมไฟล์สำรอง (ข้อมูลและรูปสินค้า)… กรุณาอย่าปิดหน้านี้</span> แล้วได้ไฟล์ <code>pos-backup-&lt;yyyymmdd&gt;.zip</code> · Drift build: <span class="msg">ดาวน์โหลดไฟล์ backup สำเร็จ</span> — เก็บไฟล์ไว้นอกเครื่อง</span></li>
   </ol>
   <div class="note warn"><span class="nt">backup .zip ไม่มีรูปหลักฐานตอนขาย</span>รูปที่พนักงานถ่ายหลังชำระเงิน (หัวข้อ 7.1) ไม่อยู่ในไฟล์ <code>.zip</code>/<code>.json</code> นี้ — อยู่บนเซิร์ฟเวอร์ และทีม IT สำรองแยกต่างหาก · กู้คืนแบบแทนที่ทั้งร้านไม่ลบรูปหลักฐาน</div>
@@ -438,7 +438,7 @@
   </ol>
   <div class="note warn"><span class="nt">ก่อนกู้คืนจาก .zip</span>การกู้คืนแทนที่ข้อมูลทั้งร้าน — ระบบเก็บสำเนาข้อมูลเดิมไว้บนเซิร์ฟเวอร์ก่อนแทนที่ · สินค้าที่ไฟล์ไม่มีรูปให้ จะกลายเป็นสินค้าไม่มีรูป (การ์ดแสดงไอคอน) · ไฟล์ <code>.zip</code> ที่ผิดรูปแบบ (เช่น มีไฟล์แปลกปลอม ไม่มี <code>data.json</code>) จะถูกปฏิเสธก่อนเริ่มนำเข้า ด้วย <span class="msg">ไฟล์สำรอง (.zip) ไม่ถูกต้อง — {เหตุผล}</span> โดยข้อมูลร้านไม่ถูกแตะ · เครื่องอื่นของร้านต้องล้างข้อมูลไซต์/รีเฟรชเพื่อให้รูปและสินค้าตรงกัน</div>
   <h2 class="sub">ส่งออก CSV <span class="en">Export</span></h2>
-  <p>แท็บ <span class="ui ghost">ส่งออก CSV</span> → เลือกช่วงวัน → <span class="ui ghost">ดาวน์โหลด</span> ที่ <span class="msg">ยอดขายรายบิล</span> / <span class="msg">รายการสินค้าที่ขาย</span> / <span class="msg">สต็อกปัจจุบัน</span> — เปิดใน Excel ภาษาไทยได้</p>
+  <p>หัวข้อ <span class="ui ghost">ส่งออก CSV</span> → เลือกช่วงวัน → <span class="ui ghost">ดาวน์โหลด</span> ที่ <span class="msg">ยอดขายรายบิล</span> / <span class="msg">รายการสินค้าที่ขาย</span> / <span class="msg">สต็อกปัจจุบัน</span> — เปิดใน Excel ภาษาไทยได้</p>
   <div class="limits"><span class="nt">ข้อจำกัดปัจจุบัน <span class="en">Current limitations</span></span>
     <ul class="ticks">
       <li>Drift build: สำรอง/กู้คืนทำกับ <strong>ฐานข้อมูลในเครื่องนี้</strong> (ไฟล์ <code>.json</code>, ไม่มีรูปสินค้า) · API build: ข้อมูลจริงอยู่บนเซิร์ฟเวอร์ — ปุ่มดาวน์โหลดสั่งงานส่งออกที่เซิร์ฟเวอร์ (ได้ <code>.zip</code> พร้อมรูป) และ กู้คืนข้อมูล ส่งไฟล์ <code>.zip</code>/<code>.json</code> ขึ้นเซิร์ฟเวอร์ (<code>POST /backup/import</code>) · ข้อความและขั้นตอนของส่วนนี้ที่เป็นของ API build ร่างโดย agent ยังรอเจ้าของรับรอง</li>
@@ -453,10 +453,10 @@
   <div class="runhead"><span>Srisurart POS · ภาค 02</span><span class="r">9 · รอเจ้าของ</span></div>
   <div class="sec-no">Section 9</div>
   <h1 class="sec">หน้า รอเจ้าของ <span class="en">Owner review (API build)</span></h1>
-  <p class="sec-lede">เมนู <span class="ui ghost">ร้านวันนี้</span> → <span class="ui ghost">รอเจ้าของ</span> (มีตัวเลขแดงเมื่อมีงาน) — หัวข้อ <span class="msg">รายการรอเจ้าของ</span> มี 2 แท็บ: <span class="ui ghost">ถูกปฏิเสธ / ค้าง</span> และ <span class="ui ghost">รอตรวจ</span></p>
+  <p class="sec-lede">เมนู <span class="ui ghost">ร้านวันนี้</span> → <span class="ui ghost">รอเจ้าของ</span> (มีตัวเลขแดงเมื่อมีงาน) — เลือกที่แถวบนสุด: <span class="ui ghost">ถูกปฏิเสธ / ค้าง</span> และ <span class="ui ghost">รอตรวจ</span></p>
   <figure><img src="img/owner-review.png" alt="รายการรอเจ้าของ" loading="lazy"><figcaption>รายการรอเจ้าของ</figcaption></figure>
 
-  <h2 class="sub">แท็บ ถูกปฏิเสธ / ค้าง <span class="en">Rejected / stuck</span></h2>
+  <h2 class="sub">ถูกปฏิเสธ / ค้าง <span class="en">Rejected / stuck</span></h2>
   <p>รายการที่เครื่องส่งขึ้นเซิร์ฟเวอร์ไม่ผ่าน เช่น <span class="msg">ขายสินค้า</span> <span class="msg">เปิดกะ</span> <span class="msg">เงินเข้า/ออกลิ้นชัก</span> <span class="msg">เพิ่มลูกค้า</span> <span class="msg">ชำระหนี้ช่าง</span> — ป้าย <span class="msg">ถูกปฏิเสธ</span> (แดง) หรือ <span class="msg">ค้างส่ง</span> (เหลือง)</p>
   <ol class="steps">
     <li><span class="st-title">อ่านรหัส/ข้อความผิดพลาด และ <span class="ui ghost">ดูข้อมูลที่ส่ง</span></span>เพื่อรู้ว่าเป็นบิลไหน ยอดเท่าไร</li>
@@ -476,7 +476,7 @@
     <li>ทิ้งรายการทำได้เฉพาะตอนออนไลน์</li>
   </ul>
 
-  <h2 class="sub">แท็บ รอตรวจ <span class="en">To review</span></h2>
+  <h2 class="sub">รอตรวจ <span class="en">To review</span></h2>
   <p>เหตุการณ์ที่ระบบยอมให้ผ่าน แต่อยากให้เจ้าของรู้ อ่านแล้วกด <span class="ui">ตรวจแล้ว</span> (<span class="msg">บันทึกการตรวจสอบเรียบร้อยแล้ว</span>)</p>
   <table class="grid">
     <tr><th>ป้าย</th><th>เกิดเมื่อ</th></tr>
@@ -501,7 +501,7 @@
     <li><span class="st-title">หน้า รอเจ้าของ: แท็บ <span class="ui ghost">ถูกปฏิเสธ / ค้าง</span> ต้องว่าง</span><span class="see"><span class="msg">ไม่มีรายการที่ถูกปฏิเสธหรือค้างส่ง</span></span></li>
     <li><span class="st-title">ให้พนักงานปิดกะ (ภาค 01 หัวข้อ 7)</span>ตรวจ <span class="msg">ผลต่าง</span> ถ้าขาด/เกินให้หาสาเหตุวันนั้น</li>
     <li><span class="st-title">พิมพ์ <span class="ui ghost">สรุปยอดปิดร้าน</span> แล้วเซ็นชื่อ</span></li>
-    <li><span class="st-title">แท็บ <span class="ui ghost">รอตรวจ</span>: อ่านและกด <span class="ui">ตรวจแล้ว</span> ทุกรายการ</span></li>
+    <li><span class="st-title">ปุ่ม <span class="ui ghost">รอตรวจ</span>: อ่านและกด <span class="ui">ตรวจแล้ว</span> ทุกรายการ</span></li>
     <li><span class="st-title">ดูหน้าต่างแจ้งเตือนสต็อก / รายงานสต็อกต่ำ → สร้างใบสั่งซื้อพรุ่งนี้</span></li>
     <li><span class="st-title">Drift build: ดาวน์โหลดไฟล์ backup (.json) เก็บนอกเครื่อง</span>ข้อมูลร้านอยู่ในเครื่องนี้เครื่องเดียว</li>
   </ol>
