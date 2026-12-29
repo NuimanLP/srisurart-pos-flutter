@@ -20,7 +20,7 @@ is() { # <server jobs> <flutter jobs> <path>...
   verdict "$*" "$s | $f" "$(printf '%s\n' "$@" | light server) | $(printf '%s\n' "$@" | light flutter)"
 }
 EVERY_S="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image"
-EVERY_F="analyze test coverage deps-audit codegen-check build-web"
+EVERY_F="analyze test coverage deps-audit codegen-check web-bundle build-web web-shell e2e"
 ON_MAIN="${EVERY_S/audit/audit image-scan}" # plus the images we only run
 
 SERVER="lint unit integration" CLIENT="analyze test"
@@ -31,7 +31,9 @@ is "$EVERY_S" "$EVERY_F" ""
 is none none docs/status.md CLAUDE.md
 is none "$CLIENT" frontend/lib/main.dart
 is none "$CLIENT codegen-check" frontend/lib/data/db/tables.dart
-is none "$CLIENT build-web" frontend/web/sw.js
+is none "$CLIENT web-bundle build-web web-shell" frontend/web/sw.js
+is none web-shell frontend/web_test/update_notice.spec.mjs
+is none "web-bundle e2e" frontend/e2e/app.mjs
 is ci-guards "$EVERY_F" .github/workflows/flutter.yml
 is "$EVERY_S" none .github/workflows/server.yml
 is "$SERVER" none server/src/sales/sales.service.ts
@@ -41,6 +43,7 @@ is "ci-guards nginx-check deploy-rehearsal" none deploy/scripts/restore-db.sh
 is ci-guards none deploy/image-findings.txt
 is "ci-guards deploy-rehearsal" none deploy/ansible/deploy.yml
 is "$SERVER" "$CLIENT" docs/Backend_design/fixtures/drawer-cash/agreement.json
+is "$SERVER" "$CLIENT" docs/Backend_design/fixtures/server-responses/products.json
 is "$SERVER" "$CLIENT" frontend/lib/main.dart server/src/sales/sales.service.ts
 
 # A file that a test or a CI step reads from another folder must run that test. The references are read
@@ -59,7 +62,7 @@ reads() { # <workflow> <one of these jobs must run> <base folder of the relative
 }
 checked=0
 reads flutter test frontend "['\"]\.\./(docs|deploy|server)/[^'\"]+" 'frontend/test/*.dart'
-reads flutter build-web frontend "\.\./deploy/[A-Za-z0-9_./-]+" .github/workflows/flutter.yml
+reads flutter web-bundle frontend "\.\./deploy/[A-Za-z0-9_./-]+" .github/workflows/flutter.yml
 reads server "unit integration" server/test "['\"\`]\.\./\.\./(docs|deploy|frontend)/[^'\"\`]+" 'server/test/*.ts'
 reads server "unit integration" server/src/x "['\"\`]\.\./\.\./\.\./(docs|deploy|frontend)/[^'\"\`]+" 'server/src/*.ts'
 reads server "ci-guards nginx-check schema-rollback" . "deploy/scripts/[A-Za-z0-9_./-]+\.sh" .github/workflows/server.yml
