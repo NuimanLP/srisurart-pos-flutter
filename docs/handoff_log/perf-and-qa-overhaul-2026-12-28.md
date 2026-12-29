@@ -101,7 +101,14 @@ Picks: RLS test that reads the table list from the database, a tenant test over 
 - Points left over after a refund in parts, up to 6 (seen by three agents).
 - `flutter test` can hang past its own timeout: the CI job needs `timeout-minutes`.
 
+**Cashier in a browser** (in, 2026-12-29): Playwright drives the real web build through Flutter's semantics, no change to the app. 11 scenarios, 5 runs each, all passed in Chromium and in WebKit; against a build from before #884 and #885 they catch the old price, the waiting scan, the stopped server and the cut-off catalogue. Findings:
+- In Playwright's WebKit a new version was not noticed on a plain reload, and a false "new version" banner came up on 3 of 5 first visits. Not checked on an iPad.
+- After a read timeout a held scan is called "ไม่พบรหัส" although the server never answered.
+- Some fields have no name for a screen reader.
+
 ### 10. QA overhaul, building
+Open: #887 (B, deploy safety, draft), #888 (A, client bugs).
+
 Two Opus engineers, each on files of their own, then each attacks the other's work with the known bugs put back in:
 - **A, app and server:** the product bugs above with failing tests first, then the client, server and paper tests.
 - **B, pipeline:** restore fix, smoke test after a deploy, deploy/rollback/restore rehearsal, hang protection, sharding, no double test runs, budgets, and the browser e2e job once that report is in.
