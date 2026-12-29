@@ -20,7 +20,7 @@ workflow="$1"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 out="${GITHUB_OUTPUT:-/dev/stdout}"
 case "$workflow" in
-  server) ALL="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image publish-image" ;;
+  server) ALL="lint audit image-scan unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image publish-image" ;;
   flutter) ALL="analyze test coverage deps-audit codegen-check web-bundle build-web web-shell e2e" ;;
   *) echo "usage: ci-plan.sh <server|flutter>"; exit 2 ;;
 esac
@@ -28,6 +28,8 @@ esac
 declare -A plan=()
 need() { local job; for job in "$@"; do plan[$job]=1; done; }
 
+# image-scan is not among them: a hole somebody published last night is no fault of the pull request. It
+# waits for main and for weekly.yml.
 # The jobs a change to develop needs, by path (one per line on stdin). First match wins. Jobs of both
 # workflows are named side by side; the other workflow's names are dropped in the end.
 light_jobs() {
@@ -71,6 +73,7 @@ light_jobs() {
       deploy/scripts/pos-deploy.sh | deploy/scripts/post-deploy-smoke.sh | deploy/scripts/backup-db.sh | \
         deploy/scripts/restore-db.sh | deploy/scripts/test/deploy-rehearsal.*) need ci-guards nginx-check deploy-rehearsal ;;
       deploy/scripts/test/old-code-new-schema.sh) need ci-guards schema-rollback ;;
+      deploy/scripts/scan-images.sh | deploy/scripts/test/scan-images.test.sh | deploy/image-findings.txt) need ci-guards ;;
       deploy/scripts/*) need ci-guards nginx-check ;;
       deploy/ansible/* | deploy/compose/vm.override.yml) need ci-guards deploy-rehearsal ;;
       # `unit` reads the alert rules (server/src/metrics/alert-rules.spec.ts).

@@ -157,13 +157,28 @@
   <figure><img src="img/products.png" alt="สินค้า/สต็อก — รายการสต็อก" loading="lazy"><figcaption>สินค้า/สต็อก — รายการสต็อก · ช่องหน้าแถวบอกจำนวนคงเหลือ: เหลือง = ใกล้หมด (เหลือไม่เกินขั้นต่ำ) / แดง = <span class="msg">หมด</span></figcaption></figure>
 
   <h2 class="sub">เพิ่มสินค้า <span class="en">Add</span></h2>
+  <!-- agent ร่าง — owner approval -->
+  <p>บน iPad หรือมือถือ — ถ่ายรูป:</p>
+  <ol class="steps">
+    <li><span class="st-title">กด <span class="ui">เพิ่มสินค้า</span></span><span class="see">กล้องเปิด</span></li>
+    <li><span class="st-title">ถ่ายด้านที่เห็นชื่อกับบาร์โค้ด แล้วกด <span class="ui">ต่อไป</span></span>ถ่ายได้ 1–4 รูปของสินค้าชิ้นเดียว เช่น ฉลากหรือด้านหลัง ยิ่งเห็นข้อมูลมาก AI ยิ่งกรอกให้ครบ</li>
+    <li><span class="st-title">ใส่ราคาขาย แล้วใส่จำนวน</span>ยังไม่รู้ราคา กด <span class="ui ghost">ยังไม่รู้ราคา</span> ได้</li>
+    <li><span class="st-title">ดูการ์ด แล้วกด <span class="ui">บันทึก</span></span>ช่องสีเหลือง <span class="msg">ดูอีกที</span> คือ AI ไม่แน่ใจ · แตะบรรทัดไหนก็แก้ได้ · ทุนใส่ที่นี่ · ช่องอื่นอยู่ใน <span class="ui ghost">รายละเอียดเพิ่มเติม</span><span class="see">กล้องเปิดรอชิ้นต่อไป</span></li>
+  </ol>
+  <ul>
+    <li><strong>รหัสมาจากบาร์โค้ดหรือพิมพ์เองเท่านั้น</strong> AI ไม่กรอกรหัสให้</li>
+    <li><strong>มีสินค้านี้แล้ว:</strong> กด <span class="ui">เพิ่มสต็อก</span> แล้วใส่จำนวนที่รับมา</li>
+    <li><strong>AI ช้าหรือใช้ไม่ได้:</strong> พิมพ์ชื่อเองแล้วทำต่อได้</li>
+    <li><strong><span class="msg">รูป 1 ชิ้นยังไม่ขึ้น</span>:</strong> สินค้าบันทึกแล้ว ขาดแค่รูป กด <span class="ui ghost">ลองอีกครั้ง</span></li>
+  </ul>
+  <p>บนคอมพิวเตอร์ — พิมพ์ (กด <span class="ui ghost">ถ่ายรูป</span> ในหน้าต่างเพื่อไปที่กล้องได้):</p>
   <ol class="steps">
     <li><span class="st-title">กด <span class="ui">เพิ่มสินค้า</span></span><span class="see">หน้าต่าง <span class="msg">เพิ่มสินค้าใหม่</span></span></li>
     <li><span class="st-title">กรอกรหัสสินค้า ชื่อ (EN/TH) แบรนด์ ประเภท รุ่นรถที่ใช้ สต็อก สต็อกขั้นต่ำ</span>กล่องคำนวณราคาในหน้าต่างบอก <span class="msg">กำไรดี</span> / <span class="msg">พอได้</span> / <span class="msg">ต่ำเกิน</span></li>
     <li><span class="st-title">บันทึก</span>รหัสซ้ำ (ไม่สนตัวพิมพ์เล็ก-ใหญ่) จะขึ้น <span class="msg">รหัส "{partNo}" มีอยู่แล้วในระบบ</span></li>
   </ol>
   <!-- agent ร่าง — owner approval -->
-  <div class="note warn"><span class="nt">ถ่ายรูปให้ AI กรอก</span>(มีปุ่มนี้เมื่อร้านเปิดใช้ AI) <span class="msg">รูปจะถูกส่งให้ AI นอกแอปอ่าน — ถ่ายเฉพาะสินค้า ห้ามถ่ายใบเสร็จ ข้อมูลลูกค้า หรือคน</span> · ร้านที่ใช้ Google Gemini รูปจะไปที่ Google</div>
+  <div class="note warn"><span class="nt">ถ่ายเฉพาะสินค้า</span>รูปจะถูกส่งให้ AI นอกแอปอ่าน ห้ามถ่ายใบเสร็จ ข้อมูลลูกค้า หรือคน · ร้านที่ใช้ Google Gemini รูปจะไปที่ Google</div>
   <div class="note warn"><span class="nt">แก้ไขสินค้า</span>รหัสสินค้าแก้ไม่ได้ (<span class="msg">รหัสไม่สามารถแก้ไขได้ (ผูกกับประวัติการขาย)</span>) และสต็อกแก้ในหน้าต่างนี้ไม่ได้ — ใช้ <span class="ui ghost">ปรับสต็อก</span></div>
 
   <h2 class="sub">รูปสินค้า — เพิ่ม · เปลี่ยน · ลบ <span class="en">Product picture</span></h2>

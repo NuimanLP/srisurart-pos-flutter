@@ -7,10 +7,10 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -172,10 +172,13 @@ void main() {
         ),
       );
       await settle(tester);
+      // The till with a keyboard: there the form opens, not the camera.
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       await tester.tap(find.text('เพิ่มสินค้า'));
       await settle(tester);
       allowCategoryOverflow(tester);
       expect(find.text('เพิ่มสินค้าใหม่'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
       await completeProductForm(tester);
       if (pick.evaluate().isNotEmpty) await tester.ensureVisible(pick);
       await body(db, server);
@@ -264,14 +267,15 @@ void main() {
       await tapSave(tester);
       expect(banner, findsOneWidget);
 
-      // Still failing: บันทึก is an update + the same picture, never a POST.
+      // Still failing: บันทึก sends the same picture, never a POST. Nothing
+      // was changed since, so there is nothing to patch either.
       await tapSave(tester);
       expect(banner, findsOneWidget);
       server.imageStatus = 200;
       await tapSave(tester);
       expect(find.byType(Dialog), findsNothing);
       expect(server.where('POST', '/products'), hasLength(1));
-      expect(server.where('PATCH', '/products/$_newId'), hasLength(2));
+      expect(server.where('PATCH', '/products/$_newId'), isEmpty);
       expect(server.where('PUT', '/$_newId/image'), hasLength(3));
       expect(await db.select(db.products).get(), hasLength(1));
     });

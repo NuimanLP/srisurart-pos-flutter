@@ -1265,6 +1265,8 @@ class _EditQuoteDialogState extends State<_EditQuoteDialog> {
     text: _moneyText(widget.quote.row.freight),
   );
   bool _busy = false;
+  bool _costSent = false;
+  bool _freightSent = false;
   String? _error;
 
   @override
@@ -1288,12 +1290,19 @@ class _EditQuoteDialogState extends State<_EditQuoteDialog> {
       _error = null;
     });
     try {
-      // Both as absolute values: a repeat after an unknown outcome is harmless.
-      await context.read<SuppliersRepository>().updateSupplier(
-        widget.quote.row.id,
-        unitCost: Value(cost),
-        freight: Value(freight),
-      );
+      // Only what was changed here, or sent by an earlier try whose answer was
+      // lost: the other may be newer on the server. Absolute values: a repeat
+      // is harmless.
+      final was = widget.quote.row;
+      _costSent = _costSent || cost != was.unitCost;
+      _freightSent = _freightSent || freight != was.freight;
+      if (_costSent || _freightSent) {
+        await context.read<SuppliersRepository>().updateSupplier(
+          was.id,
+          unitCost: _costSent ? Value(cost) : const Value.absent(),
+          freight: _freightSent ? Value(freight) : const Value.absent(),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {

@@ -65,6 +65,36 @@ Future<Uint8List?> pickProductPhotoBytes() async {
 /// Add dialog's photo for the AI. Not final: tests replace it.
 Future<Uint8List?> Function() productPhotoPicker = pickProductPhotoBytes;
 
+/// Several at once, at most [limit]: the photos of one product.
+Future<List<Uint8List>> pickProductPhotos(int limit) async {
+  // First await: on the web the picker must open inside the tap.
+  final files = await FilePicker.pickFiles(
+    type: FileType.image,
+    webOptions: backupPickWebOptions,
+  );
+  return [
+    for (final file in files.take(limit))
+      if ((file.lengthSync() ?? 0) > maxProductPhotoInputBytes)
+        throw productPhotoFileTooLarge
+      else
+        await file.readAsBytes(),
+  ];
+}
+
+/// The picker of the photo flow. Not final: tests replace it.
+Future<List<Uint8List>> Function(int limit) productPhotosPicker =
+    pickProductPhotos;
+
+/// Only the owner may store a product's picture.
+bool isShopOwner(BuildContext context) {
+  try {
+    final state = context.read<AuthCubit>().state;
+    return state is Authenticated && state.user.role == 'owner';
+  } catch (_) {
+    return false; // no AuthCubit above (never on the API build)
+  }
+}
+
 /// Likewise for the shrink.
 Future<Uint8List> Function(Uint8List source) productPhotoShrinker = shrinkProductPhoto;
 
@@ -100,7 +130,6 @@ class ProductImageEditor extends StatefulWidget {
     this.enabled = true,
     this.photo,
     this.onCleared,
-    this.shrinks,
     this.pickPhoto,
     this.shrink,
     this.processTimeout = productPhotoProcessTimeout,
@@ -124,7 +153,7 @@ class ProductImageEditor extends StatefulWidget {
   /// product, or uploading this picture).
   final bool enabled;
 
-  /// No [product]: a shrunk photo the dialog took for the AI. It becomes the
+  /// No [product]: a shrunk the photo flow's picture. It becomes the
   /// product's picture (shown, and handed to [onPicked]) when this user may
   /// store one, unless a picture was picked here. Back to null takes it off
   /// again.
@@ -133,9 +162,6 @@ class ProductImageEditor extends StatefulWidget {
   /// No [product]: the picture handed to [onPicked] is not wanted any more.
   /// Null = it cannot be taken off here.
   final VoidCallback? onCleared;
-
-  /// The dialog's own queue when it shrinks photos too.
-  final PhotoShrinkQueue? shrinks;
 
   /// Seams for tests; the defaults are the real picker and shrink.
   final Future<Uint8List?> Function()? pickPhoto;
@@ -164,7 +190,7 @@ class _ProductImageEditorState extends State<ProductImageEditor> {
   /// A remove (its own confirm + DELETE) is running.
   bool _removing = false;
 
-  late final _shrinks = widget.shrinks ?? PhotoShrinkQueue();
+  final _shrinks = PhotoShrinkQueue();
 
   bool _busyReported = false;
 

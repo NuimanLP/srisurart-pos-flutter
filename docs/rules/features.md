@@ -92,7 +92,7 @@
   photo, or up to 4 of ONE product in one model call (2026-12-29, JSON body), to Google Gemini when `AI_GEMINI_API_KEY` is set, else to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`), never both
   and no fallback; `AI_TIMEOUT_MS` is for both; blank = off, a bad value = off + a boot warning.
   🔴 With Gemini the photo **leaves the shop**: on Google's free tier it may be used to improve Google's products and be seen by human
-  reviewers, so staff must not photograph receipts or people. 🔴 The key goes in the `x-goog-api-key` header only, never in a URL, log,
+  reviewers, so staff must not photograph receipts or people (the camera says so). 🔴 The key goes in the `x-goog-api-key` header only, never in a URL, log,
   error or fixture; Google's host is fixed in `config.ts`. Google's 429 = 503 `AI_BUSY` (no alert), a refused key = a warn log that
   names `AI_GEMINI_API_KEY`.
   🔴 Never return a part number or barcode: `part_no`/`barcode` are asked of the model only so `parseSuggestion` can remove them from
@@ -108,15 +108,24 @@
   503/504 has the rule `pos-ai-route-error`. One deadline covers queue + categories + model; a closed request hangs up on the
   model at once. 🔴 Hanging up during a cold load makes Ollama discard the load, so `finishLoading` sends one message-less
   `/api/chat` with the **same `num_ctx`** (another value reloads the model). Use no other Ollama path: the shop's gateway allows only that one.
-  **Client (Add product, `products_screen.dart`):** `ถ่ายรูปให้ AI กรอก` / `เลือกรูปจากเครื่อง` show only when `GET /ai/status` says so (asked
-  once per open form; any failure = off = the form as before). The code comes first, from a scan or typing, never from the AI. 🔴 Every
-  photo, cancel, save and reset bumps `_aiGen`; an answer from an older one is dropped, so none lands in the next product (a save drops
-  the photo before the zero-price question, else an answer would be saved unseen). Typed and pasted values are never replaced (`_pasted`; a
-  paste cancels a photo being read, and its CHECK line stays while a pasted field is left); an untouched value of an earlier photo
-  is replaced or emptied by the next one, unless that one could not be read at all; the brand carried by `บันทึกและเพิ่มต่อ` is emptied when a photo is sent. The shrunk photo
-  becomes the product's picture through `ProductImageEditor.photo`, which decides (owner only, never over a picked one; `ลบรูป` takes it
-  off). Another code than the photo's (`_photoCode`) shows a notice with one tap to clear. After a camera photo, `บันทึกและเพิ่มต่อ` opens
-  the scanner, then the camera — not while the AI fails (`_aiDown`). The scanner dialog turns its camera off before it answers — keep that
+  **Client: add by photo (owner request 2026-12-29, `add_by_photo.dart`).** On a tablet or phone with the API build `เพิ่มสินค้า` opens the
+  camera, not the form; on a till with a keyboard the form, whose `ถ่ายรูป` goes to the same flow with what is typed. One thing per step:
+  1 to 4 photos of ONE product, price, count, one card, `บันทึก`, camera again. `รายละเอียดเพิ่มเติม` opens the form with everything filled.
+  🔴 The code comes from a barcode (live, or in any of the photos) or from typing, never from the AI: a photo's own code wins; a live one
+  counts only if the last read before the shutter saw it, at most 1 s earlier (`LiveCodes.atShutter`), or the box before gives its code
+  to this one. 🔴 Everything of one box hangs on one `_Part` object; `บันทึก`, leaving and `ลบรูปนี้` replace or change that, so a late
+  answer lands in an object nobody shows. Keep it that way: no generation counters, no state of a box outside `_Part`.
+  The AI is asked once with all photos at `ต่อไป` (one photo raw, several as JSON; on 400/413/415 the first one raw, for an older
+  server), again only when the set of photos changed. Typed values are never replaced (`ProductDraft` knows which are the AI's);
+  unsure ones say `ดูอีกที`. Off, busy, slow or down = the same steps with the name typed.
+  An existing code offers `เพิ่มสต็อก`: after a try without an answer only the same number can go out again (same `Idempotency-Key`).
+  The picture goes up in the background after the product is saved (owner only); a failed one is told on every step, or by a snackbar
+  when the flow is closed. 🔴 One camera for the whole flow (`PhotoCameraSession`, shared with the sale photos): paused while another step
+  covers it, off when the page closes, the app hides or the session ends. Codes are read from a 1280 px frame at most three times a
+  second (`photo_code_web.dart`: `BarcodeDetector`, else the bundled zxing; `mobile_scanner` cannot read a photo on the web and its live
+  scanner would need a second camera). On the web the preview is the bare `<video>`, not `CameraPreview`, so it fills the screen whichever
+  way up the browser says the tablet is. All strings `agent ร่าง`.
+  **The barcode scanner dialog (search, sale, PO, the form's code field):** The scanner dialog turns its camera off before it answers — keep that
   (Android: a scanner stopping late unbinds the photo camera). 🔴 On the web `mobile_scanner` 7.4.2 never stops its camera tracks, neither
   in `stop()` nor in `dispose()`: `holdScannerCamera` (`barcode_scan_web.dart`) does it, on every way the dialog closes. Its test runs only
   in a browser: in CI since 2026-12-29 (Flutter CI, `test (browser)`), by hand on the PC (how: the header of `test/barcode_scan_web_test.dart`). New strings `agent ร่าง`.

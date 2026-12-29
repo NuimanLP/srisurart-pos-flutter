@@ -12,7 +12,7 @@ export MSYS_NO_PATHCONV=1
 host_path() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-IMAGE="${NGINX_IMAGE:-nginx:1.30.6-alpine@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5}"
+IMAGE="${NGINX_IMAGE:-nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce}"
 WORK="$(mktemp -d "$ROOT/.tmp-nginx-img.XXXXXX")"
 NAME="nginx-img-test-$$"
 cleanup() {
@@ -42,6 +42,7 @@ filler() { head -c 4096 /dev/zero | tr '\0' 'a'; }
 filler > "$WORK/html/canvaskit/canvaskit.wasm"
 filler > "$WORK/html/main.abc123.dart.js"
 filler > "$WORK/html/flutter_bootstrap.js"
+filler > "$WORK/html/sw.js"
 filler > "$WORK/html/assets/fonts/MaterialIcons-Regular.otf"
 filler > "$WORK/html/icon.png"
 # A stand-in API: nginx.conf's own upstream addresses exist only on the compose network, so this
@@ -146,6 +147,10 @@ check "web: SPA fallback route gzipped" test "$(encoding "$BASE/sales/today")" =
 check "web: main.<release>.dart.js gzipped" test "$(encoding "$BASE/main.abc123.dart.js")" = gzip
 check "web: main.<release>.dart.js keeps its immutable cache header" \
   test "$(curl -sk -H 'Accept-Encoding: gzip' -D - -o /dev/null "$BASE/main.abc123.dart.js" | tr -d '\r' | grep -i '^Cache-Control:' | cut -d' ' -f2-)" = "public, max-age=31536000, immutable"
+for path in / /sales/today /flutter_bootstrap.js /main.abc123.dart.js /sw.js; do
+  check "web $path: nosniff, and no other site may frame it" test "$(header "$BASE$path" X-Content-Type-Options) $(header "$BASE$path" X-Frame-Options)" = "nosniff SAMEORIGIN"
+done
+check "api: nginx adds no second pair to the one the API sends" test -z "$(header "$BASE/api/v1/sales" X-Frame-Options)$(header "$BASE/api/v1/sales" X-Content-Type-Options)"
 check "web: .otf font gzipped (no ttf/otf in mime.types)" test "$(encoding "$BASE/assets/fonts/MaterialIcons-Regular.otf")" = gzip
 check "web: png not gzipped" test -z "$(encoding "$BASE/icon.png")"
 check "web: Vary Accept-Encoding" test -n "$(curl -sk -H 'Accept-Encoding: gzip' -D - -o /dev/null "$BASE/canvaskit/canvaskit.wasm" | tr -d '\r' | grep -i '^Vary: Accept-Encoding')"
