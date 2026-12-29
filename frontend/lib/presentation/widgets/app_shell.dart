@@ -18,6 +18,7 @@ import '../../data/repositories/settings_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../blocs/auth_cubit.dart';
 import '../blocs/review_count_cubit.dart';
+import 'credit_not_deducted_banner.dart';
 import 'password_changed_banner.dart';
 import 'place_nav.dart';
 
@@ -96,6 +97,7 @@ class _AppShellState extends State<AppShell> {
     final page = Column(
       children: [
         const SyncAlertBanner(),
+        const CreditNotDeductedBanner(),
         const PasswordChangedBanner(),
         if (placeNav != null && !inTopBar)
           Padding(
@@ -321,6 +323,7 @@ class _TopBar extends StatelessWidget {
           child: Row(
             children: [
               IconButton(
+                tooltip: 'เปิดเมนู', // agent ร่าง — owner approval
                 icon: const Icon(Icons.menu, color: AppColors.white),
                 onPressed: () => Scaffold.of(context).openDrawer(),
               ),

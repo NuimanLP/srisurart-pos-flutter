@@ -37,6 +37,7 @@ import '../widgets/loading_view.dart';
 import '../widgets/low_stock_alert.dart' show StockLevel, stockLevel;
 import '../widgets/money_input_formatters.dart';
 import '../widgets/money_text.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/page_controls.dart';
 import '../widgets/purchase_order_a4.dart';
 import '../widgets/status_chip.dart';
@@ -288,6 +289,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
               }
               return _PoListView(
                 pos: snap.data!,
+                onRetry: _refresh,
                 onCreate: _openCreate,
                 opening: _opening,
                 onReceive: _receive,
@@ -333,6 +335,7 @@ double _poTotal(PurchaseOrderWithItems p) =>
 
 class _PoListView extends StatelessWidget {
   final List<PurchaseOrderWithItems> pos;
+  final VoidCallback onRetry;
   final VoidCallback onCreate;
   final bool opening;
   final ValueChanged<PurchaseOrderRow> onReceive;
@@ -344,6 +347,7 @@ class _PoListView extends StatelessWidget {
 
   const _PoListView({
     required this.pos,
+    required this.onRetry,
     required this.onCreate,
     this.opening = false,
     required this.onReceive,
@@ -385,7 +389,10 @@ class _PoListView extends StatelessWidget {
         ),
         Expanded(
           child: pos.isEmpty
-              ? const EmptyState(message: 'ยังไม่มีใบสั่งซื้อ')
+              ? context.read<PurchaseOrdersRepository>().upToDate
+                    ? const EmptyState(message: 'ยังไม่มีใบสั่งซื้อ')
+                    // agent ร่าง — owner approval
+                    : NotLoaded('โหลดใบสั่งซื้อไม่สำเร็จ', onRetry: onRetry)
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
                   itemCount: pos.length,

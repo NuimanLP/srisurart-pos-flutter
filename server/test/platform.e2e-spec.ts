@@ -57,6 +57,16 @@ describe('Platform Realm E2E & Atomic Audit Invariants (#123)', () => {
     await adminDs.query(`DELETE FROM platform_admins WHERE id = $1`, [adminId]);
   });
 
+  it.each([
+    ['no body', undefined],
+    ['an empty body', {}],
+    ['no password', { username: 'admin' }],
+    ['a password that is not text', { username: 'admin', password: { $ne: '' } }],
+  ])('login with %s is the caller\'s mistake (400), not ours (500)', async (_what, body) => {
+    const res = await request(app.getHttpServer()).post('/api/v1/platform/auth/token').send(body);
+    expect(res.status).toBe(400);
+  });
+
   describe('PlatformAuthGuard DB validation & Redis caching (AC3)', () => {
     it('allows requests when platform admin exists and caches result in Redis with 60s TTL', async () => {
       const res = await request(app.getHttpServer())

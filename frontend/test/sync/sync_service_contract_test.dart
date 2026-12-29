@@ -504,7 +504,7 @@ void main() {
 
     // ── 4. credit_payment.create ─────────────────────────────────────────────
     group('4. credit_payment.create fixtures', () {
-      test('credit-payment.applied.json: deletes op, patches mechanic credit balance and inserts credit payment', () async {
+      test('credit-payment.applied.json: deletes op, inserts credit payment and leaves the balance to the pull', () async {
         final fixture = loadFixture('credit-payment.applied.json');
         final server = FakeSyncServer(fixture);
         final mockHttp = server.createHttpClient();
@@ -527,9 +527,9 @@ void main() {
         final ops = await db.select(db.outboxOps).get();
         expect(ops, isEmpty);
 
-        // Authoritative balance from server patched
+        // The answer may be the one of long ago
         final m1 = await (db.select(db.mechanics)..where((t) => t.id.equals(testId('m1')))).getSingle();
-        expect(m1.creditBalance, 1000.0);
+        expect(m1.creditBalance, 2000.0);
 
         // Credit payment row recorded
         final cp = await (db.select(db.creditPayments)..where((t) => t.id.equals(testId('cp_off_001')))).getSingle();

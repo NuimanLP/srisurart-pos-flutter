@@ -1,0 +1,19 @@
+{
+ "id": "00000000-0000-7000-8000-000000000003",
+ "code": "M009",
+ "name": "Chai",
+ "nameTH": "ชัย",
+ "nickname": "ช",
+ "shopName": "อู่",
+ "phone": "0899999999",
+ "note": "n",
+ "creditLimit": "5000.00",
+ "creditBalance": "250.75",
+ "totalSales": "9000.00",
+ "totalCredit": "11.00",
+ "totalDiscount": "22.00",
+ "totalMarkup": "33.00",
+ "createdAt": "2026-09-20T10:00:00.000Z",
+ "updatedAt": "2026-09-20T10:00:00.000Z",
+ "deletedAt": "2026-09-21T11:00:00.000Z"
+}

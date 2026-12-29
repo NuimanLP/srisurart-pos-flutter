@@ -117,15 +117,35 @@ class SinglePull {
   }
 }
 
-/// Saves how far the pull of [entity] has come. Call it in the transaction that
-/// writes the page: the rows come in `updatedAt` order, so a pull that is cut short
-/// goes on from there. A cursor therefore does NOT say that everything is here.
-Future<void> savePullCursor(AppDatabase db, String entity, String? cursor) => db
-    .into(db.syncCursors)
-    .insertOnConflictUpdate(
-      SyncCursorsCompanion(
-        entity: Value(entity),
-        cursor: Value(cursor),
-        updatedAt: Value(DateTime.now().toUtc()),
-      ),
-    );
+/// Saves how far the pull of [entity] has come with the page asked for from
+/// [asked]. Call it in the transaction that writes the page: the rows come in
+/// `updatedAt` order, so a pull that is cut short goes on from there. A cursor
+/// therefore does NOT say that everything is here.
+///
+/// 🔴 A page asked for from later than the cursor leaves it: somebody has put it
+/// back since (`ReplyFigures.readAgain`), and what is in between is still to read.
+Future<void> savePullCursor(
+  AppDatabase db,
+  String entity,
+  String? cursor, {
+  required String asked,
+}) async {
+  final row = await (db.select(
+    db.syncCursors,
+  )..where((t) => t.entity.equals(entity))).getSingleOrNull();
+  final from =
+      DateTime.tryParse(row?.cursor ?? '') ?? DateTime.parse(pullStart);
+  if (DateTime.parse(asked).isAfter(from)) return;
+  await db
+      .into(db.syncCursors)
+      .insertOnConflictUpdate(
+        SyncCursorsCompanion(
+          entity: Value(entity),
+          cursor: Value(cursor),
+          updatedAt: Value(DateTime.now().toUtc()),
+        ),
+      );
+}
+
+/// Where a pull with no cursor begins.
+const pullStart = '1970-01-01T00:00:00.000Z';

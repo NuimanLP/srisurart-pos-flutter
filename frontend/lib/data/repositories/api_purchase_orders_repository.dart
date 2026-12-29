@@ -22,6 +22,7 @@ import '../../core/network/api_exception.dart';
 import '../../domain/models/aggregates.dart';
 import '../db/database.dart';
 import 'api/api_wire.dart';
+import 'api/reply_figures.dart';
 import 'movements_repository.dart';
 import 'purchase_orders_repository.dart';
 
@@ -54,6 +55,11 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
       throw posExceptionFromApi(e);
     }
   }
+
+  bool _upToDate = false;
+
+  @override
+  bool get upToDate => _upToDate;
 
   Future<void> syncFromServer() async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
@@ -134,7 +140,9 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
           page++;
         }
       }
+      _upToDate = true;
     } catch (_) {
+      _upToDate = false;
       // Network failure or degraded mode: gracefully ignore and rely on Drift cache
     }
   }
@@ -210,6 +218,14 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
   @override
   Future<List<String>> receivePO(String id) async {
     final attempt = _pending.of('receive|$id');
+    final parts = await (db.select(db.products).join([
+      innerJoin(db.poItems, db.poItems.partNo.equalsExp(db.products.partNo)),
+    ])..where(db.poItems.poId.equals(id)))
+        .map((r) => r.readTable(db.products).id)
+        .get();
+    // One left out is pulled by the screen, which reads the products next.
+    final figures = attempt.figures ??=
+        await ReplyFigures.before(db, products: parts);
     final Object? res;
     try {
       res = await apiClient.post('/api/v1/purchase-orders/$id/receive', headers: attempt.headers);
@@ -240,7 +256,7 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
       throw unreadableResponse();
     }
     final resMap = Map<String, dynamic>.from(res);
-    final unmatched = await db.transaction(() => _applyReceive(id, resMap));
+    final unmatched = await db.transaction(() => _applyReceive(id, resMap, figures));
     _receiveFateUnknown.remove(id);
     // Closed only after the local apply: if it throws, the next press replays.
     _pending.close(attempt);
@@ -268,7 +284,11 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
   }
 
   /// Writes an accepted receive reply into Drift; returns the unmatched part numbers.
-  Future<List<String>> _applyReceive(String id, Map<String, dynamic> resMap) async {
+  Future<List<String>> _applyReceive(
+    String id,
+    Map<String, dynamic> resMap,
+    ReplyFigures figures,
+  ) async {
     // 1. Mark PO as received in Drift — at the server's time when it says.
     final receivedAt = stampOrNull(resMap['receivedAt'] ?? resMap['received_at']) ?? DateTime.now();
     await (db.update(db.purchaseOrders)..where((t) => t.id.equals(id))).write(
@@ -299,7 +319,10 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
           }
           product ??= await (db.select(db.products)..where((t) => t.partNo.equals(partNo))).getSingleOrNull();
 
-          if (product != null && stockAfter != null && costAfter != null) {
+          if (product != null &&
+              stockAfter != null &&
+              costAfter != null &&
+              await figures.isNewest(product.id)) {
             await (db.update(db.products)..where((t) => t.id.equals(product!.id))).write(
               ProductsCompanion(
                 stock: Value(stockAfter),

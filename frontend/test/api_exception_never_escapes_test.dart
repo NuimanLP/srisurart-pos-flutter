@@ -211,7 +211,7 @@ const _loginOverrides = {
   },
   // A 5xx that is not one of the route's own codes = the AI is unreachable
   // (02 §3.2.1).
-  'ApiProductsRepository.suggestFromPhoto': {
+  'ApiProductsRepository.suggestFromPhotos': {
     500: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
     502: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
     503: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
@@ -375,6 +375,7 @@ const _noApiCall = <String, String>{
   'ApiShiftsRepository.drawerCash': 'Drift read',
   'ApiShiftsRepository.assertCashOutFits': 'Drift read',
   'SyncService.refreshOutbox': 'Drift read',
+  'SyncService.tellCreditNotDeducted': 'reads an answer that is here, and the bill from Drift',
   'SyncService.checkHealth': 'raw http.Client, never ApiClient',
   'SyncService.push': 'raw http.Client, never ApiClient; failures stay in the outbox',
   'SyncService.pull': 'runs onPull, whose pulls swallow their errors',
@@ -450,8 +451,8 @@ final Map<String, _Call> _cases = {
       .setImage('tp1', Uint8List.fromList([0xFF, 0xD8, 0xFF])),
   'ApiProductsRepository.removeImage': (w) =>
       ApiProductsRepository(w.db, w.api).removeImage('tp1'),
-  'ApiProductsRepository.suggestFromPhoto': (w) => ApiProductsRepository(w.db, w.api)
-      .suggestFromPhoto(Uint8List.fromList([0xFF, 0xD8, 0xFF])),
+  'ApiProductsRepository.suggestFromPhotos': (w) => ApiProductsRepository(w.db, w.api)
+      .suggestFromPhotos([Uint8List.fromList([0xFF, 0xD8, 0xFF])]),
   // Inherited from ProductsRepository; reaches ApiClient through overrides.
   'ApiProductsRepository.deleteMany': (w) =>
       ApiProductsRepository(w.db, w.api).deleteMany(['tp1']),

@@ -15,7 +15,7 @@ import { ShiftsService } from '../shifts/shifts.service.js';
 import { ReviewItemsService } from '../review-items/review-items.service.js';
 import { enqueueAfterCommit } from '../queue/enqueue-after-commit.js';
 import { JOB_SALE_CREATED, QUEUE_SALE_POST } from '../queue/queue.constants.js';
-import type { CreateSale, SaleLine, SaleWrite } from './sales.dto.js';
+import type { CreateSale, GoodsLine, SaleLine, SaleWrite } from './sales.dto.js';
 import { QR_PAYMENT_METHOD } from '../payment-accounts/payment-accounts.rules.js';
 
 /** Who is ringing the bill up — read from the token, never from the body. */
@@ -691,14 +691,18 @@ export class SalesService {
    *
    * The push calls it BEFORE parsing the op (08 §8.3 step 2), with no `items`: an
    * already-stored bill must replay even when today's parser would refuse its body.
-   * So only `id`/`totalSatang` come from the caller; the customer, the mechanic and
-   * the lines come from the stored rows. With `items` (the online routes) the reply
+   * So only `id`/`totalSatang` and, when they read, the goods (`sentLines`) come from the
+   * caller; the customer, the mechanic and the lines come from the stored rows. With `items` (the online routes) the reply
    * keeps the request's own line order; without, the stored `line_no` order.
    */
   async existingSale(
     manager: EntityManager,
     tenantId: string,
-    dto: Pick<SaleWrite, 'id' | 'totalSatang' | 'soldOffline'> & { items?: SaleLine[] },
+    dto: Pick<SaleWrite, 'id' | 'totalSatang' | 'soldOffline'> & {
+      items?: SaleLine[];
+      /** The push's lines, when they read (`replayProbeOf`): compared, not used for the reply. */
+      sentLines?: GoodsLine[] | null;
+    },
   ): Promise<CreateSaleResult | null> {
     const rows = (await manager.query(
       `SELECT receipt_no, total, points_granted, date, voided, shift_id, customer_id, mechanic_id,
@@ -722,13 +726,7 @@ export class SalesService {
       // A different bill wearing an id that is already taken. A UUIDv7 makes this
       // essentially impossible, so it means a client bug — and silently answering with
       // the old bill would lose the new one's money.
-      throw new HttpException(
-        {
-          code: 'SALE_ID_REUSED',
-          message: 'A different sale already exists under this id.',
-        },
-        HttpStatus.CONFLICT,
-      );
+      throw saleIdReused();
     }
 
     if (rows[0].voided && !dto.soldOffline) {
@@ -752,11 +750,15 @@ export class SalesService {
     // The lines as stored (#82): `cost_at_sale` is the whole point, and only the row
     // has it — `products.cost` has moved on with every PO receive since.
     const lines = (await manager.query(
-      `SELECT line_no, product_id, cost_at_sale FROM sale_items
+      `SELECT line_no, product_id, qty, price, cost_at_sale FROM sale_items
         WHERE tenant_id = $1::uuid AND sale_id = $2
         ORDER BY line_no`,
       [tenantId, dto.id],
-    )) as { line_no: number; product_id: string; cost_at_sale: string }[];
+    )) as { line_no: number; product_id: string; qty: number; price: string; cost_at_sale: string }[];
+
+    const sent = dto.items ?? dto.sentLines;
+    const stored = lines.map((l) => ({ productId: l.product_id, qty: l.qty, priceSatang: satangOf(l.price) }));
+    if (sent && goodsKey(sent) !== goodsKey(stored)) throw saleIdReused();
 
     // The same collapse the write path does, so every array below comes back in the
     // order the original answer had it. A replay that agrees on the values but not on
@@ -904,13 +906,7 @@ export class SalesService {
             HttpStatus.CONFLICT,
           );
         }
-        throw new HttpException(
-          {
-            code: 'SALE_ID_REUSED',
-            message: 'A different sale already exists under this id.',
-          },
-          HttpStatus.CONFLICT,
-        );
+        throw saleIdReused();
       }
       if (code === FOREIGN_KEY_VIOLATION) {
         throw new HttpException(
@@ -1015,6 +1011,16 @@ export class SalesService {
     return out;
   }
 }
+
+const saleIdReused = () =>
+  new HttpException(
+    { code: 'SALE_ID_REUSED', message: 'A different sale already exists under this id.' },
+    HttpStatus.CONFLICT,
+  );
+
+/** What was sold, whatever the order of the lines. */
+const goodsKey = (lines: GoodsLine[]): string =>
+  lines.map((l) => `${l.productId.toLowerCase()} ${l.qty} ${l.priceSatang}`).sort().join();
 
 /**
  * Collapses the bill to one demand per product, keeping the order the lines were

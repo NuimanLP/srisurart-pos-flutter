@@ -15,7 +15,7 @@ import { parseSettingsPatch, type Settings } from './settings.dto.js';
 import { SettingsService } from './settings.service.js';
 
 interface AuthenticatedRequest extends Request {
-  user?: { role?: string };
+  user: { role?: string; userId: string; deviceId?: string };
 }
 
 @Controller('settings')
@@ -42,7 +42,7 @@ export class SettingsController {
     return this.idempotency.runIdempotent(
       idempotencyParamsOf(req, 200),
       res,
-      () => this.settingsService.updateSettings(parseSettingsPatch(body)),
+      () => this.settingsService.updateSettings(parseSettingsPatch(body), req.user),
     );
   }
 }

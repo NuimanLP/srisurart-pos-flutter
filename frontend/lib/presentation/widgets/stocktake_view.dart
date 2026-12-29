@@ -43,6 +43,7 @@ import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
 import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
+import 'checkout_cart_line.dart' show thaiNameFirst;
 import 'confirm_dialog.dart';
 import 'low_stock_alert.dart' show StockLevel, stockLevel;
 import 'page_controls.dart';
@@ -111,11 +112,13 @@ class StocktakeApplyResult {
 /// Applies the FROZEN [lines] one by one through [repo]'s adjustStock — each
 /// with its own [StocktakeLine.diff], never recomputed — and stops at the first
 /// failure. Called again with the same lines and [note] after a failure, it
-/// sends the same bytes, so a parked API adjustment is replayed, not repeated.
+/// sends the same bytes, so a parked API adjustment is replayed, not repeated;
+/// with the same [action] however long after (`PendingWrites`).
 Future<StocktakeApplyResult> applyStocktake(
   ProductsRepository repo,
   List<StocktakeLine> lines,
   String note, {
+  Object? action,
   void Function(int done)? onProgress,
 }) async {
   final applied = <StocktakeLine>[];
@@ -129,6 +132,7 @@ Future<StocktakeApplyResult> applyStocktake(
         line.diff,
         line.diff > 0 ? 'adjustment-in' : 'adjustment-out',
         note,
+        action: action,
       );
     } catch (e) {
       return StocktakeApplyResult(applied, failed: line, error: e);
@@ -178,6 +182,7 @@ class _StocktakePageState extends State<StocktakePage> {
 
   /// This page's tag in the note (see the header).
   final String _tag = newStocktakeTag();
+  final _action = Object();
 
   /// Set at the first ยืนยัน and kept: a retry must send the same rows
   /// (product + delta) and the same note. [_plan] holds what is still left.
@@ -364,6 +369,7 @@ class _StocktakePageState extends State<StocktakePage> {
       repo,
       plan,
       _frozenNote!,
+      action: _action,
       onProgress: (n) {
         if (mounted) setState(() => _progress = n);
       },
@@ -682,7 +688,9 @@ class _StocktakePageState extends State<StocktakePage> {
                   leading: l.product.id == failedId
                       ? Icon(Icons.error, color: AppTones.of(context).danger)
                       : null,
-                  title: Text(l.product.name),
+                  title: Text(
+                    thaiNameFirst(l.product.nameTH, l.product.name),
+                  ),
                   subtitle: Text(
                     // agent ร่าง
                     '${l.product.partNo} · ในระบบ ${l.product.stock} → นับได้ ${l.counted}',
@@ -760,7 +768,9 @@ class _StocktakePageState extends State<StocktakePage> {
 
   Widget _failureBox(ThemeData theme, int remaining) {
     final f = _failed;
-    final name = f?.product.name ?? '';
+    final name = f == null
+        ? ''
+        : thaiNameFirst(f.product.nameTH, f.product.name);
     return Container(
       key: const Key('stocktake-failure'),
       margin: const EdgeInsets.only(bottom: 12),
@@ -790,7 +800,7 @@ class _StocktakePageState extends State<StocktakePage> {
             for (final l in _applied)
               Text(
                 // agent ร่าง
-                '${l.product.name} (${l.product.partNo}) → ${l.counted}',
+                '${thaiNameFirst(l.product.nameTH, l.product.name)} (${l.product.partNo}) → ${l.counted}',
               ),
           ],
         ],

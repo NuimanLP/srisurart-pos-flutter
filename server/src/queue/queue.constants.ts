@@ -35,6 +35,7 @@ export const JOB_RETURN_CREATED = 'return.created';
 export const JOB_INVENTORY_CHECK = 'inventory.check';
 export const JOB_IDEM_CLEANUP = 'idem.cleanup';
 export const JOB_QUOTES_PURGE = 'quotes.purge';
+export const JOB_BOOKS_CHECK = 'books.check';
 export const JOB_TENANT_EXPORT = 'tenant.export';
 /** The only job name `TenantImportProcessor` (`QUEUE_TENANT_IMPORT`) handles. */
 export const JOB_TENANT_IMPORT = 'tenant.import';
@@ -112,3 +113,7 @@ export const DEFAULT_JOB_OPTIONS: JobsOptions = {
 // second one.
 export const IDEM_CLEANUP_SCHEDULER_ID = 'idem-cleanup-global';
 export const IDEM_CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // hourly
+
+export const BOOKS_CHECK_SCHEDULER_ID = 'books-check-nightly';
+// The shop is shut, the 03:00 backup is done and the 04:00 re-login (ADR-0009) is behind us.
+export const BOOKS_CHECK_SCHEDULE = { pattern: '30 4 * * *', tz: 'Asia/Bangkok' };

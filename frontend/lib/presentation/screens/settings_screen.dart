@@ -39,6 +39,7 @@ import '../../core/utils/csv_safe.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/file_export.dart';
 import '../../core/utils/money.dart';
+import '../../core/utils/storage_persisted.dart';
 import '../../core/utils/tax_identity.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/customers_repository.dart';
@@ -101,7 +102,11 @@ Future<void> _showSavedFileDialog(
                 const SizedBox(height: 8),
                 SelectableText(
                   path,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontFamilyFallback: ['Sarabun'],
+                    fontSize: 14,
+                  ),
                 ),
               ],
       ),
@@ -200,8 +205,71 @@ class SalesTaxScreen extends StatelessWidget {
   }
 }
 
+/// Whether the browser may throw this device's data away by itself. Under the
+/// topics, so it is seen whichever is open.
+class _StorageNote extends StatelessWidget {
+  const _StorageNote({required this.locked});
+
+  final bool locked;
+
+  @override
+  Widget build(BuildContext context) {
+    final tones = AppTones.of(context);
+    if (locked) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            Icon(Icons.lock_outline, size: 18, color: tones.success),
+            Expanded(
+              child: Text(
+                'ที่เก็บข้อมูลของเครื่องนี้ถูกล็อกไว้แล้ว', // agent ร่าง — owner approval
+                style: AppType.second.copyWith(color: tones.muted),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                Icon(Icons.lock_open, size: 22, color: tones.warning),
+                const Expanded(
+                  child: Text(
+                    'เครื่องนี้ยังไม่ได้ล็อกที่เก็บข้อมูล', // agent ร่าง — owner approval
+                    style: AppType.name,
+                  ),
+                ),
+              ],
+            ),
+            const Text(
+              // agent ร่าง — owner approval
+              'บิลที่ยังไม่ได้ส่งขึ้นเซิร์ฟเวอร์อาจหายได้ ถ้าเบราว์เซอร์ล้างข้อมูลเอง ให้เพิ่มแอปนี้ไว้ที่หน้าจอโฮมแล้วเปิดจากไอคอนนั้น และอย่าล้างข้อมูลเว็บไซต์ขณะยังมีบิลค้างส่ง',
+              style: AppType.second,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.storageLocked = storagePersisted});
+
+  /// Null = not known, or not a browser: nothing is said.
+  final bool? Function() storageLocked;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -252,19 +320,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
           final open = _open;
           final list = SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(14, 14, wide ? 0 : 14, 14),
-            child: AppCard(
-              padding: const EdgeInsets.all(6),
-              child: Column(
-                children: [
-                  for (final t in _topics)
-                    _TopicRow(
-                      label: t.$2,
-                      about: t.$3,
-                      selected: open == t.$1,
-                      onTap: () => setState(() => _open = t.$1),
-                    ),
-                ],
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppCard(
+                  padding: const EdgeInsets.all(6),
+                  child: Column(
+                    children: [
+                      for (final t in _topics)
+                        _TopicRow(
+                          label: t.$2,
+                          about: t.$3,
+                          selected: open == t.$1,
+                          onTap: () => setState(() => _open = t.$1),
+                        ),
+                    ],
+                  ),
+                ),
+                if (widget.storageLocked() case final locked?)
+                  _StorageNote(locked: locked),
+              ],
             ),
           );
           if (open == null) return list;
@@ -1934,8 +2009,11 @@ class _BackupTabState extends State<_BackupTab> {
   List<Widget> _backupView(Map<String, dynamic> counts, bool isDegraded) {
     final toServer = context.read<SnapshotRepository>().restoresViaServer;
     return [
-      const Text(
-        'ข้อมูลทั้งหมดเก็บในเครื่อง หากล้างข้อมูลหรือเปลี่ยนเครื่อง ข้อมูลจะหาย แนะนำสำรองทุกสัปดาห์',
+      Text(
+        toServer
+            // agent ร่าง — owner approval
+            ? 'ข้อมูลร้านอยู่บนเซิร์ฟเวอร์ แนะนำดาวน์โหลดสำเนาเก็บไว้ทุกสัปดาห์'
+            : 'ข้อมูลทั้งหมดเก็บในเครื่อง หากล้างข้อมูลหรือเปลี่ยนเครื่อง ข้อมูลจะหาย แนะนำสำรองทุกสัปดาห์',
       ),
       AppCard(
         child: Column(

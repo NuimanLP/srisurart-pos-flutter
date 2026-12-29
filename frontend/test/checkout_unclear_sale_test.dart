@@ -264,7 +264,7 @@ void main() {
       await press(tester, 'ตรวจสอบบิล');
       expect(dialog, findsOneWidget);
       await press(tester, 'ส่งบิลเดิมอีกครั้ง');
-      await press(tester, 'ปิด');
+      await press(tester, 'บิลต่อไป');
       expect(bill(), [b.id]); // the other bill was not touched
       expect(find.textContaining('อย่าขายซ้ำ'), findsOneWidget);
       expect(banner, findsNothing);
@@ -317,7 +317,7 @@ void main() {
       await press(tester, 'ไว้ทีหลัง');
       expect(banner, findsOneWidget);
       await sell(tester, a);
-      await press(tester, 'ปิด');
+      await press(tester, 'บิลต่อไป');
       server.onSettle = null;
       await press(tester, 'ตรวจสอบบิล');
       expect(find.textContaining('ระบบไม่ได้บันทึกบิลนี้'), findsOneWidget);
@@ -339,7 +339,7 @@ void main() {
       await openPayment(tester);
       await wait(tester);
       await press(tester, 'ส่งบิลเดิมอีกครั้ง');
-      await press(tester, 'ปิด');
+      await press(tester, 'บิลต่อไป');
       expect(bill(), [a.id]);
       expect(find.textContaining('อย่าขายซ้ำ'), findsOneWidget);
       await openPayment(tester, PaymentMethod.qr);
@@ -569,7 +569,7 @@ void main() {
           final other = tab(CartCubit());
           await tester.pumpWidget(other);
           await wait(tester);
-          await press(tester, how == 'recorded' ? 'ปิด' : 'ตกลง');
+          await press(tester, how == 'recorded' ? 'บิลต่อไป' : 'ตกลง');
           final parked = how == 'recorded' ? 0 : 1;
           expect(await ParkedRepository(db).getParked(), hasLength(parked));
 
@@ -602,7 +602,7 @@ void main() {
       await press(tester, 'ไว้ทีหลัง');
       await sell(tester, b);
       expect(find.byType(ReceiptView), findsOneWidget);
-      await press(tester, 'ปิด');
+      await press(tester, 'บิลต่อไป');
       expect(server.bills, hasLength(2));
 
       cart.add(a);
@@ -634,9 +634,9 @@ void main() {
       server.onSettle = null;
       await press(tester, 'ตรวจสอบบิล');
       expect(find.textContaining('RC-1'), findsWidgets);
-      await press(tester, 'ปิด');
+      await press(tester, 'บิลต่อไป');
       expect(find.textContaining('RC-2'), findsWidgets);
-      await press(tester, 'ปิด');
+      await press(tester, 'บิลต่อไป');
       expect(banner, findsNothing);
       expect(server.bills, hasLength(2));
     });

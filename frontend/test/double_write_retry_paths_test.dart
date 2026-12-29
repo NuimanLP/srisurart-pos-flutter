@@ -92,12 +92,13 @@ void main() {
 
   tearDown(() async => db.close());
 
-  /// [replies] answers the repository's requests in order; each sees the
-  /// request it answers.
+  /// [replies] answers the repository's writes in order; each sees the
+  /// request it answers. A read (the pull after a retry) gets a 503.
   ApiClient clientWith(List<http.Response Function(http.Request)> replies) =>
       ApiClient(
         tokenStorage: InMemoryTokenStorage(),
         httpClient: MockClient((req) async {
+          if (req.method == 'GET') return _error(503, 'UNAVAILABLE');
           sent.keys.add(req.headers['Idempotency-Key']);
           sent.bodies.add(req.body);
           return replies.removeAt(0)(req);

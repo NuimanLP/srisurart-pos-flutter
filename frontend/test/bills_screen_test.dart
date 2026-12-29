@@ -353,7 +353,10 @@ void main() {
           home: Scaffold(body: SingleChildScrollView(child: ReceiptView(data: d))),
         ),
       );
-      return _receiptTexts(t);
+      // The paper; the buttons over it differ.
+      return _receiptTexts(
+        t,
+      ).where((s) => s != 'พิมพ์ใบเสร็จ' && s != 'ปิด').toList();
     }
 
     for (final (name, method, account) in [

@@ -4,7 +4,7 @@ import {
   HttpStatus,
   Injectable,
 } from '@nestjs/common';
-import { AuditService } from '../audit/audit.service.js';
+import { AuditService, type WriteActor } from '../audit/audit.service.js';
 import { newUuid } from '../common/ids.js';
 import { fromSatang, satangOf } from '../common/money.js';
 import {
@@ -113,6 +113,9 @@ export const SEARCH_EXPRESSION = `lower(part_no || ' ' || name || ' ' || name_th
 const CURSOR_TIMESTAMP = `to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 const INT4_MAX = 2_147_483_647;
+
+/** agent ร่าง — owner approval */
+const OPENING_STOCK_NOTE = 'สต็อกเริ่มต้น';
 
 /** Postgres `unique_violation`. */
 const UNIQUE_VIOLATION = '23505';
@@ -347,6 +350,15 @@ export class ProductsService {
       ),
     )) as ProductRow[];
     const product = toProduct(rows[0]);
+    if (product.stock > 0) {
+      // Without it the ledger starts at the first sale, and nobody can tell whether the stock
+      // was right until then.
+      await manager.query(
+        `INSERT INTO movements (tenant_id, id, product_id, part_no, name, delta, type, note, stock_after)
+         VALUES ($1::uuid, $2, $3, $4, $5, $6, 'adjustment-in', $7, $6)`,
+        [tenantId, newUuid(), product.id, product.partNo, product.name, product.stock, OPENING_STOCK_NOTE],
+      );
+    }
     if (actor.role !== 'owner') {
       // Same transaction as the product and inside the idempotency claim: both rows or neither,
       // and a replay writes neither again. The product is sellable at once; this only asks the
@@ -372,11 +384,11 @@ export class ProductsService {
   }
 
   /** `db.js updateProduct`: refused when the new part number belongs to ANOTHER product. */
-  update(id: string, patch: ProductPatch): Promise<Product> {
-    return this.tenants.runTx(() => this.updateIn(id, patch));
+  update(id: string, patch: ProductPatch, actor: WriteActor): Promise<Product> {
+    return this.tenants.runTx(() => this.updateIn(id, patch, actor));
   }
 
-  private async updateIn(id: string, patch: ProductPatch): Promise<Product> {
+  private async updateIn(id: string, patch: ProductPatch, actor: WriteActor): Promise<Product> {
     const { tenantId, manager } = currentRequestContext();
     const columns: Record<keyof ProductPatch, string> = {
       partNo: 'part_no',
@@ -397,19 +409,43 @@ export class ProductsService {
     }
     sets.push('updated_at = clock_timestamp()');
 
-    const rows = returning<ProductRow>(
+    // The old price and cost come back from the same statement, for the audit row: the
+    // subquery takes the lock the UPDATE would take anyway, so of two edits at once the
+    // second reads what the first left.
+    const rows = returning<ProductRow & { old_price: string; old_cost: string }>(
       await mapDuplicatePartNo(
         manager.query(
           `UPDATE products SET ${sets.join(', ')}
-            WHERE tenant_id = $1::uuid AND id = $2 AND deleted_at IS NULL
-        RETURNING ${COLUMNS}`,
+             FROM (SELECT id AS old_id, price AS old_price, cost AS old_cost
+                     FROM products
+                    WHERE tenant_id = $1::uuid AND id = $2 AND deleted_at IS NULL
+                      FOR NO KEY UPDATE) old
+            WHERE tenant_id = $1::uuid AND id = old_id
+        RETURNING ${COLUMNS}, old_price, old_cost`,
           values,
         ),
       ),
     );
     if (rows.length === 0) throw productNotFound();
+    const { old_price, old_cost, ...row } = rows[0];
+    const before: Record<string, string> = {};
+    const after: Record<string, string> = {};
+    if (row.price !== old_price) [before.price, after.price] = [old_price, row.price];
+    if (row.cost !== old_cost) [before.cost, after.cost] = [old_cost, row.cost];
+    if (Object.keys(after).length > 0) {
+      await this.audit.log(manager, {
+        tenantId,
+        userId: actor.userId,
+        deviceId: actor.deviceId,
+        action: 'product.price_change',
+        entity: 'product',
+        entityId: id,
+        before,
+        after,
+      });
+    }
     this.cache.invalidateAfterCommit(tenantId, 'products');
-    return toProduct(rows[0]);
+    return toProduct(row);
   }
 
   /**
@@ -418,18 +454,32 @@ export class ProductsService {
    * ever sold. `200` for an id that is absent or already deleted, as the hard delete
    * the client was written against answered.
    */
-  delete(id: string): Promise<{ id: string; deleted: true }> {
-    return this.tenants.runTx(() => this.deleteIn(id));
+  delete(id: string, actor: WriteActor): Promise<{ id: string; deleted: true }> {
+    return this.tenants.runTx(() => this.deleteIn(id, actor));
   }
 
-  private async deleteIn(id: string): Promise<{ id: string; deleted: true }> {
+  private async deleteIn(id: string, actor: WriteActor): Promise<{ id: string; deleted: true }> {
     const { tenantId, manager } = currentRequestContext();
-    await manager.query(
-      `UPDATE products
-          SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
-        WHERE tenant_id = $1::uuid AND id = $2 AND deleted_at IS NULL`,
-      [tenantId, id],
+    const deleted = returning<{ price: string; cost: string; stock: number }>(
+      await manager.query(
+        `UPDATE products
+            SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+          WHERE tenant_id = $1::uuid AND id = $2 AND deleted_at IS NULL
+      RETURNING price, cost, stock`,
+        [tenantId, id],
+      ),
     );
+    if (deleted.length > 0) {
+      await this.audit.log(manager, {
+        tenantId,
+        userId: actor.userId,
+        deviceId: actor.deviceId,
+        action: 'product.delete',
+        entity: 'product',
+        entityId: id,
+        before: deleted[0],
+      });
+    }
     this.cache.invalidateAfterCommit(tenantId, 'products');
     return { id, deleted: true };
   }

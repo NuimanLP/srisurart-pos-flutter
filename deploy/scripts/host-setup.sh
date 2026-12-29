@@ -203,6 +203,8 @@ setup_storage() {
   uuid="$(col UUID "$part")"
   [ -n "$uuid" ] || die "$part has no filesystem UUID"
   local line="UUID=$uuid $DATA ext4 defaults,noatime,nofail 0 2"
+  # The same line after `pi-durability.sh on readonly` (below): also ours, never rewritten here.
+  local line_ro="UUID=$uuid $DATA ext4 defaults,noatime,nofail,errors=remount-ro 0 2"
 
   # Refusals before any write.
   local cur_json
@@ -215,7 +217,7 @@ $DAEMON_JSON"
     find "$R/var/lib/docker/volumes" -mindepth 1 -maxdepth 1 ! -name metadata.db ! -name backingFsBlockDev 2>/dev/null | grep . >/dev/null; then
     die "Docker already has volumes in /var/lib/docker — run this before provision.yml / the first deploy, or move the data by hand"
   fi
-  if grep -E "^[^#]*[[:space:]]${DATA}[[:space:]]" "$R/etc/fstab" 2>/dev/null | grep -vxF "$line" >/dev/null; then
+  if grep -E "^[^#]*[[:space:]]${DATA}[[:space:]]" "$R/etc/fstab" 2>/dev/null | grep -vxF -e "$line" -e "$line_ro" >/dev/null; then
     die "/etc/fstab already mounts $DATA differently — fix it by hand"
   fi
   if findmnt -n "$DATA" >/dev/null 2>&1 && [ "$(findmnt -no UUID "$DATA")" != "$uuid" ]; then
@@ -227,7 +229,7 @@ $DAEMON_JSON"
   # fstab: build the new file beside it, verify THAT, then swap it in — a failed verify leaves
   # /etc/fstab untouched. Newline-safe: a last line without a newline would swallow the new entry.
   local fstab="$R/etc/fstab"
-  if ! grep -qxF "$line" "$fstab"; then
+  if ! grep -qxF -e "$line" -e "$line_ro" "$fstab"; then
     if [ "$dry" = 1 ]; then
       echo "DRY-RUN: append to /etc/fstab: $line"
     else
@@ -261,6 +263,23 @@ $DAEMON_JSON"
   fi
   echo "data disk ready: Docker data-root = $DATA/docker"
   echo "note: backups stay in /opt/pos/backups on the boot disk — a different device from pgdata, on purpose"
+}
+
+# ---------- a confirmed bill survives a power cut (pi-durability.sh, same directory) ----------
+# Each step stands alone and warns instead of stopping the setup: a disk that refuses flushes is no
+# reason to leave the host without its watchdog. Undo: pi-durability.sh off STEP.
+setup_durability() {
+  local script steps=(clock watchdog) step
+  script="$(dirname "$0")/pi-durability.sh"
+  [ "$data_disk" = boot ] || steps=(readonly flush clock watchdog)
+  if [ ! -f "$script" ]; then
+    warn "pi-durability.sh is not beside this script — copy it here and re-run, or a power cut can lose confirmed bills"
+    return
+  fi
+  if [ "$data_disk" != boot ] && ! command -v sg_sync >/dev/null; then run apt-get install -y sg3-utils || true; fi
+  for step in "${steps[@]}"; do
+    run env PI_DURABILITY_ROOT="$R" bash "$script" on "$step" || warn "pi-durability.sh on $step failed (see above) — the other steps go on"
+  done
 }
 
 # ---------- tailscale ----------
@@ -329,7 +348,7 @@ EOF
   fi
 }
 
-[ "$profile" = pi5 ] && setup_storage
+[ "$profile" = pi5 ] && { setup_storage; setup_durability; }
 [ "$tailscale" = 1 ] && setup_tailscale
 [ "$profile" = vm ] && [ "$tailscale" = 0 ] && echo "vm profile: report only, nothing written"
 

@@ -322,6 +322,124 @@ void main() {
     });
   });
 
+  group('what a push and a probe count', () {
+    late List<Map<String, dynamic>> pushed;
+
+    /// Answers each push with [reply] of its ops, each probe with the next of
+    /// [probes].
+    SyncService service({
+      http.Response Function(List<Map<String, dynamic>> ops)? reply,
+      List<int> probes = const [],
+    }) {
+      pushed = [];
+      final left = [...probes];
+      final wire = MockClient((request) async {
+        if (request.method == 'HEAD') return http.Response('', left.removeAt(0));
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        pushed.add(body);
+        return reply!((body['ops'] as List).cast());
+      });
+      final it = SyncService(
+        db: db,
+        apiClient: ApiClient(
+          baseUrl: 'http://example.com',
+          httpClient: wire,
+          tokenStorage: tokenStorage,
+        ),
+        tokenStorage: tokenStorage,
+        httpClient: wire,
+        autoStartHealthProbe: false,
+      );
+      addTearDown(it.dispose);
+      return it;
+    }
+
+    http.Response results(List<Map<String, dynamic>> of) => http.Response(
+      jsonEncode({'status': 'success', 'data': {'results': of}}),
+      200,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+
+    Future<void> queue(int n) => db.batch((b) {
+      for (var i = 0; i < n; i++) {
+        b.insert(
+          db.outboxOps,
+          OutboxOpsCompanion.insert(
+            opId: 'op-$i',
+            idempotencyKey: 'key-$i',
+            type: 'sale.create',
+            payload: jsonEncode({
+              'id': 'sale-$i',
+              'items': [
+                {'lineNo': 1, 'productId': testId('p1'), 'qty': 1},
+              ],
+            }),
+            aggregates: jsonEncode(['sale:sale-$i']),
+            createdAt: DateTime.utc(2026, 9, 1, 0, 0, i),
+            status: 'pending',
+          ),
+        );
+      }
+    });
+
+    test('two failed probes, a good one, two failed ones: not Degraded', () async {
+      final sync = service(probes: [503, 503, 200, 503, 503, 503]);
+      for (var i = 0; i < 5; i++) {
+        await sync.checkHealth();
+        expect(sync.currentStatus, SyncStatus.online, reason: 'probe ${i + 1}');
+      }
+      await sync.checkHealth();
+      expect(sync.currentStatus, SyncStatus.degraded);
+    });
+
+    test('a 429 is no answer: a failed try, and Degraded', () async {
+      final sync = service(reply: (_) => http.Response('', 429));
+      await queue(1);
+      await sync.push();
+      final op = await db.select(db.outboxOps).getSingle();
+      expect((op.attempts, op.status), (1, 'pending'));
+      expect(sync.currentStatus, SyncStatus.degraded);
+    });
+
+    test('each push says how many are left after it', () async {
+      final sync = service(
+        reply: (ops) => results([
+          for (final op in ops) {'opId': op['opId'], 'status': 'applied'},
+        ]),
+      );
+      await queue(52);
+      await sync.push();
+      expect(
+        [for (final p in pushed) ((p['ops'] as List).length, p['outboxRemaining'])],
+        [(50, 2), (2, 0)],
+      );
+    });
+
+    test('the stock in a reply does not know the sale that still waits', () async {
+      final sync = service(
+        reply: (ops) => results([
+          {
+            'opId': ops[0]['opId'],
+            'status': 'applied',
+            'response': {
+              'products': [{'id': testId('p1'), 'stock': 9}],
+            },
+          },
+          {'opId': ops[1]['opId'], 'status': 'retry'},
+        ]),
+      );
+      await (db.update(db.products)..where((t) => t.id.equals(testId('p1'))))
+          .write(const ProductsCompanion(stock: drift.Value(8))); // 10 less two
+      await queue(2);
+      await sync.push();
+      expect((await db.select(db.outboxOps).getSingle()).opId, 'op-1');
+      final p = await (db.select(
+        db.products,
+      )..where((t) => t.id.equals(testId('p1')))).getSingle();
+      expect(p.stock, 8);
+    });
+  });
+
   group('Head-of-Line Blocking & Stuck Queue (§8.4)', () {
     test('500 response 3 times -> op becomes stuck; blocked op on same aggregate waits; op on independent aggregate proceeds', () async {
       int pushCalls = 0;
@@ -839,7 +957,7 @@ void main() {
       syncService.dispose();
     });
 
-    test('Push credit_payment.create: applies, patches mechanic balance and inserts credit_payments row', () async {
+    test('Push credit_payment.create: applies, inserts credit_payments row and leaves the balance to the pull', () async {
       // Seed mechanic m1 with 1500 balance
       await db.into(db.mechanics).insertOnConflictUpdate(
             MechanicsCompanion.insert(
@@ -891,9 +1009,9 @@ void main() {
       final remaining = await (db.select(db.outboxOps)..where((t) => t.opId.equals(opReq['opId']))).getSingleOrNull();
       expect(remaining, isNull);
 
-      // Mechanic creditBalance patched to 1000.00
+      // The answer may be the one of long ago
       final mechanic = await (db.select(db.mechanics)..where((t) => t.id.equals(testId('m1')))).getSingle();
-      expect(mechanic.creditBalance, equals(1000.0));
+      expect(mechanic.creditBalance, equals(1500.0));
 
       // credit_payments row inserted
       final payment = await (db.select(db.creditPayments)..where((t) => t.id.equals(testId('cp_off_001')))).getSingleOrNull();

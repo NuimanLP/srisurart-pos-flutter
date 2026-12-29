@@ -110,6 +110,7 @@ class MechanicsRepository {
     String? note,
     required String paymentMethod,
     bool allowOverpayment = false,
+    Object? action,
   }) async {
     return db.transaction(() async {
       final row = CreditPaymentRow(

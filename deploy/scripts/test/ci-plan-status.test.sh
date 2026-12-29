@@ -20,7 +20,9 @@ is() { # <server jobs> <flutter jobs> <path>...
   verdict "$*" "$s | $f" "$(printf '%s\n' "$@" | light server) | $(printf '%s\n' "$@" | light flutter)"
 }
 EVERY_S="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image"
-EVERY_F="analyze test coverage deps-audit codegen-check build-web"
+EVERY_F="analyze test coverage deps-audit codegen-check web-bundle build-web web-shell e2e"
+ON_MAIN="${EVERY_S/audit/audit image-scan}" # plus the images we only run
+
 SERVER="lint unit integration" CLIENT="analyze test"
 is "$EVERY_S" "$EVERY_F" new-folder/anything.txt
 is "$EVERY_S" "$EVERY_F" docs/status.md deploy/brand-new/config.yml
@@ -29,15 +31,19 @@ is "$EVERY_S" "$EVERY_F" ""
 is none none docs/status.md CLAUDE.md
 is none "$CLIENT" frontend/lib/main.dart
 is none "$CLIENT codegen-check" frontend/lib/data/db/tables.dart
-is none "$CLIENT build-web" frontend/web/sw.js
+is none "$CLIENT web-bundle build-web web-shell" frontend/web/sw.js
+is none web-shell frontend/web_test/update_notice.spec.mjs
+is none "web-bundle e2e" frontend/e2e/app.mjs
 is ci-guards "$EVERY_F" .github/workflows/flutter.yml
 is "$EVERY_S" none .github/workflows/server.yml
 is "$SERVER" none server/src/sales/sales.service.ts
 is "lint unit ci-guards integration schema-rollback" none server/src/db/migrations/1788652800099-new.ts
 is "lint audit unit integration deploy-rehearsal build-image" none server/Dockerfile
 is "ci-guards nginx-check deploy-rehearsal" none deploy/scripts/restore-db.sh
+is ci-guards none deploy/image-findings.txt
 is "ci-guards deploy-rehearsal" none deploy/ansible/deploy.yml
 is "$SERVER" "$CLIENT" docs/Backend_design/fixtures/drawer-cash/agreement.json
+is "$SERVER" "$CLIENT" docs/Backend_design/fixtures/server-responses/products.json
 is "$SERVER" "$CLIENT" frontend/lib/main.dart server/src/sales/sales.service.ts
 
 # A file that a test or a CI step reads from another folder must run that test. The references are read
@@ -56,7 +62,7 @@ reads() { # <workflow> <one of these jobs must run> <base folder of the relative
 }
 checked=0
 reads flutter test frontend "['\"]\.\./(docs|deploy|server)/[^'\"]+" 'frontend/test/*.dart'
-reads flutter build-web frontend "\.\./deploy/[A-Za-z0-9_./-]+" .github/workflows/flutter.yml
+reads flutter web-bundle frontend "\.\./deploy/[A-Za-z0-9_./-]+" .github/workflows/flutter.yml
 reads server "unit integration" server/test "['\"\`]\.\./\.\./(docs|deploy|frontend)/[^'\"\`]+" 'server/test/*.ts'
 reads server "unit integration" server/src/x "['\"\`]\.\./\.\./\.\./(docs|deploy|frontend)/[^'\"\`]+" 'server/src/*.ts'
 reads server "ci-guards nginx-check schema-rollback" . "deploy/scripts/[A-Za-z0-9_./-]+\.sh" .github/workflows/server.yml
@@ -65,7 +71,7 @@ echo "ok   - $checked files read across folders checked"
 
 # Every job of the plan exists in the workflow and asks for its own name; the status job needs it.
 for workflow in server flutter; do
-  jobs="$EVERY_S publish-image"; [[ "$workflow" == server ]] || jobs="$EVERY_F"
+  jobs="$ON_MAIN publish-image"; [[ "$workflow" == server ]] || jobs="$EVERY_F"
   for job in $jobs; do
     text=$(sed -n "/^  $job:\$/,/^    steps:/p" ".github/workflows/$workflow.yml")
     [[ "$text" == *"contains(needs.changes.outputs.jobs, ' $job ')"* ]] || { echo "FAIL - $workflow.yml: job $job does not ask the plan"; fails=$((fails + 1)); }
@@ -73,6 +79,15 @@ for workflow in server flutter; do
       { echo "FAIL - $workflow-ci-status does not need $job"; fails=$((fails + 1)); }
   done
 done
+
+# No release image before every other job has its say: a job the publisher does not wait for can turn red
+# after the push. build-web looks only at its direct needs; publish-image needs all that build-image needs.
+needs_of() { sed -n "/^  $2:\$/,/^    steps:/s/^    needs: \[\(.*\)\]\$/\1/p" ".github/workflows/$1.yml" | tr -d ' ' | tr ',' '\n'; }
+waits() { # <workflow> <publisher> <its needs>
+  verdict "$2 waits for every job" "" "$(comm -23 <(needs_of "$1" "$1-ci-status" | grep -vx "$2" | sort) <(sort -u <<<"$3") | xargs)"
+}
+waits flutter build-web "$(needs_of flutter build-web)"
+waits server publish-image "$(needs_of server publish-image; needs_of server build-image)"
 
 # ── the level, by event ───────────────────────────────────────────────────────────────────────────
 mkdir "$WORK/bin" "$WORK/repo"
@@ -107,19 +122,19 @@ event() { # <want> <description> <commit> <event> <ref> [base branch]
     SHA="$3" REPO=o/r "$SCRIPTS/ci-plan.sh" server 2>&1)
   verdict "$2" "$1" "$(planned)" "$log"
 }
-event "$EVERY_S" "pull request into main: every job" "$CODE" pull_request refs/pull/1/merge main
-event "$EVERY_S publish-image" "push to main: every job" "$CODE" push refs/heads/main
+event "$ON_MAIN" "pull request into main: every job" "$CODE" pull_request refs/pull/1/merge main
+event "$ON_MAIN publish-image" "push to main: every job" "$CODE" push refs/heads/main
 event integration "docs-only pull request into main" "$DOCS" pull_request refs/pull/1/merge main
 event none "docs-only push to main" "$DOCS" push refs/heads/main
-BEFORE=0000000000000000000000000000000000000000 event "$EVERY_S publish-image" "push to main without a known start" "$CODE" push refs/heads/main
-event "$EVERY_S publish-image" "by hand on main" "$CODE" workflow_dispatch refs/heads/main
-event "${EVERY_S% build-image}" "by hand on a branch: no image" "$CODE" workflow_dispatch refs/heads/work
+BEFORE=0000000000000000000000000000000000000000 event "$ON_MAIN publish-image" "push to main without a known start" "$CODE" push refs/heads/main
+event "$ON_MAIN publish-image" "by hand on main" "$CODE" workflow_dispatch refs/heads/main
+event "${ON_MAIN% build-image}" "by hand on a branch: no image" "$CODE" workflow_dispatch refs/heads/work
 event "$SERVER" "pull request into develop: the light plan" "$CODE" pull_request refs/pull/1/merge develop
 event "$SERVER" "push to develop, tree never seen in a pull request" "$CODE" push refs/heads/develop
 BEFORE=0000000000000000000000000000000000000000 event "${EVERY_S% build-image}" "push to develop without a known start" "$CODE" push refs/heads/develop
 STUB_TREE=$(git rev-parse "$CODE^{tree}")
 event none "push to develop, the pull request passed with this tree" "$CODE" push refs/heads/develop
-event "$EVERY_S publish-image" "that record never spares main" "$CODE" push refs/heads/main
+event "$ON_MAIN publish-image" "that record never spares main" "$CODE" push refs/heads/main
 STUB_FROM=2 event "$SERVER" "a record made by a fork does not count" "$CODE" push refs/heads/develop
 STUB_RUN="pull_request failure .github/workflows/server.yml" event "$SERVER" "a record of a failed run does not count" "$CODE" push refs/heads/develop
 STUB_RUN="pull_request success .github/workflows/other.yml" event "$SERVER" "a record made by another workflow does not count" "$CODE" push refs/heads/develop

@@ -84,6 +84,18 @@
   The same goes for the customer's points and the mechanic's discount/markup (`thisNotesShare`,
   one of the same name on each side). A note does not store the points it took, so what notes
   made before that rule left behind stays left behind (at most a point per note).
+- **Stock and running totals in the reply to any write may be older than what is here**: the stored
+  reply of the first press, or one that a pull has overtaken. `ReplyFigures` takes a figure only when the row has
+  not changed since the request was sent for the FIRST time, so keep it with the attempt
+  (`attempt.figures ??= …`). 🔴 A figure that was left out is pulled at once (`withheld`): a clerk who sees
+  "saved" with the old stock does it again. That pull never turns the write into an error. An edit's reply is a
+  whole row: like a pull, it leaves alone what an unsent op has counted here. Never compare `updatedAt` for this:
+  it is when a transaction began, and Drift keeps whole seconds.
+- 🔴 **A sale or refund that was sent and is then queued may be counted twice here**: a pull can bring the recorded
+  one before its answer is lost. `ReplyFigures.readAgain` (in the transaction that queues it) puts its rows and the
+  pull cursors back to before the first press. Do not rely on the push's answer: it is skipped while another op holds the row.
+- 🔴 **A pushed credit payment writes no balance here**: its answer may be the stored one of long ago. Queued, it
+  changed nothing on the till, and the pull after the push brings the debt.
 - **A queued op is `rejected` only when nothing can make it pass.** `refusedForGood`
   (`server/src/common/unstorable-input.ts`): SQLSTATE classes 22 and 23 but not 23505. 🔴 Everything
   else (deadlock, timeout, lost connection, a bug of ours) stays `retry`: a wrong "final" loses a sale.
@@ -97,7 +109,7 @@
   The server then answers `409 CLIENT_ID_REUSED` instead of making a second note, and the
   screen asks (`ReturnAlreadyRecorded`). A changed refund is not queued offline while the
   first is unclear, and `/sync/push` compares the refund method too. Another id: a verdict
-  (not 401/403), the cashier's "more goods", 10 minutes, or a page reload.
+  (not 401/403), the cashier's "more goods", or a page reload.
 - **Settings writes are online-only on the API build** (#460, PR #467):
   `ApiSettingsRepository.updateSettings` is `PATCH /settings` with an `Idempotency-Key`,
   refuses when Degraded, and writes Drift **only** from the server's accepted reply —
@@ -144,7 +156,12 @@
   replaces whole values, so the older edit gets a fresh key instead of replaying a stale reply).
   A credit-payment retry re-sends its parked body and skips the local overpayment check.
   `PendingWrites` TTL = 10 min by design — past that a repeat is a new action. **Not for sales:**
-  those have the durable entry above, without a TTL.
+  those have the durable entry above, without a TTL. 🔴 **Nor for a page left open with its ลองอีกครั้ง:**
+  a stock adjustment and a credit payment are sent with an `action` (one `Object()` per dialog, stocktake or
+  photo box), and from the same one it is the same write for 23 h; then it is refused (`RETRY_TOO_LATE`),
+  because the server forgets a key after 24 h and would do it again. A new write whose page keeps a retry
+  needs one too. A form that stays open all day (cash drawer) begins a new one whenever it is edited or answered:
+  there the same numbers may be meant twice.
 - **#489/#490 fixed 2026-09-28** (PR #491, PR #492) — an online-issued `receiptNo`/`cnNo`
   was never written to the local `DocCounters`, so an offline sale/CN after an online one
   could reissue a number the server had already given out. **Rule: any RC/CN number the

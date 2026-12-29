@@ -89,7 +89,12 @@ With no `SHARD` env var, all four scripts run byte-for-byte as they did before #
    two laptops, same relative path (`server/test/k6/k6-env.json`).
 4. Agree on `N` (shard count, normally 3) and who is shard `1`, `2`, `3`. Each laptop needs its
    own `MACHINE` label (hostname or owner's name — anything stable and distinct).
-5. Every laptop exports the Prometheus remote-write target (credentials from whoever holds
+5. Whoever runs the host switches Prometheus's receiver on: add
+   `PROMETHEUS_REMOTE_WRITE_FLAG=--web.enable-remote-write-receiver` to `/opt/pos/.env`, then in
+   `/opt/pos`: `MONITORING_CONFIG_DIR=./deploy IMAGE_TAG="$(cat .current_sha)" docker compose -f docker-compose.yml
+   -f vm.override.yml -f monitoring.yml up -d --no-deps prometheus`. It is off by default; without it every push
+   is a `404`. After the run: take the line out and run the same command again.
+6. Every laptop exports the Prometheus remote-write target (credentials from whoever holds
    `server/.env`'s `K6_REMOTE_WRITE_BASIC_AUTH_USER`/`_PASSWORD` — **never commit these**, share
    them the same out-of-band way as the tokens):
    ```bash

@@ -296,7 +296,20 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 ## Release log (newest first)
 
-**2026-12-26 (night) — refunds: one note per unclear refund, exact to the satang; complete reports on every device.** `main` is now `c64cc1d3` (release #879, merge commit; `bedd328` still an ancestor). No migration; server change in `POST /returns` and the `return.create` replay of `/sync/push`.
+**2026-12-29 (second release, #926) — late answers, honest books, backups to trust, a product by photo.** Merge commit; `bedd328` still an ancestor. Migrations `1788652805500` (platform tables read-only for the app) and `1788652806500` (four CHECKs on the books; it stops at an old bill that does not add up, so run #917's read-only query first: four zeros). Deploy evidence and what happened hour by hour: `docs/handoff_log/perf-and-qa-overhaul-2026-12-28.md`.
+
+- **Money and stock:** #913, #916, #923, #931, #933 an answer that comes late or twice neither undoes nor doubles a figure; #917 wrong books are refused, told to the owner, or found by the check at 04:30. The first check after a restore or an import may raise one alert.
+- **Security and durability:** #915 audit rows for prices, refunds and credit limits; #908 nginx 1.30.9, image scan; #911 Postgres and disk settings; #912 hourly backups, Drive deletes go to the trash.
+- **Screens:** #914 a product by photo, several pictures; #922, #927, #930 design review.
+- **Tests:** #900, #919 a till's day in a real browser; #925 papers read back from the PDF. Images and the automatic deploy wait for green runs of both workflows.
+
+**Known, open:** the "Left, known" list of the log. **Not tried:** a real iPad or Safari, real printing.
+
+**2026-12-29 — the new look on every screen.** `main` was then `329eb2ed` (#902, straight into `main` on the owner's word, then back into `develop`; merge commit). No migration, server not touched. On the Pi 20:22.
+
+**2026-12-28 — fast lists, small syncs.** `main` was then `2b547e90` (#886, merge commit): #881 to #884 and the offline detection fix.
+
+**2026-12-26 (night) — refunds: one note per unclear refund, exact to the satang; complete reports on every device.** `main` was then `c64cc1d3` (release #879, merge commit; `bedd328` still an ancestor). No migration; server change in `POST /returns` and the `return.create` replay of `/sync/push`.
 
 - #878 a refund whose answer was lost keeps one note id per bill, so changing the method, the goods or the reason and pressing again never makes a second credit note silently; the discount is counted over all notes of a bill, so piecewise returns add up to the bill (rules in `docs/rules/client-write-path.md`).
 - #877 every device pulls all of the shop's bills and credit notes, and says so while some are missing. #876 English name under the Thai one, ยังไม่ตั้งราคา, scan in the stock count.

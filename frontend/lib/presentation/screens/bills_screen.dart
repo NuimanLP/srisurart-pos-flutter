@@ -24,6 +24,8 @@ import '../../data/repositories/settings_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../widgets/app_button.dart';
 import '../widgets/bill_table.dart';
+import '../widgets/checkout_cart_line.dart'
+    show englishNameUnder, thaiNameFirst;
 import '../widgets/empty_state.dart';
 import '../widgets/list_page.dart';
 import '../widgets/loading_view.dart';
@@ -409,11 +411,11 @@ class _BillDetail extends StatelessWidget {
   Widget _line(AppTones tones, SaleItemRow it) {
     final back = entry.returned[it.productId] ?? 0;
     final under = [
-      if ((it.nameTH ?? '').trim().isNotEmpty) it.nameTH!.trim(),
+      ?englishNameUnder(it.nameTH, it.name),
       if ((it.partNo ?? '').trim().isNotEmpty) it.partNo!.trim(),
     ].join(' · ');
     return PaneLine(
-      it.name,
+      thaiNameFirst(it.nameTH, it.name),
       amount: baht(it.qty * it.price),
       under: [
         if (under.isNotEmpty) QuietText(under, maxLines: 2),

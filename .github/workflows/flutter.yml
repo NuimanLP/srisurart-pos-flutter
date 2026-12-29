@@ -169,7 +169,8 @@ jobs:
           [[ ${#files[@]} -gt 0 ]] || { echo "::error::shard $SHARD has no test files"; exit 1; }
           mkdir -p coverage
           if [[ "$SHARD" == browser ]]; then how=(--platform chrome); else how=(--coverage); fi
-          flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" "${how[@]}" "${files[@]}"
+          tool/watch_tests.sh "$RUNNER_TEMP/tests.json" \
+            flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" "${how[@]}" "${files[@]}"
 
       - name: list the files that ran
         # From the reporter, not from the shard's list: the job `coverage` compares it with the
@@ -283,41 +284,17 @@ jobs:
             exit 1
           fi
 
-  build-web:
-    name: build web artifact
+  web-bundle:
+    name: web build (size budget)
     runs-on: ubuntu-latest
-    needs: [changes, analyze, test, coverage, codegen-check, deps-audit]
-    # A manual branch run is the pre-merge proof path for changes to this image:
-    # it publishes only the immutable SHA tag below, never the moving main tag.
-    # On a pull request into main it runs too, build-only: the web
-    # build, the image, its smoke test and the Trivy image scan gate the PR; the artefact upload,
-    # GHCR login and push are skipped (same shape as server.yml's build-image legs).
-    # No image from a commit with a red job. The jobs the plan left out are `skipped`, which a bare
-    # `if:` would treat like a failure (implicit success(), #184).
-    if: ${{ !cancelled() && contains(needs.changes.outputs.jobs, ' build-web ') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-    timeout-minutes: 20
-    # Level 3 (CLAUDE.md): the artifact is produced on every green build, and
-    # ci.5 (#62) adds the web image — static files only, same <sha>/main tag
-    # discipline as the server image (07_CICD_DEPLOY.md §3). The downloadable
-    # artefact stays: it is how a person inspects a build without a registry.
-    # There is deliberately NO deploy step — the production host is undecided
-    # until before task q4 (03_ARCHITECTURE.md §8). The faculty VM is demo-only.
-    # #39: this job is a `needs:` of flutter-ci-status below; it is never
-    # itself a required check (07 §4).
-    # Visibility: a package first pushed by GITHUB_TOKEN from this public repo is
-    # linked to it and is public from the start — verified 2026-09-10 with an
-    # anonymous pull of both images right after the first push (07 §7). No manual
-    # flip is needed; check again only if the repo ever goes private.
-    permissions:
-      contents: read
-      # The file-level `permissions:` replaces the default set, so packages
-      # would otherwise be none here.
-      packages: write
+    needs: [changes]
+    if: contains(needs.changes.outputs.jobs, ' web-bundle ')
+    # Built once, for the release image (build-web) and the browser tests (e2e). It starts together
+    # with the tests: nothing is published from here.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          # On a PR this job runs PR code with packages: write; nothing here needs the token in
-          # .git/config (same as server.yml build-image).
           persist-credentials: false
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
@@ -351,11 +328,142 @@ jobs:
           test -f build/web/drift_worker.js || { echo "::error::drift_worker.js missing from build/web"; exit 1; }
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: github.event_name != 'pull_request'
         with:
           name: pos-web-${{ github.sha }}
           path: frontend/build/web
-          retention-days: 14
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 14 }}
+
+  web-shell:
+    name: web page and service worker (Chromium + WebKit)
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: contains(needs.changes.outputs.jobs, ' web-shell ')
+    # web/index.html and web/sw.js without Flutter: does a till that stays open hear of a new release?
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend/web_test
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium webkit
+      - run: timeout --kill-after=10 330 npx playwright test
+
+  e2e:
+    name: browser tests (Chromium, then WebKit)
+    runs-on: ubuntu-latest
+    needs: [changes, web-bundle]
+    if: contains(needs.changes.outputs.jobs, ' e2e ')
+    timeout-minutes: 25
+    env:
+      COMPOSE_CMD: docker compose -p e2e --env-file server/.env.example -f server/docker-compose.yml -f frontend/e2e/compose.override.yml
+      E2E_WEB_DIR: ${{ github.workspace }}/e2e-web
+      E2E_NEW_WEB: ${{ github.workspace }}/e2e-new
+      E2E_OLD_WEB: ${{ github.workspace }}/e2e-old
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: pos-web-${{ github.sha }}
+          path: e2e-new
+      - name: web files (this commit, and the live release for the upgrade test)
+        run: |
+          cp -r e2e-new e2e-web
+          for _ in 1 2 3; do docker pull -q "$WEB_IMAGE:main" && break; sleep 5; done
+          id=$(docker create "$WEB_IMAGE:main" none)
+          docker cp -q "$id:/web" e2e-old
+      - name: API image, Chromium
+        run: |
+          $COMPOSE_CMD build -q api-1 &
+          image=$!
+          (cd frontend/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium)
+          wait "$image"
+      - name: start the stack
+        run: $COMPOSE_CMD up -d --wait --wait-timeout 180 nginx worker
+      - name: the day of a till (Chromium)
+        id: chromium
+        run: cd frontend/e2e && timeout --kill-after=10 600 npx playwright test --project=chromium
+      # The engine of the shop's iPad. It hung once in 76 runs on a PC, past Playwright's own limits
+      # (hence `timeout`), so it reports and does not block. After 20 clean runs in a row delete
+      # `continue-on-error`. Its 140 MB of Ubuntu packages are fetched only here: with a slow mirror they
+      # held up the tests that do block for more than 16 minutes.
+      - name: what depends on the engine (WebKit, does not block yet)
+        id: webkit
+        if: success() || steps.chromium.outcome == 'failure'
+        continue-on-error: true
+        run: |
+          cd frontend/e2e
+          timeout --kill-after=10 300 npx playwright install --with-deps webkit
+          timeout --kill-after=10 300 npx playwright test --project=webkit --output=test-results/webkit
+      - name: container logs
+        if: failure() || steps.webkit.outcome == 'failure'
+        run: |
+          mkdir -p frontend/e2e/test-results
+          $COMPOSE_CMD ps -a
+          $COMPOSE_CMD logs --no-color --tail 300 > frontend/e2e/test-results/stack.log
+      # Traces and screenshots of the failed tests. Everything in them was invented by the test.
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: failure() || steps.webkit.outcome == 'failure'
+        with:
+          name: browser-tests-${{ github.run_attempt }}
+          path: frontend/e2e/test-results
+          retention-days: 7
+
+  build-web:
+    name: build web artifact
+    runs-on: ubuntu-latest
+    needs: [changes, analyze, test, coverage, codegen-check, deps-audit, web-bundle, web-shell, e2e]
+    # A manual branch run is the pre-merge proof path for changes to this image:
+    # it publishes only the immutable SHA tag below, never the moving main tag.
+    # On a pull request into main it runs too, build-only: the web
+    # build, the image, its smoke test and the Trivy image scan gate the PR; the artefact upload,
+    # GHCR login and push are skipped (same shape as server.yml's build-image legs).
+    # No image from a commit with a red job. The jobs the plan left out are `skipped`, which a bare
+    # `if:` would treat like a failure (implicit success(), #184).
+    if: ${{ !cancelled() && contains(needs.changes.outputs.jobs, ' build-web ') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    timeout-minutes: 20
+    # Level 3 (CLAUDE.md): the artifact is produced on every green build, and
+    # ci.5 (#62) adds the web image — static files only, same <sha>/main tag
+    # discipline as the server image (07_CICD_DEPLOY.md §3). The downloadable
+    # artefact stays: it is how a person inspects a build without a registry.
+    # There is deliberately NO deploy step — the production host is undecided
+    # until before task q4 (03_ARCHITECTURE.md §8). The faculty VM is demo-only.
+    # #39: this job is a `needs:` of flutter-ci-status below; it is never
+    # itself a required check (07 §4).
+    # Visibility: a package first pushed by GITHUB_TOKEN from this public repo is
+    # linked to it and is public from the start — verified 2026-09-10 with an
+    # anonymous pull of both images right after the first push (07 §7). No manual
+    # flip is needed; check again only if the repo ever goes private.
+    permissions:
+      contents: read
+      # The file-level `permissions:` replaces the default set, so packages
+      # would otherwise be none here.
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # On a PR this job runs PR code with packages: write; nothing here needs the token in
+          # .git/config (same as server.yml build-image).
+          persist-credentials: false
+
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: pos-web-${{ github.sha }}
+          path: frontend/build/web
 
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
         if: github.event_name != 'pull_request'
@@ -445,7 +553,7 @@ jobs:
   flutter-ci-status:
     name: flutter-ci-status
     runs-on: ubuntu-latest
-    needs: [changes, analyze, test, coverage, deps-audit, codegen-check, build-web]
+    needs: [changes, analyze, test, coverage, deps-audit, codegen-check, web-bundle, build-web, web-shell, e2e]
     # #39: this is the only Flutter-side required check. It must report
     # on every PR, also one that needs none of the jobs above, and a skipped required check counts as
     # passed (07_CICD_DEPLOY.md §2 rule 4). So: `always()`, and ci-status.sh says no by itself.

@@ -21,6 +21,7 @@ import '../sync/single_pull.dart';
 import '../sync/sync_facade.dart';
 import '../sync/sync_service.dart';
 import 'api/api_wire.dart';
+import 'api/reply_figures.dart';
 import 'mechanics_repository.dart';
 
 class ApiMechanicsRepository extends MechanicsRepository {
@@ -120,6 +121,10 @@ class ApiMechanicsRepository extends MechanicsRepository {
   Future<void> syncFromServer({bool forceFull = false}) =>
       _pull.run(() => _pullPages(forceFull), own: forceFull);
 
+  /// After a write whose reply had a figure that was left out ([ReplyFigures]):
+  /// the write is done, so a failure is ignored, as in every pull.
+  Future<void> _pullNow() => _pull.run(() => _pullPages(false), own: true);
+
   Future<void> _pullPages(bool forceFull) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
@@ -138,11 +143,11 @@ class ApiMechanicsRepository extends MechanicsRepository {
           updatedSince = dt.subtract(const Duration(seconds: 30)).toIso8601String();
           afterId = null;
         } else {
-          updatedSince = '1970-01-01T00:00:00.000Z';
+          updatedSince = pullStart;
           afterId = null;
         }
       } else {
-        updatedSince = '1970-01-01T00:00:00.000Z';
+        updatedSince = pullStart;
         afterId = null;
       }
 
@@ -180,17 +185,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
               var comp = _mechanicToCompanion(Map<String, dynamic>.from(item));
               if (guarded.contains(comp.id.value)) {
                 protectedFloor = earlierStamp(protectedFloor, item['updatedAt']);
-                final local = await (db.select(db.mechanics)
-                      ..where((t) => t.id.equals(comp.id.value)))
-                    .getSingleOrNull();
-                if (local != null) {
-                  comp = comp.copyWith(
-                    creditBalance: Value(local.creditBalance),
-                    totalSales: Value(local.totalSales),
-                    totalDiscount: Value(local.totalDiscount),
-                    totalMarkup: Value(local.totalMarkup),
-                  );
-                }
+                comp = await _ownFigures(comp);
               }
               companions.add(comp);
             }
@@ -208,6 +203,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
                 db,
                 'mechanics',
                 earlierStamp(pageCursor, protectedFloor),
+                asked: updatedSince!,
               );
             }
           })) {
@@ -267,7 +263,11 @@ class ApiMechanicsRepository extends MechanicsRepository {
     );
     if (res is Map) {
       final comp = _mechanicToCompanion(Map<String, dynamic>.from(res));
-      await db.into(db.mechanics).insertOnConflictUpdate(comp);
+      // One that is here came with a pull, after this answer was made.
+      await db.into(db.mechanics).insert(
+            comp,
+            onConflict: DoNothing(target: [db.mechanics.id]),
+          );
       // Closed only after the local apply: a throw above keeps it parked.
       _pendingAdds.close(attempt);
       return await (db.select(db.mechanics)..where((t) => t.id.equals(comp.id.value))).getSingle();
@@ -296,6 +296,22 @@ class ApiMechanicsRepository extends MechanicsRepository {
     }
   }
 
+  /// The server's row [comp] with the running totals that are here: they count an
+  /// op that is not sent yet.
+  Future<MechanicsCompanion> _ownFigures(MechanicsCompanion comp) async {
+    final local = await (db.select(db.mechanics)
+          ..where((t) => t.id.equals(comp.id.value)))
+        .getSingleOrNull();
+    return local == null
+        ? comp
+        : comp.copyWith(
+            creditBalance: Value(local.creditBalance),
+            totalSales: Value(local.totalSales),
+            totalDiscount: Value(local.totalDiscount),
+            totalMarkup: Value(local.totalMarkup),
+          );
+  }
+
   @override
   Future<void> updateMechanic(String id, MechanicsCompanion patch) async {
     final body = <String, dynamic>{};
@@ -307,12 +323,20 @@ class ApiMechanicsRepository extends MechanicsRepository {
     if (patch.note.present) body['note'] = patch.note.value;
     if (patch.creditLimit.present) body['creditLimit'] = wireMoney(patch.creditLimit.value);
 
+    final figures = await ReplyFigures.before(db, mechanic: id);
     final res = await _thaiErrors(
       () => apiClient.patch('/api/v1/mechanics/$id', body: body, headers: idempotencyKey()),
     );
     if (res is Map) {
       final comp = _mechanicToCompanion(Map<String, dynamic>.from(res));
-      await db.into(db.mechanics).insertOnConflictUpdate(comp);
+      await db.transaction(() async {
+        if (!await figures.isNewest(id)) return;
+        final guarded = (await ledgerIdsInOutbox(db)).mechanics.contains(id);
+        await db.into(db.mechanics).insertOnConflictUpdate(
+              guarded ? await _ownFigures(comp) : comp,
+            );
+      });
+      if (figures.withheld) await _pullNow();
       return;
     }
   }
@@ -336,6 +360,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
     required String paymentMethod,
     String? note,
     bool allowOverpayment = false,
+    Object? action,
   }) async {
     if (!writesToServer) {
       return super.addCreditPayment(
@@ -368,7 +393,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
       wireAmt,
       paymentMethod,
       note,
-    ]));
+    ]), action: action);
     // Bodies of attempts that were closed or expired are dropped here, so the
     // map holds at most the payments still parked.
     _parkedPaymentBodies.removeWhere((id, _) => !_pendingPayments.isParked(id));
@@ -470,6 +495,8 @@ class ApiMechanicsRepository extends MechanicsRepository {
       throw const CreditPaymentQueued();
     }
 
+    final figures = attempt.figures ??=
+        await ReplyFigures.before(db, mechanic: mechanicId);
     try {
       final res = await apiClient.post(
         '/api/v1/mechanics/$mechanicId/credit-payments',
@@ -481,8 +508,9 @@ class ApiMechanicsRepository extends MechanicsRepository {
         // Closed only once the local apply has succeeded: if it throws, the
         // attempt stays parked and the next press replays it (same id + key).
         final row =
-            await _applyPaymentSuccess(localId, mechanicId, wireAmt, note, res);
+            await _applyPaymentSuccess(localId, mechanicId, wireAmt, note, res, figures);
         closeAttempt();
+        if (figures.withheld) await _pullNow();
         return row;
       }
     } on ApiException catch (e) {
@@ -539,8 +567,9 @@ class ApiMechanicsRepository extends MechanicsRepository {
     String mechanicId,
     String wireAmount,
     String? note,
-    Map res,
-  ) async {
+    Map res, [
+    ReplyFigures? figures,
+  ]) async {
     final resMap = Map<String, dynamic>.from(res);
     final serverId = (resMap['id'] ?? id) as String;
     final receiptNo = (resMap['receiptNo'] ?? resMap['receipt_no'] ?? '') as String;
@@ -560,7 +589,8 @@ class ApiMechanicsRepository extends MechanicsRepository {
 
     await db.transaction(() async {
       await db.into(db.creditPayments).insertOnConflictUpdate(paymentRow);
-      if (creditBalanceAfter != null) {
+      if (creditBalanceAfter != null &&
+          (figures == null || await figures.isNewest(mechanicId))) {
         await (db.update(db.mechanics)..where((t) => t.id.equals(mechanicId))).write(
           MechanicsCompanion(
             creditBalance: Value(creditBalanceAfter),
