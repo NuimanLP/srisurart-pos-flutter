@@ -93,7 +93,8 @@ class CheckoutCartLine extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: AppType.name,
                     ),
-                    // Wrap: a part number never breaks at its hyphen.
+                    // Wrap: a part number that fits a line is not broken at
+                    // its hyphen.
                     Wrap(
                       spacing: 10,
                       children: [
@@ -101,7 +102,7 @@ class CheckoutCartLine extends StatelessWidget {
                           if (text.isNotEmpty)
                             Text(
                               text,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: muted,
                             ),
