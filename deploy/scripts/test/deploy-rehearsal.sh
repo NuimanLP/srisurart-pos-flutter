@@ -191,7 +191,7 @@ shop sell
 # ── 3 ─────────────────────────────────────────────────────────────────────────────────────────────
 step "3. a release that is healthy but broken"
 fingerprint > "$WORK/before"
-if pos_deploy auto "$BROKEN" SMOKE_GIVE_UP_SECONDS=60; then
+if pos_deploy auto "$BROKEN" SMOKE_GIVE_UP_SECONDS=0 SMOKE_PAUSE_SECONDS=5; then # still three rounds
   tail -n 40 "$WORK/deploy.log"
   die "a release with a dead worker and a broken login was accepted"
 fi
