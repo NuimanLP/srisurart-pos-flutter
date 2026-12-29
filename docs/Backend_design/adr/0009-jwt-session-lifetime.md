@@ -95,7 +95,7 @@
 | อัลกอริทึม | **RS256** (RSA ≥ 2048 บิต) · verifier ล็อกรายการ alg ที่รับไว้ที่ `['RS256']` เท่านั้น — ห้าม HS256, ห้าม `alg: none`, ห้ามอ่าน alg จาก header มาตัดสินใจ |
 | กุญแจ | env `JWT_PRIVATE_KEY` (PEM, ตัวที่เซ็น) และ `JWT_PUBLIC_KEYS` (PEM หลายตัว key ด้วย `kid`) · **`JWT_PRIVATE_KEY` ให้เฉพาะ process ที่มี `/auth/*`** — `worker`, `migrate`, Bull-Board ต้องไม่มีตัวแปรนี้ใน compose · ไม่ commit ลง repo ไม่ฝังใน image · dev/CI ใช้ keypair ที่ script สร้างทิ้งใน `.env` |
 | แยก signer/verifier ในโค้ด | `JwtSigner` (ต้องการ private key) กับ `JwtVerifier` (ต้องการแค่ public keys) เป็น provider คนละตัว · เฟส 1 ทั้งสองอยู่ใน `api-*` เดียวกัน แต่การย้าย `/auth/*` ออกเป็น service แยกต้องเป็นแค่การแก้ compose ไม่ใช่แก้โค้ด |
-| หมุนกุญแจ | header `kid` ทุกใบ · ขั้นตอน: เพิ่ม public key ใหม่ลง `JWT_PUBLIC_KEYS` ทุก process → สลับ `JWT_PRIVATE_KEY` → ถอด key เก่าหลังผ่านตี 4 ไป 1 รอบ (อายุ refresh สูงสุด) · **ไม่มี JWKS endpoint ในเฟส 1** เพราะ verifier ทุกตัวอยู่ใน compose เดียวกัน |
+| หมุนกุญแจ | header `kid` ทุกใบ · ขั้นตอน: เพิ่ม public key ใหม่ลง `JWT_PUBLIC_KEYS` ทุก process → สลับ `JWT_PRIVATE_KEY` → ถอด key เก่าหลังผ่านตี 4 ไป 1 รอบ (อายุ refresh สูงสุด) · **ไม่มี JWKS endpoint ในเฟส 1** เพราะ verifier ทุกตัวอยู่ใน compose เดียวกัน · **แก้ 2026-12-29: ขั้นตอนนี้ทำตามไม่ได้จริง ดู addendum ท้ายไฟล์** |
 | claim บังคับ | `iss` = `srisurart-pos` · `aud` = `tenant` / `platform` (ADR-0002) · `sub` · `iat` · `exp` · `jti` (UUID) · **`typ` = `access` / `refresh`** — guard ของ `/api/*` รับเฉพาะ `typ=access`, `/auth/refresh` รับเฉพาะ `typ=refresh` (ไม่งั้น refresh ที่เก็บใน IndexedDB ใช้ยิง API ได้ตรง ๆ) · `tid`, `role`, `did`, `drole` ตามเดิม |
 | clock skew | ยอมให้ `exp` / `iat` / `nbf` คลาดได้ **30 วินาที** ไม่มากกว่านั้น |
 | ที่เก็บฝั่ง Flutter Web | **access token อยู่ใน memory เท่านั้น** (reload = ขอใหม่ด้วย refresh) · **refresh token เก็บใน IndexedDB** ก้อนเดียวกับ device token (ADR-0004) · **ห้าม** เก็บ access ใน localStorage · ไม่ใช้ cookie เพราะ client กับ API คนละ origin และกติกาอาจารย์ระบุ Bearer |
@@ -294,3 +294,13 @@ guard ของ `/api/*` อื่นยังรับเฉพาะ `typ=acce
       manager PIN ที่ server และบิลต้องอยู่ในกะที่เปิดของเครื่อง (#94) จึงทำออฟไลน์ไม่ได้อยู่แล้วจนกว่าจะออกแบบ~~
 * [ ] เฟส 2: refresh ที่นอนอยู่ใน IndexedDB ของเครื่อง `pos` ตลอดคืน ควรผูกกับ device token
       (`refresh` ใช้ได้เฉพาะเมื่อส่งคู่กับ `deviceToken` ตัวเดิม) ไหม — ยังไม่จำเป็นในเฟส 1 เพราะออนไลน์อย่างเดียว
+
+## Addendum 2026-12-29 — หมุนกุญแจ: สลับทั้งคู่พร้อมกัน
+
+**เหตุ:** ขั้นตอนเดิม (เพิ่ม public ใหม่ → สลับ private → ถอดตัวเก่าหลังตี 4) ทำตามไม่ได้ · compose ไม่เคยส่ง `JWT_KEY_ID` เข้า container
+ตัวเซ็นจึงใช้ `kid` = `key-1` เสมอ และ `JWT_PUBLIC_KEYS` ที่เป็น PEM หลายตัวได้ `kid` ตามลำดับ — ใส่ public ตัวที่สองแล้วสลับ private
+token ใหม่จะถูกตรวจด้วย public ตัวเก่า = ล็อกอินไม่ได้ทั้งร้าน
+
+**การตัดสินใจ:** เปลี่ยน `JWT_PRIVATE_KEY` กับ `JWT_PUBLIC_KEYS` **พร้อมกันครั้งเดียว** ด้วย `deploy/scripts/rotate-jwt.py` นอกเวลาร้าน แล้ว deploy
+SHA เดิมซ้ำ · ผลคือ token ทุกใบหมดอายุทันทีและทุกคนล็อกอินใหม่หนึ่งครั้ง ซึ่งตรงกับสิ่งที่ต้องการเมื่อกุญแจหลุด และการหมุนแบบไม่ต้อง
+ล็อกอินใหม่ไม่มีประโยชน์กับร้านที่ล็อกอินใหม่ทุกเช้าอยู่แล้ว · ขั้นตอน: `docs/rules/ci-cd-deploy.md` *"Rotating the login keys"*

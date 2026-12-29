@@ -453,6 +453,8 @@ jobs:
         run: deploy/scripts/test/scan-images.test.sh
       - name: post-deploy-smoke.sh tests (stubbed docker + curl)
         run: deploy/scripts/test/post-deploy-smoke.test.sh
+      - name: rotate-jwt.py tests (made-up .env files)
+        run: deploy/scripts/test/rotate-jwt.test.sh
       - name: install actionlint + shellcheck + zizmor (pinned, sha256-verified)
         run: |
           curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/actionlint.tgz" \

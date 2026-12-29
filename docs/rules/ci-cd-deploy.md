@@ -196,6 +196,16 @@
   first. `pgdata`/`etcd-data`/`nginx-auth` bake their secrets in at first bootstrap only:
   changing those passwords in `.env` does not re-key an existing volume, and re-keying is
   a separate owner decision, never an improvised step.
+- **Rotating the login keys (2026-12-29, ADR-0009 addendum).** When a `JWT_PRIVATE_KEY` was seen by anyone or anything it should
+  not have been: a terminal, a log, a chat. After closing, because everybody has to log in once more; a till that is offline keeps
+  selling and logs in when it is back. Copy `deploy/scripts/rotate-jwt.py` to the host, then there, as the owner of `/opt/pos/.env`:
+  1. `python3 rotate-jwt.py /opt/pos/.env /opt/pos/.env.before`: new pair, both halves at once,
+     no key on the screen. Any `STOP` = nothing was changed.
+  2. Deploy the **running** SHA again (`deploy.yml`, Run workflow). A changed `.env` rolls it out, one api after the other.
+  3. `python3 rotate-jwt.py --running /opt/pos/.env srisurart-pos-api-{1,2,3}-1`, then log in.
+  4. Delete `/opt/pos/.env.before`: it holds the key that leaked. Put the new `.env` in the off-host copy `DEMO_ENV_FILE` is made
+     from, or the next `provision.yml` brings the leaked key back.
+  Until step 2 is done the old key still opens the shop. To look at a `.env`, never `cut` or `grep` around a key: the PEM spans lines.
 - **Dev `server/.env` needs `ALLOW_DEV_SECRETS=true`** (#410/PR #412, 2026-09-25) — without
   it the api/worker/bull-board refuse to boot on a `dev-only-*` placeholder secret or the
   public dummy JWT pair. **Never set it on a real host** — `vm.override.yml` forces it

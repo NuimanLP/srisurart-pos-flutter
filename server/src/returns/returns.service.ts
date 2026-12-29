@@ -2,6 +2,7 @@ import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common'
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import type { EntityManager } from 'typeorm';
+import { AuditService } from '../audit/audit.service.js';
 import { ClientIdReusedException } from '../common/client-id-reused.exception.js';
 import { newUuid } from '../common/ids.js';
 import { fromSatang, satangOf } from '../common/money.js';
@@ -195,6 +196,7 @@ export class ReturnsService {
     private readonly cache: TenantCache,
     private readonly tenants: TenantService,
     private readonly metrics: MetricsService,
+    private readonly audit: AuditService,
     @Optional() @InjectQueue(QUEUE_SALE_POST) private readonly salePostQueue?: Queue,
   ) {}
 
@@ -327,6 +329,25 @@ export class ReturnsService {
     const mechanicCreditBalanceAfter = mechanicAfter?.creditBalance ?? null;
 
     const saleVoided = await this.autoVoid(manager, tenantId, dto.saleId, sold);
+
+    // `returns` has no column for who gave the money back. The reason is free text, so it
+    // stays on the credit note.
+    await this.audit.log(manager, {
+      tenantId,
+      userId: actor.userId,
+      deviceId: actor.deviceId,
+      action: 'return.create',
+      entity: 'return',
+      entityId: returnId,
+      after: {
+        cnNo,
+        saleId: dto.saleId,
+        refundTotal: fromSatang(money.refundTotalSatang),
+        refundMethod: dto.refundMethod,
+        shiftId,
+        saleVoided,
+      },
+    });
 
     // #32: the credit note put stock back and reversed the customer/mechanic ledger —
     // drop those cached pages after commit.
