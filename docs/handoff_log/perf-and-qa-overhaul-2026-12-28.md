@@ -218,10 +218,11 @@ The outside review of the whole release (`329eb2ed` to `develop`) put 24 known f
 | #930 | The receipt on the screen shows Thai without a font from the internet | merged |
 | #931 | `ลองอีกครั้ง` more than 10 minutes later wrote a count, a payment or a part refund twice; an old payment answer overwrote a newer debt | merged |
 | #919 | Browser test: add a product by photo; a red browser or image-scan job now stops the images and the automatic deploy | approved, last repeats running |
+| #933 | The same for a cash drawer entry, for as long as its form is not edited | approved, waiting for CI |
 
-**On the Pi until this release is there:** a stock adjustment that failed must not be sent again after 10 minutes without looking at the stock first.
+**On the Pi until this release is there:** a stock adjustment or a drawer entry that failed must not be sent again after 10 minutes without looking at the stock or the drawer first.
 
-**Left, known:** a drawer entry pressed again after 10 minutes is recorded twice (fix written, comes after this release). Pulls are slow while a refused bill waits for the owner. The stock page can show only a spinner for up to 15 seconds. The app shows an empty page when `main.dart.js` fails to load while opening (a reload helps; fix ordered).
+**Left, known:** a drawer entry whose amount or note is changed after an error is a second entry; if the first had reached the server, both count. Pulls are slow while a refused bill waits for the owner. The stock page can show only a spinner for up to 15 seconds. The app shows an empty page when `main.dart.js` fails to load while opening (a reload helps; fix written, comes after this release).
 
 ## On this PC
 
