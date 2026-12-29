@@ -115,7 +115,8 @@ compose() { (cd "$APP" && IMAGE_TAG="$(cat .current_sha)" docker compose -f dock
 pos_deploy() { # <auto|manual> <sha> [VAR=value ...]; the log is $WORK/deploy.log
   local mode="$1" sha="$2" rc=0
   shift 2
-  as_deploy ENABLE_MONITORING=false "$@" /usr/local/bin/pos-deploy "$mode" "$sha" > "$WORK/deploy.log" 2>&1 || rc=$?
+  # 10 s instead of 30: every deploy here waits for it, and the broken worker exits at once.
+  as_deploy ENABLE_MONITORING=false SMOKE_SETTLE_SECONDS=10 "$@" /usr/local/bin/pos-deploy "$mode" "$sha" > "$WORK/deploy.log" 2>&1 || rc=$?
   return "$rc"
 }
 must_deploy() {

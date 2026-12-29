@@ -1,0 +1,21 @@
+# seconds  file   (files of 5 s and more, Flutter CI 2026-12-28; everything else counts as 2)
+103 test/checkout_unclear_sale_test.dart
+72 test/place_navigation_test.dart
+38 test/checkout_local_first_test.dart
+35 test/product_add_image_test.dart
+35 test/products_ai_photo_test.dart
+28 test/checkout_save_away_test.dart
+18 test/product_edit_delete_photo_test.dart
+17 test/ipad_stock_entry_speed_test.dart
+16 test/barcode_scan_button_test.dart
+14 test/suppliers_tab_test.dart
+14 test/checkout_two_step_test.dart
+14 test/login_redirect_test.dart
+10 test/products_ai_paste_test.dart
+9 test/sales_tax_settings_widget_test.dart
+7 test/long_tables_test.dart
+7 test/ipad_ux_tier2_products_test.dart
+6 test/ipad_stock_entry_test.dart
+6 test/product_image_editor_upload_test.dart
+6 test/counter_error_resolver_widget_test.dart
+5 test/bill_history_notice_test.dart
