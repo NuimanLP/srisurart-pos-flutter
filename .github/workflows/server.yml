@@ -100,6 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           # push: the before..sha range must be present.
           # 0 is falsy in expressions (`&& 0 || 1` always gave 1 → classifier saw no `before`, PR #547); use a string.
           # PR: the merge commit and its two parents.
@@ -160,6 +161,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           # Full history: the PR base and the push `before` commit must both be present.
           fetch-depth: 0
       - name: install gitleaks (pinned, sha256-verified)
@@ -349,6 +351,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -370,6 +374,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -417,6 +423,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -442,6 +450,8 @@ jobs:
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
       SHELLCHECK_VERSION: 0.11.0
       SHELLCHECK_SHA256: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+      ZIZMOR_VERSION: 1.33.1
+      ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
       # The one collection the playbooks use (ansible.posix.authorized_key in provision.yml), as
       # Galaxy's own tarball + the sha256 Galaxy publishes for it. ansible-lint runs offline.
       ANSIBLE_POSIX_VERSION: 2.2.2
@@ -449,6 +459,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           # The PR's merge base with its base branch must be present for the migration diff.
           fetch-depth: 0
       # CLAUDE.md: "Applied migrations are never edited". A PR may ADD a migration; it may not
@@ -467,7 +478,7 @@ jobs:
         run: deploy/scripts/test/restore-db.test.sh
       - name: post-deploy-smoke.sh tests (stubbed docker + curl)
         run: deploy/scripts/test/post-deploy-smoke.test.sh
-      - name: install actionlint + shellcheck (pinned, sha256-verified)
+      - name: install actionlint + shellcheck + zizmor (pinned, sha256-verified)
         run: |
           curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/actionlint.tgz" \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
@@ -479,6 +490,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP/bin" actionlint
           tar -xzf "$RUNNER_TEMP/shellcheck.tgz" -C "$RUNNER_TEMP" "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
           mv "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" "$RUNNER_TEMP/bin/"
+          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/zizmor.tgz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/zizmor.tgz" -C "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       # actionlint also runs the pinned shellcheck over every `run:` block. A finding that is
       # deliberate is silenced inline (`# shellcheck disable=SCxxxx` with a reason), never here.
@@ -488,6 +503,12 @@ jobs:
         run: |
           shopt -s globstar nullglob
           shellcheck deploy/scripts/**/*.sh
+      # Security lint of the workflows: an action by tag instead of commit, a token left behind by
+      # checkout, an event field pasted into a shell script, a dangerous trigger. Offline, so that only
+      # a change to .github can turn it red; weekly.yml asks online for known-bad action versions.
+      # A finding that is wrong is silenced in place: `# zizmor: ignore[rule]` with the reason.
+      - name: zizmor (.github)
+        run: zizmor --offline --no-progress .github
       # ansible-lint, profile `production` (deploy/ansible/.ansible-lint). Every package is pinned by
       # sha256 (deploy/ansible/lint-requirements.txt, `--require-hashes`), wheels only, no resolver.
       # The wheels are compiled for CPython 3.12, so the interpreter is pinned here instead of
@@ -538,6 +559,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       # The real certgen script (CA + server cert + ca.crt), so both configs below are tested
       # against exactly the file names it writes.
       - name: generate test TLS certs (certgen.sh) and htpasswd for syntax validation
@@ -624,6 +647,8 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -937,6 +962,8 @@ jobs:
       REUSE: ${{ needs.changes.outputs.reuse }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: every job that had to run succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}

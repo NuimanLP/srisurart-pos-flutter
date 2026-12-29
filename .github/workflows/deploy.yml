@@ -33,7 +33,9 @@ name: Deploy (demo)
 #   * The workflow reads no secrets: /opt/pos/.env is placed by provision.yml, which a person runs.
 
 on:
-  workflow_run:
+  # The attack behind this rule needs the run to use code or artifacts of an untrusted run. `resolve` takes only
+  # a SHA, from a push run on main of this repository, and every step runs the code of main itself.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     # Both release images must exist for one SHA. Each CI workflow's completion fires this once;
     # the first normally finds only its own image and ends quietly, the second deploys (07 §6.1).
     workflows: ["Server CI", "Flutter CI"]
@@ -78,7 +80,7 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
       images_ready: ${{ steps.images.outputs.images_ready }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
