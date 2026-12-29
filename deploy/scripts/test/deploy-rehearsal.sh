@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy-rehearsal.sh — the way a release reaches the shop, end to end, on a throwaway machine:
 #
-#   1. deploy the release that is live now (`:main` on GHCR, with ITS OWN playbook and compose files)
+#   1. deploy the newest release of main that has its images on GHCR, with ITS OWN playbook and compose files
 #   2. upgrade it to this checkout                       → its data is still there, and it sells
 #   3. deploy a release that is healthy but broken       → refused by the smoke test, rolled back by
 #      (login answers 500, worker crash-loops)             itself, the data untouched, and it sells
@@ -41,9 +41,18 @@ mkdir -p "$WORK"
 # ── the live release and the two that follow it ───────────────────────────────────────────────────
 step "images and git history"
 pull() { for _ in 1 2 3; do docker pull -q "$1" && return 0; sleep 5; done; die "could not pull $1"; }
-pull "$SERVER:main"
-LIVE=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SERVER:main" | sed -n 's/^GIT_SHA=//p')
-[[ "$LIVE" =~ ^[0-9a-f]{40}$ ]] || die "$SERVER:main names no commit (GIT_SHA='$LIVE')"
+# For some 20 minutes after a merge the head of main has no images yet, and a docs commit never gets any.
+LIVE=
+for sha in $(git -C "$REPO" rev-list --first-parent --max-count 10 origin/main); do
+  if docker manifest inspect "$SERVER:$sha" >/dev/null && docker manifest inspect "$WEB:$sha" >/dev/null; then
+    LIVE="$sha"
+    break
+  fi
+  echo "no server and web image for $sha"
+done
+[[ -n "$LIVE" ]] || die "none of the last 10 commits on main has a server and a web image"
+echo "starting from $(git -C "$REPO" log -1 --format='%H %s' "$LIVE")"
+pull "$SERVER:$LIVE"
 pull "$WEB:$LIVE"
 if [[ -z "${SERVER_IMAGE:-}" ]]; then
   SERVER_IMAGE=rehearsal-server:new
@@ -51,7 +60,6 @@ if [[ -z "${SERVER_IMAGE:-}" ]]; then
 fi
 
 git clone --quiet --bare --no-hardlinks "$REPO" "$WORK/origin.git"
-git -C "$REPO" cat-file -e "$LIVE^{commit}" || die "the live release $LIVE is not in this clone's history"
 git -C "$WORK/origin.git" fetch --quiet "$REPO" "$LIVE"
 git clone --quiet --no-checkout "$WORK/origin.git" "$WORK/tree"
 cd "$WORK/tree"
