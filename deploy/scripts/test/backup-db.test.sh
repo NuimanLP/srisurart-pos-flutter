@@ -455,8 +455,8 @@ check "keep 30: exits 0, old dumps gone, new ones and this one there" \
   test "$rc" -eq 0 -a "$(remote 'pos_backup_old*')" = 0 -a "$(remote 'pos_backup_*.sql.gz')" = 4
 check "keep 30: photo archives stay 32 days longer, nobody else's file is touched" \
   test "$(remote 'pos_images_*')" = 2 -a ! -e "$STUB_REMOTE/pos_images_70.tar.gz" -a -e "$STUB_REMOTE/notes.txt"
-check "keep 30: deletes past the Drive trash, top level only" \
-  test "$(grep -c -- 'delete gdrive-dr:DR/pi5 --max-depth 1 --drive-use-trash=false --min-age' "$WORK/rclone10.calls")" = "$(grep -c ' delete ' "$WORK/rclone10.calls")"
+check "keep 30: top level only, and never past the Drive trash (the owner's choice)" \
+  test "$(grep -c -- 'delete gdrive-dr:DR/pi5 --max-depth 1 --min-age' "$WORK/rclone10.calls")" = "$(grep -c ' delete ' "$WORK/rclone10.calls")"
 check "keep 30: says so on the completion line" grep -q 'Backup Complete (local + offsite) === (remote keeps 30 days)' "$D.log"
 for bad in 3 30x; do
   fresh "k2$bad"; run_env_backup "$D" BACKUP_RCLONE_KEEP_DAYS=$bad
@@ -510,6 +510,18 @@ check "next month: every photo again" test "$(names 20990201_030000Z)" = "./t1/a
 rm "$D/pos_images_20990201_030000Z.tar.gz"
 at 20990202_030000Z; run_backup "$D" 0 "$V"
 check "the month's first archive is gone: every photo again" test "$(names 20990202_030000Z)" = "./t1/a.webp ./t1/b.webp "
+
+# 13b. the first run on a host with archives of the older script (each one full, no list file): every
+# photo once more, and the older ones age out by the photo rule.
+D="$WORK/upgrade"
+mkdir -p "$D"
+for days in 1 20 45; do
+  touch -d "$days days ago" "$D/pos_images_old$days.tar.gz" "$D/pos_images_old$days.tar.gz.uploaded"
+done
+at 20990310_030000Z; run_backup "$D" 0 "$V"
+check "first run beside older archives: a full one" test "$rc" -eq 0 -a "$(names 20990310_030000Z)" = "./t1/a.webp ./t1/b.webp "
+check "first run beside older archives: only those past 39 days go" \
+  test -e "$D/pos_images_old1.tar.gz" -a -e "$D/pos_images_old20.tar.gz" -a ! -e "$D/pos_images_old45.tar.gz"
 
 # 14. BACKUP_SCHEDULE=1 follows the shop's clock (UTC+7), whatever zone the host is in.
 sched() { # utc hour, expected dump, expected images ; host zone must not matter

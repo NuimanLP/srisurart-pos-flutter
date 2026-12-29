@@ -53,8 +53,9 @@
 #                         .sha256) are deleted from the remote folder's top level -- nothing else. Also
 #                         after a FAILED upload: a full remote is what makes uploads fail, and it was
 #                         never emptied. Never when the remote holds fewer than 3 newer dumps, or when
-#                         this dump holds no shop. On Google Drive the delete skips the trash, which
-#                         counts against the quota. A failed delete warns; it never fails a backup.
+#                         this dump holds no shop. On Google Drive "deleted" = moved to the trash, which
+#                         Google empties after 30 days: until then it still counts against the quota.
+#                         A failed delete warns; it never fails a backup.
 #   Any of these may instead be a line in $APP_DIR/.env (read, never sourced); the environment wins.
 #                         Never commit this file. See docs/Backend_design/07_CICD_DEPLOY.md §7a.
 #
@@ -475,7 +476,7 @@ remote_delete() { # <days> <name glob>...
   local days="$1" glob includes=()
   shift
   for glob in "$@"; do includes+=(--include "$glob"); done
-  rclone "${RCLONE_ARGS[@]}" delete "${BACKUP_RCLONE_REMOTE%/}" --max-depth 1 --drive-use-trash=false --min-age "${days}d" "${includes[@]}"
+  rclone "${RCLONE_ARGS[@]}" delete "${BACKUP_RCLONE_REMOTE%/}" --max-depth 1 --min-age "${days}d" "${includes[@]}"
 }
 remote_prune() { # <days>
   local dumps photos fresh

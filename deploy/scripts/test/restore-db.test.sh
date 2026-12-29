@@ -149,6 +149,14 @@ DUMP="$CHAIN/pos_backup_20990101_010000Z.sql.gz"
 cp "$GOOD_DUMP" "$DUMP"
 run_restore 0
 check "photo chain: a dump before the month's first archive uses last month's" test "$(unpacked)" = "20981201_030000Z "
+# A set of the older backup script (every archive full), downloaded alone: that archive is enough.
+ALONE="$WORK/alone"
+mkdir -p "$ALONE"
+DUMP="$ALONE/pos_backup_20990105_120000Z.sql.gz"
+cp "$GOOD_DUMP" "$DUMP"
+cp "$CHAIN/pos_images_20990105_120000Z.tar.gz" "$ALONE/"
+run_restore 0
+check "photo chain: an older dump with only its own full archive uses that one" test "$rc" -eq 0 -a "$(unpacked)" = "20990105_120000Z "
 
 if [ "$fails" -ne 0 ]; then
   echo "$fails check(s) failed"
