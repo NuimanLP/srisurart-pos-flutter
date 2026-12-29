@@ -172,6 +172,8 @@ void main() {
   final seen = key('seen-code');
   final note = key('card-ai-note');
   final form = find.byType(Dialog);
+  bool closed() =>
+      find.byType(AddByPhotoPage, skipOffstage: false).evaluate().isEmpty;
 
   bool shown(Finder f) => f.evaluate().isNotEmpty;
 
@@ -202,6 +204,7 @@ void main() {
 
   Future<void> pad(WidgetTester t, String number) async {
     for (final c in number.split('')) {
+      await t.ensureVisible(key('pad-$c'));
       await t.tap(key('pad-$c'));
       await t.pump();
     }
@@ -1068,8 +1071,8 @@ void main() {
           await toCard(tester);
           await tap(tester, cardMain, () => server.pictures.isNotEmpty);
           await settle(tester);
-          await tap(tester, key('add-back'));
-          expect(find.byType(AddByPhotoPage), findsNothing);
+          await tap(tester, key('add-back'), closed);
+          expect(closed(), isTrue);
           gate.complete(_refuse(503, 'IMAGE_BUSY'));
           await settle(tester, () => shown(find.byType(SnackBar)));
           expect(find.textContaining('ยังไม่ขึ้น'), findsOneWidget);
@@ -1125,8 +1128,8 @@ void main() {
           await tap(tester, find.text('กลับไปทำต่อ'));
           expect(camera.open, 1);
           await tap(tester, key('add-back'));
-          await tap(tester, find.text('ทิ้ง'));
-          expect(find.byType(AddByPhotoPage), findsNothing);
+          await tap(tester, find.text('ทิ้ง'), closed);
+          expect(closed(), isTrue);
           expect(camera.open, 0);
         },
       );
@@ -1171,8 +1174,8 @@ void main() {
               .element(find.byType(AddByPhotoPage))
               .read<AuthCubit>();
           await auth.logout();
-          await settle(tester);
-          expect(find.byType(AddByPhotoPage), findsNothing);
+          await settle(tester, closed);
+          expect(closed(), isTrue);
           expect(camera.open, 0);
         },
       );

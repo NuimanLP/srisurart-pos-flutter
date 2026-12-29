@@ -905,85 +905,94 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            Offstage(
+              offstage: !_onCamera,
               child: Column(
                 children: [
-                  Text(
-                    hint,
-                    textAlign: TextAlign.center,
-                    style: AppType.name.copyWith(color: AppColors.white),
-                  ),
-                  if (second != null)
-                    Text(
-                      second,
-                      key: const Key('camera-note'),
-                      textAlign: TextAlign.center,
-                      style: AppType.second.copyWith(
-                        color: _cameraNote != null
-                            ? AppColors.warningTextOnDark
-                            : AppColors.gray300,
-                      ),
-                    ),
-                  if (!forCode && shots.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: _strip(),
-                    ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: forCode
-                          ? null
-                          : _onDark(
-                              key: 'camera-pick',
-                              label: 'เลือกรูป',
-                              onPressed: full || _camera.shooting
-                                  ? null
-                                  : _pick,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                    child: Column(
+                      children: [
+                        Text(
+                          hint,
+                          textAlign: TextAlign.center,
+                          style: AppType.name.copyWith(color: AppColors.white),
+                        ),
+                        if (second != null)
+                          Text(
+                            second,
+                            key: const Key('camera-note'),
+                            textAlign: TextAlign.center,
+                            style: AppType.second.copyWith(
+                              color: _cameraNote != null
+                                  ? AppColors.warningTextOnDark
+                                  : AppColors.gray300,
                             ),
+                          ),
+                        if (!forCode && shots.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: _strip(),
+                          ),
+                      ],
                     ),
                   ),
-                  _Shutter(
-                    // The orange is on ต่อไป once there is a photo.
-                    accent: shots.isEmpty || forCode,
-                    busy: _camera.shooting,
-                    onPressed: canShoot ? _shoot : null,
-                  ),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: forCode
-                          ? _onDark(
-                              key: 'code-type',
-                              label: 'พิมพ์รหัสเอง',
-                              onPressed: _typeCode,
-                            )
-                          : shots.isEmpty
-                          ? _onDark(
-                              key: 'camera-type',
-                              label: 'พิมพ์เอง',
-                              onPressed: _openForm,
-                            )
-                          : ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 220),
-                              child: AppButton(
-                                key: const Key('camera-next'),
-                                label: 'ต่อไป (${shots.length})',
-                                big: true,
-                                fullWidth: true,
-                                onPressed: _camera.shooting
-                                    ? null
-                                    : _photosDone,
-                              ),
-                            ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: forCode
+                                ? null
+                                : _onDark(
+                                    key: 'camera-pick',
+                                    label: 'เลือกรูป',
+                                    onPressed: full || _camera.shooting
+                                        ? null
+                                        : _pick,
+                                  ),
+                          ),
+                        ),
+                        _Shutter(
+                          // The orange is on ต่อไป once there is a photo.
+                          accent: shots.isEmpty || forCode,
+                          busy: _camera.shooting,
+                          onPressed: canShoot ? _shoot : null,
+                        ),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: forCode
+                                ? _onDark(
+                                    key: 'code-type',
+                                    label: 'พิมพ์รหัสเอง',
+                                    onPressed: _typeCode,
+                                  )
+                                : shots.isEmpty
+                                ? _onDark(
+                                    key: 'camera-type',
+                                    label: 'พิมพ์เอง',
+                                    onPressed: _openForm,
+                                  )
+                                : ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 220,
+                                    ),
+                                    child: AppButton(
+                                      key: const Key('camera-next'),
+                                      label: 'ต่อไป (${shots.length})',
+                                      big: true,
+                                      fullWidth: true,
+                                      onPressed: _camera.shooting
+                                          ? null
+                                          : _photosDone,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],

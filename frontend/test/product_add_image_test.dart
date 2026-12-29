@@ -7,10 +7,10 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -172,10 +172,13 @@ void main() {
         ),
       );
       await settle(tester);
+      // The till with a keyboard: there the form opens, not the camera.
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       await tester.tap(find.text('เพิ่มสินค้า'));
       await settle(tester);
       allowCategoryOverflow(tester);
       expect(find.text('เพิ่มสินค้าใหม่'), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
       await completeProductForm(tester);
       if (pick.evaluate().isNotEmpty) await tester.ensureVisible(pick);
       await body(db, server);
