@@ -175,19 +175,26 @@ class SalesTaxScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(14),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: AppCard(
-              child: SalesTaxReportSection(
-                onDownloadCsv: (rows, filename) =>
-                    _downloadCsv(context, rows, filename),
+      body: Column(
+        children: [
+          const PageControls(),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 820),
+                  child: AppCard(
+                    child: SalesTaxReportSection(
+                      onDownloadCsv: (rows, filename) =>
+                          _downloadCsv(context, rows, filename),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -625,9 +632,10 @@ class _AccountTab extends StatelessWidget {
                   ],
                 ),
                 action: deviceToken != null
-                    ? AppButton.danger(
-                        label: 'ยกเลิกการผูกเครื่อง',
-                        icon: Icons.link_off,
+                    ? OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTones.of(context).danger,
+                        ),
                         onPressed: () async {
                           final confirm = await showDialog<bool>(
                             context: context,
@@ -674,6 +682,7 @@ class _AccountTab extends StatelessWidget {
                             }
                           }
                         },
+                        child: const Text('ยกเลิกการผูกเครื่อง'),
                       )
                     : AppButton(
                         // One orange button: first sign in, then this.

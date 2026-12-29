@@ -82,8 +82,9 @@ const List<NavPlace> navPlaces = [
   NavPlace(Icons.storefront_outlined, 'ร้านวันนี้', [
     NavScreen(AppRoutes.cashDrawer, 'ลิ้นชัก', ownControls: true),
     NavScreen(AppRoutes.reports, 'รายงาน', ownControls: true),
-    NavScreen(AppRoutes.salesTax, 'ภาษีขาย'), // agent ร่าง — owner approval
-    NavScreen(AppRoutes.ownerReview, 'รอเจ้าของ'),
+    // agent ร่าง — owner approval
+    NavScreen(AppRoutes.salesTax, 'ภาษีขาย', ownControls: true),
+    NavScreen(AppRoutes.ownerReview, 'รอเจ้าของ', ownControls: true),
   ]),
 ];
 
