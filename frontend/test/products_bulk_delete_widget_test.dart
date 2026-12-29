@@ -21,6 +21,7 @@ import 'package:srisurart_pos/presentation/repositories/repository_providers.dar
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/stock_tasks.dart';
 
 void main() {
   setUpAll(() {
@@ -81,7 +82,7 @@ void main() {
           await tester.enterText(find.byType(TextField).first, target.partNo);
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('bulk-delete-toggle')));
+          await tapStockTask(tester, find.byKey(const Key('bulk-delete-toggle')));
           await tester.pumpAndSettle();
           expect(find.text('เลือกแล้ว 0 รายการ'), findsOneWidget);
           // Nothing selected → the destructive button is disabled.
@@ -171,7 +172,7 @@ void main() {
     await tester.runAsync(() async {
       await pumpScreen(tester, db);
       await settle(tester);
-      await tester.tap(find.byKey(const Key('bulk-delete-toggle')));
+      await tapStockTask(tester, find.byKey(const Key('bulk-delete-toggle')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('bulk-select-all')));
       await tester.pumpAndSettle();
@@ -211,7 +212,7 @@ void main() {
         syncFacade: FakeSyncFacade(initialStatus: SyncStatus.degraded),
       );
       await settle(tester);
-      await tester.tap(find.byKey(const Key('bulk-delete-toggle')));
+      await tapStockTask(tester, find.byKey(const Key('bulk-delete-toggle')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('bulk-select-all')));
       await tester.pumpAndSettle();

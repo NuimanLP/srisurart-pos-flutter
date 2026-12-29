@@ -182,13 +182,9 @@ Finder _field(String label) {
   throw StateError('no text field for "$label"');
 }
 
-/// Opens the adjust-stock dialog of the first product (icon or labelled
-/// button, whichever the width shows; scrolled into view first).
+/// Opens the adjust-stock dialog of the first product.
 Future<void> _openAdjust(WidgetTester tester) async {
-  final icon = find.byTooltip('ปรับสต็อก');
-  final target = icon.evaluate().isNotEmpty
-      ? icon.first
-      : find.text('ปรับสต็อก').first;
+  final target = find.text('ปรับสต็อก').first;
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   await tester.tap(target);
@@ -688,18 +684,17 @@ void main() {
     });
   });
 
-  // iPad portrait (820 wide, ~735 beside the nav rail): the nine-column table
-  // pushed ปรับสต็อก / แก้ไข off the right edge — every row needed a sideways
-  // swipe. Below the tablet/desktop boundary the product list is the card
-  // list, whose actions are on screen.
+  // iPad portrait (820 wide, ~735 beside the nav rail): the list of columns
+  // does not fit there; the narrower row keeps its button and its price on
+  // screen.
   for (final size in [_portrait, const Size(735, 1180)]) {
     testWidgets('iPad portrait ${size.width.toInt()} wide: ปรับสต็อก and '
-        'แก้ไข are on screen without a sideways scroll', (tester) async {
+        'the price are on screen without a sideways scroll', (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
         await _pump(tester, db, const ProductsScreen(), screen: size);
-        for (final label in ['ปรับสต็อก', 'แก้ไข']) {
-          final f = find.text(label);
+        for (final label in ['ปรับสต็อก', '฿']) {
+          final f = find.textContaining(label);
           expect(f, findsWidgets, reason: label);
           final r = tester.getRect(f.first);
           expect(r.right, lessThanOrEqualTo(size.width), reason: '$label $r');

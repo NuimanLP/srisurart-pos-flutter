@@ -37,6 +37,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/ids.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
@@ -44,7 +45,9 @@ import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
 import 'confirm_dialog.dart';
 import 'low_stock_alert.dart' show StockLevel, stockLevel;
+import 'page_controls.dart';
 import 'scan_keys.dart';
+import 'search_field.dart';
 import 'sync_status_builder.dart';
 import 'thai_format.dart';
 
@@ -462,38 +465,39 @@ class _StocktakePageState extends State<StocktakePage> {
     final visible = _visible;
     final changes = stocktakeChanges(_products, _counts);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
           child: TextField(
             key: const Key('stocktake-search'),
             controller: _searchCtrl,
             textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: 'ค้นหา ชื่อ / รหัส…',
-              // Not a snack bar: that covers the review button.
-              errorText: _unknownCode == null
-                  ? null
-                  : 'ไม่พบรหัส: $_unknownCode',
-              prefixIcon: const Icon(Icons.search, size: 20),
-              border: const OutlineInputBorder(),
-              suffixIcon: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_search.isNotEmpty)
-                    IconButton(
-                      tooltip: 'ล้างคำค้นหา',
-                      icon: const Icon(Icons.close, size: 18),
-                      onPressed: () {
-                        _searchCtrl.clear();
-                        _setSearch('');
-                      },
-                    ),
-                  BarcodeScanButton(onScanned: _onScan),
-                ],
-              ),
-            ),
+            decoration:
+                searchDecoration(
+                  context,
+                  hint: 'ค้นหา ชื่อ / รหัส…',
+                  suffix: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_search.isNotEmpty)
+                        IconButton(
+                          tooltip: 'ล้างคำค้นหา',
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            _setSearch('');
+                          },
+                        ),
+                      BarcodeScanButton(onScanned: _onScan),
+                    ],
+                  ),
+                ).copyWith(
+                  // Not a snack bar: that covers the review button.
+                  errorText: _unknownCode == null
+                      ? null
+                      : 'ไม่พบรหัส: $_unknownCode',
+                ),
             onChanged: _setSearch,
           ),
         ),
@@ -501,15 +505,14 @@ class _StocktakePageState extends State<StocktakePage> {
           height: 48,
           child: ListView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
             children: [
               for (final c in <String?>[null, ..._categories])
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(c ?? 'ทั้งหมด'),
+                  child: PageChip(
                     selected: _scope == c,
-                    onSelected: (_) => setState(() {
+                    onTap: () => setState(() {
                       _unknownCode = null;
                       if (_scannedId != null) {
                         _scannedId = null;
@@ -518,20 +521,32 @@ class _StocktakePageState extends State<StocktakePage> {
                       }
                       _scope = c;
                     }),
+                    child: Text(c ?? 'ทั้งหมด'),
                   ),
                 ),
             ],
           ),
         ),
-        const Divider(height: 1),
+        const SizedBox(height: 12),
         Expanded(
           child: visible.isEmpty
               ? const Center(child: Text('ไม่พบสินค้า'))
-              : ListView.separated(
-                  key: const Key('stocktake-list'),
-                  itemCount: visible.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, i) => _countRow(theme, visible[i]),
+              : Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Material(
+                    color: theme.colorScheme.surface,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(10),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListView.separated(
+                      key: const Key('stocktake-list'),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      itemCount: visible.length,
+                      separatorBuilder: (_, _) => const Divider(),
+                      itemBuilder: (_, i) => _countRow(theme, visible[i]),
+                    ),
+                  ),
                 ),
         ),
         _bottomBar(
@@ -567,7 +582,7 @@ class _StocktakePageState extends State<StocktakePage> {
     final counted = _counts[p.id];
     final diff = counted == null ? null : counted - p.stock;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
           Expanded(
@@ -575,16 +590,10 @@ class _StocktakePageState extends State<StocktakePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  p.name,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  p.nameTH.isNotEmpty ? p.nameTH : p.name,
+                  style: AppType.name,
                 ),
-                Text(
-                  p.partNo,
-                  style: TextStyle(
-                    color: AppTones.of(context).muted,
-                    fontSize: 13,
-                  ),
-                ),
+                Text(p.partNo, style: AppType.partNo),
                 Text(
                   'ในระบบ ${p.stock}', // agent ร่าง
                   style: TextStyle(
@@ -648,6 +657,7 @@ class _StocktakePageState extends State<StocktakePage> {
         .fold<int>(0, (s, l) => s - l.diff);
     final failedId = _failed?.product.id;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
           child: ListView(
