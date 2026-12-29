@@ -264,14 +264,15 @@ void main() {
       await tapSave(tester);
       expect(banner, findsOneWidget);
 
-      // Still failing: บันทึก is an update + the same picture, never a POST.
+      // Still failing: บันทึก sends the same picture, never a POST. Nothing
+      // was changed since, so there is nothing to patch either.
       await tapSave(tester);
       expect(banner, findsOneWidget);
       server.imageStatus = 200;
       await tapSave(tester);
       expect(find.byType(Dialog), findsNothing);
       expect(server.where('POST', '/products'), hasLength(1));
-      expect(server.where('PATCH', '/products/$_newId'), hasLength(2));
+      expect(server.where('PATCH', '/products/$_newId'), isEmpty);
       expect(server.where('PUT', '/$_newId/image'), hasLength(3));
       expect(await db.select(db.products).get(), hasLength(1));
     });

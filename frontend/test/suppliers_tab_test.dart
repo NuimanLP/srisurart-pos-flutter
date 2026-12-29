@@ -334,9 +334,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('supplier-ngk thailand')));
       await tester.pumpAndSettle();
 
-      // Edit: 62 + 3 → 70 + 3.
+      // Edit: 62 + 3 → 70, while another till makes the freight 5.
       await tester.tap(find.byTooltip('แก้ราคา'));
       await settle(tester);
+      await (db.update(db.suppliers)..where((t) => t.productId.equals('p2')))
+          .write(const SuppliersCompanion(freight: Value(5)));
       await tester.enterText(find.byKey(const Key('edit-quote-cost')), '70');
       await tester.pump();
       await tester.tap(find.byKey(const Key('edit-quote-save')));
@@ -345,8 +347,8 @@ void main() {
       final ngk = (await repo.getSuppliersForProduct('p2'))
           .firstWhere((s) => s.name == 'NGK Thailand');
       expect(ngk.unitCost, 70);
-      expect(ngk.freight, 3);
-      expect(find.text('฿73'), findsOne);
+      expect(ngk.freight, 5, reason: 'not changed here, so not written');
+      expect(find.text('฿75'), findsOne);
 
       // Add: p2 is already quoted, so searching its part no finds nothing.
       await tester.tap(find.byKey(const Key('supplier-add-product')));

@@ -2237,6 +2237,18 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     );
   }
 
+  /// Fields an earlier try of this form sent: it may have landed although its
+  /// answer was lost, so they are sent again even when typed back.
+  final _sent = <String>{};
+
+  /// A field of the edit patch, absent when it was not changed here: the form
+  /// may be older than the product (a received purchase order moves the cost).
+  Value<T> _changed<T>(String field, T now, T was) {
+    if (now == was && !_sent.contains(field)) return const Value.absent();
+    _sent.add(field);
+    return Value(now);
+  }
+
   Future<void> _write(
     ProductsRepository repo,
     String partNo,
@@ -2278,19 +2290,32 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _addKnown(result);
     } else {
       // Strip stock + partNo from the patch (parity with the JSX).
+      final was = _product!;
+      final compat = _compat.text.trim();
       final patch = ProductsCompanion(
-        name: Value(name),
-        nameTH: Value(nameTH),
-        category: Value(_category!),
-        brand: Value(_brand.text.trim()),
-        price: Value(_fSell),
-        cost: Value(_fCost),
-        minStock: Value(int.parse(_minStock.text)),
-        compat: Value(_compat.text.trim().isEmpty ? null : _compat.text.trim()),
+        name: _changed('name', name, was.name),
+        nameTH: _changed('nameTH', nameTH, was.nameTH),
+        category: _changed('category', _category!, was.category),
+        brand: _changed('brand', _brand.text.trim(), was.brand),
+        price: _changed('price', _fSell, was.price),
+        cost: _changed('cost', _fCost, was.cost),
+        minStock: _changed(
+          'minStock',
+          int.parse(_minStock.text),
+          was.minStock,
+        ),
+        compat: _changed(
+          'compat',
+          compat.isEmpty ? null : compat,
+          was.compat,
+        ),
       );
       final bool ok;
       try {
-        ok = await repo.update(_product!.id, patch);
+        // Nothing changed: nothing to write.
+        ok =
+            patch == const ProductsCompanion() ||
+            await repo.update(was.id, patch);
       } catch (e) {
         _showSaveError(ServerErrorResolver.resolveCounterError(e));
         return;
