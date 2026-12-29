@@ -143,6 +143,10 @@ The new look goes to the Pi first; the rest of the QA work follows in a release 
 - #889 (lighter checks for `develop`, everything in front of `main`) reviewed and squash-merged into `develop`. A client PR into `develop` now takes about 4 minutes (was 13), a server PR 5 to 6; a full client run 8 (was 14), a full server run 12. `deploy/scripts/ci-plan.sh` decides, `ci-status.sh` refuses a run where a planned job did not succeed. Not in tonight's release.
 - #891 and #892 are closed and their branches deleted.
 
+**State 2026-12-29 19:20**
+- All four parts of the new look are committed; the last tests are running in each worktree. Pictures of every screen looked at (iPad on its side and on end, phone, large text): they match the spec.
+- Found in a picture, being fixed on `feat/new-look-lists`: on คืนสินค้า a quantity can be chosen before the number already returned has loaded, so คืนหมด offers 2 where 1 can come back. The old screen had the same window; the server refuses the extra piece.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
