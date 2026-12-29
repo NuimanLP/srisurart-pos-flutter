@@ -21,7 +21,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 out="${GITHUB_OUTPUT:-/dev/stdout}"
 case "$workflow" in
   server) ALL="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image publish-image" ;;
-  flutter) ALL="analyze test coverage deps-audit codegen-check build-web" ;;
+  flutter) ALL="analyze test coverage deps-audit codegen-check web-bundle build-web e2e" ;;
   *) echo "usage: ci-plan.sh <server|flutter>"; exit 2 ;;
 esac
 
@@ -34,7 +34,7 @@ light_jobs() {
   local f seen=0
   local server="lint unit integration" client="analyze test"
   local every_server="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image"
-  local every_client="analyze test coverage deps-audit codegen-check build-web"
+  local every_client="analyze test coverage deps-audit codegen-check web-bundle build-web e2e"
   # shellcheck disable=SC2086 # lists of job names, meant to split
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
@@ -52,6 +52,7 @@ light_jobs() {
       frontend/pubspec.*) need $client codegen-check deps-audit ;;
       frontend/lib/data/db/*) need $client codegen-check ;;
       frontend/web/* | deploy/version-web-build.sh) need $client build-web ;;
+      frontend/e2e/*) need e2e ;;
       frontend/tool/* | frontend/coverage_baseline.txt | .github/workflows/flutter.yml) need $every_client ci-guards ;;
       frontend/*) need $client ;;
       deploy/web.Dockerfile) need $client build-web audit ;;
@@ -141,6 +142,8 @@ else
       [[ "$EVENT" != push ]] || unset 'plan[build-image]' 'plan[build-web]' ;;
   esac
 fi
+
+[[ -z "${plan[build-web]:-}${plan[e2e]:-}" ]] || need web-bundle # both use its files
 
 jobs=""
 for job in $ALL; do [[ -z "${plan[$job]:-}" ]] || jobs+=" $job"; done

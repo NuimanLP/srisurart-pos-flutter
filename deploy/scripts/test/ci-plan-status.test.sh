@@ -20,7 +20,7 @@ is() { # <server jobs> <flutter jobs> <path>...
   verdict "$*" "$s | $f" "$(printf '%s\n' "$@" | light server) | $(printf '%s\n' "$@" | light flutter)"
 }
 EVERY_S="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image"
-EVERY_F="analyze test coverage deps-audit codegen-check build-web"
+EVERY_F="analyze test coverage deps-audit codegen-check web-bundle build-web e2e"
 SERVER="lint unit integration" CLIENT="analyze test"
 is "$EVERY_S" "$EVERY_F" new-folder/anything.txt
 is "$EVERY_S" "$EVERY_F" docs/status.md deploy/brand-new/config.yml
@@ -29,7 +29,8 @@ is "$EVERY_S" "$EVERY_F" ""
 is none none docs/status.md CLAUDE.md
 is none "$CLIENT" frontend/lib/main.dart
 is none "$CLIENT codegen-check" frontend/lib/data/db/tables.dart
-is none "$CLIENT build-web" frontend/web/sw.js
+is none "$CLIENT web-bundle build-web" frontend/web/sw.js
+is none "web-bundle e2e" frontend/e2e/app.mjs
 is ci-guards "$EVERY_F" .github/workflows/flutter.yml
 is "$EVERY_S" none .github/workflows/server.yml
 is "$SERVER" none server/src/sales/sales.service.ts
@@ -56,7 +57,7 @@ reads() { # <workflow> <one of these jobs must run> <base folder of the relative
 }
 checked=0
 reads flutter test frontend "['\"]\.\./(docs|deploy|server)/[^'\"]+" 'frontend/test/*.dart'
-reads flutter build-web frontend "\.\./deploy/[A-Za-z0-9_./-]+" .github/workflows/flutter.yml
+reads flutter web-bundle frontend "\.\./deploy/[A-Za-z0-9_./-]+" .github/workflows/flutter.yml
 reads server "unit integration" server/test "['\"\`]\.\./\.\./(docs|deploy|frontend)/[^'\"\`]+" 'server/test/*.ts'
 reads server "unit integration" server/src/x "['\"\`]\.\./\.\./\.\./(docs|deploy|frontend)/[^'\"\`]+" 'server/src/*.ts'
 reads server "ci-guards nginx-check schema-rollback" . "deploy/scripts/[A-Za-z0-9_./-]+\.sh" .github/workflows/server.yml
