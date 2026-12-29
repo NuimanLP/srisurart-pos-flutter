@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { toSatang } from '../common/money.js';
+import { withoutNul } from '../common/unstorable-input.js';
 import { isUuid, optionalUuid, requiredUuid } from '../common/ids.js';
 import { QR_PAYMENT_METHOD } from '../payment-accounts/payment-accounts.rules.js';
 
@@ -78,7 +79,7 @@ const PAYMENT_METHODS = ['เงินสด', 'โอน/QR', 'เครดิ�
  * the high-water mark; when omitted, the server falls back to issuing one (C16).
  */
 export function parseCreateSale(body: unknown): CreateSale {
-  const b = asObject(body, 'body');
+  const b = asObject(withoutNul(body), 'body');
   const items = parseItemsArray(b.items);
 
   const sale: CreateSale = {

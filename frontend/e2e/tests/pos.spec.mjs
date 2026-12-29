@@ -17,7 +17,7 @@ const APIS = ['e2e-api-1-1', 'e2e-api-2-1', 'e2e-api-3-1'];
 async function hold(page, list) {
   const held = { asked: 0, release: () => {} };
   const gate = new Promise((resolve) => { held.release = resolve; });
-  await page.route(new RegExp(`/api/v1/${list}(\\?|$)`), async (route) => {
+  await page.route((url) => url.pathname === `/api/v1/${list}`, async (route) => {
     held.asked++;
     await gate;
     await route.continue().catch(() => {});
@@ -225,6 +225,24 @@ test.describe('the server answers late or badly', () => {
     await page.waitForTimeout(5000);
     await goTo(page, '/products');
     await see(page, /1,?000 รายการ/);
+  });
+
+  // Red until the sell screen tells "not loaded" from "no such product" (a screen change after the new
+  // look, December 2026). Then: test.fixme -> test, in the same pull request.
+  test.fixme('a product list that did not load is not shown as "no such product"', async ({ page }) => {
+    const shop = seedShop();
+    let answered = 0;
+    await page.route(/\/api\/v1\/products(\?|$)/, (route) => {
+      answered++;
+      return route.fulfill({ status: 502, contentType: 'text/html', body: '<html>502 Bad Gateway</html>' });
+    });
+    await openApp(page);
+    await enrol(page, shop.posCode);
+    await logIn(page, shop);
+    await expect.poll(() => answered).toBeGreaterThan(0);
+    await see(page, /ยังไม่มีสินค้า/);
+    await page.waitForTimeout(3000);
+    expect(await words(page)).not.toMatch(/ไม่พบสินค้า/);
   });
 
   test("nginx's error page is never shown to the clerk", async ({ page }) => {

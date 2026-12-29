@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -12,6 +13,7 @@ import { invalidUuidInput, isUuid } from '../common/ids.js';
 import { DOC_NUMBER_REGEX, tenantPeriodSql } from '../documents/doc-number.service.js';
 import { fromSatang, satangOf } from '../common/money.js';
 import { currentRequestContext } from '../common/request-context.js';
+import { refusedForGood } from '../common/unstorable-input.js';
 import { CustomersService } from '../customers/customers.service.js';
 import {
   IdempotencyService,
@@ -1015,8 +1017,18 @@ export class SyncService {
     parsed: ParsedSyncOp | undefined,
     err: any,
   ): SyncOpResult {
-    // #616: an id `parseOpPayload` missed must not read as `retry` (it would come back forever).
-    err = invalidUuidInput(err) ?? err;
+    // #616: what Postgres will never take must not read as `retry` (it would come back
+    // forever and hold up every op behind it). The other direction matters more: see
+    // `refusedForGood` for what stays a `retry`.
+    if (refusedForGood(err)) {
+      this.logger.error(`Op ${op.opId} (${op.type}) refused by Postgres for good: ${err}`);
+      err =
+        invalidUuidInput(err) ??
+        new BadRequestException({
+          code: 'BAD_REQUEST',
+          message: 'ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบแล้วลองใหม่',
+        });
+    }
     if (err instanceof HttpException) {
       const status = err.getStatus();
       if (status >= 500) {
