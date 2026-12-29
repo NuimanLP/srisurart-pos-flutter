@@ -203,10 +203,17 @@ class SheetTable extends StatelessWidget {
 
 /// What a row is about: a name, what became of it as words, a quiet line.
 class NameCell extends StatelessWidget {
-  const NameCell(this.name, {super.key, this.second = '', this.marks = const []});
+  const NameCell(
+    this.name, {
+    super.key,
+    this.second = '',
+    this.secondLines = 1,
+    this.marks = const [],
+  });
 
   final String name;
   final String second;
+  final int secondLines;
   final List<Widget> marks;
 
   @override
@@ -229,7 +236,7 @@ class NameCell extends StatelessWidget {
             ...marks,
           ],
         ),
-        if (second.isNotEmpty) QuietText(second),
+        if (second.isNotEmpty) QuietText(second, maxLines: secondLines),
       ],
     ),
   );
@@ -272,16 +279,17 @@ class AmountCell extends StatelessWidget {
   );
 }
 
-/// One muted line.
+/// A muted line.
 class QuietText extends StatelessWidget {
-  const QuietText(this.text, {super.key});
+  const QuietText(this.text, {super.key, this.maxLines = 1});
 
   final String text;
+  final int maxLines;
 
   @override
   Widget build(BuildContext context) => Text(
     text,
-    maxLines: 1,
+    maxLines: maxLines,
     overflow: TextOverflow.ellipsis,
     style: AppType.second.copyWith(color: AppTones.of(context).muted),
   );
@@ -378,6 +386,44 @@ class SidePane extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The work of a [SidePane], and [footer] (the total, the button) always in sight
+/// under it. On a low window both scroll; one tree, as in [ListPage].
+class PaneBody extends StatelessWidget {
+  const PaneBody({super.key, required this.children, required this.footer});
+
+  final List<Widget> children;
+  final Widget footer;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            children: children,
+          ),
+        ),
+        Divider(
+          height: 2,
+          thickness: 2,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: math.max(box.maxHeight - 200, box.maxHeight * .4),
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+            child: footer,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The total of a [SidePane]: a word, and the biggest number on the screen.
