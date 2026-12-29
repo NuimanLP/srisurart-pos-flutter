@@ -14,21 +14,28 @@ const answer = (over: Record<string, unknown> = {}) =>
     name_th_printed: true,
     brand: 'Bardahl',
     category: 'เบรก',
+    compat: 'Toyota Hilux Revo 2015-2020',
+    compat_printed: true,
     part_no: null,
     barcode: null,
     unsure: [],
     ...over,
   });
-const parse = (over: Record<string, unknown> = {}) => parseSuggestion(answer(over), CATS)!;
+/** Without `compat` in `unsure`: it is always there, and has tests of its own. */
+const parse = (over: Record<string, unknown> = {}) => {
+  const r = parseSuggestion(answer(over), CATS)!;
+  return { ...r, unsure: r.unsure.filter((f) => f !== 'compat') };
+};
 
 describe('parseSuggestion', () => {
-  it('returns the four fields under their POST /products names, and nothing else', () => {
-    expect(parse({ price: '1.00', extra: 'x' })).toEqual({
+  it('returns the five fields under their POST /products names, and nothing else', () => {
+    expect(parseSuggestion(answer({ price: '1.00', extra: 'x' }), CATS)).toEqual({
       name: 'Brake Fluid DOT 3 500 ml',
       nameTH: 'น้ำมันเบรก 500 มล.',
       brand: 'Bardahl',
       category: 'เบรก',
-      unsure: [],
+      compat: 'Toyota Hilux Revo 2015-2020',
+      unsure: ['compat'],
     });
   });
 
@@ -163,6 +170,60 @@ describe('parseSuggestion', () => {
   it('answers null for anything but a JSON object', () => {
     for (const bad of ['', 'hello', '[]', 'null', '"x"', '{"name_en":'])
       expect(parseSuggestion(bad, CATS)).toBeNull();
+  });
+});
+
+describe('parseSuggestion: the car (compat)', () => {
+  const car = (compat: unknown, over: Record<string, unknown> = {}) => {
+    const r = parseSuggestion(answer({ compat, ...over }), CATS)!;
+    // A wrong car sells a wrong part, so a person checks it every time.
+    expect(r.unsure).toContain('compat');
+    return r.compat;
+  };
+
+  it.each([
+    'Toyota Hilux Revo 2015-2020',
+    'Toyota Hilux 2015+, Toyota Fortuner',
+    'Isuzu D-Max, MU-X (2012-19)',
+    'Ford Ranger, Mazda BT-50, Mazda 2/3',
+    'Honda City 1.5 L 2014 - 2019',
+    'Mitsubishi L200, Nissan Sunny B13/B14',
+    'ไฮลักซ์ รีโว่ ปี 2558-2563',
+    'วีออส ปี2013–2018',
+  ])('keeps %s as printed', (text) => {
+    expect(car(text)).toBe(text);
+  });
+
+  it('is null unless the model says it is printed', () => {
+    for (const compat_printed of [false, undefined, null, 'true']) {
+      expect(car('Toyota Hilux', { compat_printed })).toBeNull();
+    }
+    expect(car(null)).toBeNull();
+    expect(car('-')).toBeNull();
+    expect(car('Toyota Hilux, '.repeat(20))).toBeNull();
+  });
+
+  it('is not the brand on the box again', () => {
+    expect(car('TOYOTA', { brand: 'Toyota' })).toBeNull();
+    expect(car('Toyota Genuine', { brand: 'Toyota Genuine' })).toBeNull();
+    expect(car('Toyota Vios', { brand: 'Toyota' })).toBe('Toyota Vios');
+  });
+
+  it('is no way out for a part number or barcode', () => {
+    // Read as the part number or barcode, or not reported as one at all.
+    for (const part_no of ['00279-00074', null]) {
+      expect(car('Toyota Vios 00279-00074', { part_no })).toBe('Toyota Vios');
+      expect(car('00279-00074', { part_no })).toBeNull();
+    }
+    for (const code of ['BR8ES', 'K20PR-U11', 'R11GV', '0 08886 02500 5', '8852 1234', '1234', '๘๘๕๒๑๒๓๔', '04465-0K240']) {
+      expect(car(code)).toBeNull();
+      expect(car(`Honda Jazz ${code}`)).toBe('Honda Jazz');
+    }
+    expect(car('NGK BR8ES', { brand: 'NGK' })).toBeNull();
+    expect(car('Honda BR 8 ES Jazz', { part_no: 'BR8ES' })).toBe('Honda Jazz');
+    expect(car('Honda Jazz L200', { part_no: 'L200' })).toBe('Honda Jazz');
+    // A year is a year only when it is no piece of a code that was read.
+    expect(car('Honda Jazz 2015', { barcode: '8852015000017' })).toBe('Honda Jazz');
   });
 });
 

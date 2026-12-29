@@ -23,7 +23,7 @@ import {
   type ProductSuggestion,
 } from './product-suggestion.js';
 
-/** Photos one api process has at the model (or on the way there) at a time. */
+/** Requests one api process has at the model (or on the way there) at a time. */
 export const AI_MAX_IN_FLIGHT = 2;
 const AI_BUSY_RETRY_AFTER_SECONDS = 5;
 /** Google's shortest limit is per minute; it documents no `Retry-After`. */
@@ -76,7 +76,7 @@ const requestClosed = () =>
   new HttpException({ code: 'CLIENT_CLOSED_REQUEST', message: 'Client closed request' }, 499);
 
 /**
- * Asks the configured Ollama server, or Google Gemini, what a product photo shows. Here the photo
+ * Asks the configured Ollama server, or Google Gemini, what the photos of a product show. Here a photo
  * lives in memory only: no file, no row, and no log line carries it or the text the model read.
  */
 @Injectable()
@@ -110,7 +110,7 @@ export class ProductSuggestionService implements OnModuleInit, OnModuleDestroy {
    * and the model — so the answer is ours before nginx gives up at 30 s. `closed` aborts when
    * the client hangs up. Either one frees the place at once and hangs up on the model.
    */
-  async suggest(photo: Buffer, closed?: AbortSignal): Promise<ProductSuggestion> {
+  async suggest(photos: Buffer[], closed?: AbortSignal): Promise<ProductSuggestion> {
     const ai = this.config.ai;
     if (!ai) throw aiDisabled();
     if (closed?.aborted) throw requestClosed();
@@ -124,17 +124,23 @@ export class ProductSuggestionService implements OnModuleInit, OnModuleDestroy {
       stop.abort(aiTimeout());
     }, ai.timeoutMs);
     try {
-      const jpeg = await until(
-        stop.signal,
-        processAiPhoto(photo, { maxWaiting: IMAGE_SLOT_MAX_WAITING, signal: stop.signal }),
-      );
+      const jpegs: Buffer[] = [];
+      // One after the other: one place at the image slot, and never two decoded photos in memory.
+      for (const photo of photos) {
+        jpegs.push(
+          await until(
+            stop.signal,
+            processAiPhoto(photo, { maxWaiting: IMAGE_SLOT_MAX_WAITING, signal: stop.signal }),
+          ),
+        );
+      }
       // Its transaction, if the cache misses, is over before the model is asked: no pooled
       // connection is held across the call.
       const { categories } = await until(stop.signal, this.categories.listCached());
       const offered = promptCategories(categories.map((c) => c.name));
       const answer = ai.apiKey
-        ? await this.askGoogle(ai, jpeg, offered, stop.signal)
-        : await this.ask(ai, jpeg, offered, stop.signal);
+        ? await this.askGoogle(ai, jpegs, offered, stop.signal)
+        : await this.ask(ai, jpegs, offered, stop.signal);
       const suggestion = parseSuggestion(answer, offered);
       if (!suggestion) throw this.unavailable('answer is not the JSON asked for');
       return suggestion;
@@ -159,7 +165,7 @@ export class ProductSuggestionService implements OnModuleInit, OnModuleDestroy {
   /** One `POST /api/chat`; returns the model's text. */
   private async ask(
     ai: AiConfig,
-    jpeg: Buffer,
+    jpegs: Buffer[],
     categories: string[],
     signal: AbortSignal,
   ): Promise<string> {
@@ -171,7 +177,7 @@ export class ProductSuggestionService implements OnModuleInit, OnModuleDestroy {
         options: { temperature: 0, num_ctx: NUM_CTX, num_predict: 400 },
         messages: [
           { role: 'system', content: suggestionPrompt(categories) },
-          { role: 'user', content: 'Fill the form.', images: [jpeg.toString('base64')] },
+          { role: 'user', content: 'Fill the form.', images: jpegs.map((j) => j.toString('base64')) },
         ],
       });
       if (!res.ok) {
@@ -199,14 +205,14 @@ export class ProductSuggestionService implements OnModuleInit, OnModuleDestroy {
   /** The same question to Google; returns the model's text. */
   private async askGoogle(
     ai: AiConfig,
-    jpeg: Buffer,
+    jpegs: Buffer[],
     categories: string[],
     signal: AbortSignal,
   ): Promise<string> {
     let status: number;
     let body: string;
     try {
-      const res = await askGemini(ai, jpeg, categories, signal);
+      const res = await askGemini(ai, jpegs, categories, signal);
       status = res.status;
       body = await readBounded(res);
     } catch (err) {
