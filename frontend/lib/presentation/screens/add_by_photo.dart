@@ -131,9 +131,9 @@ class _Part {
   String? aiError;
   Completer<void>? _question;
 
-  /// Pieces already sent for the product that exists, without a clear answer:
-  /// only the same number can be sent again (the same key), never another.
-  int? stockSent;
+  /// Product id and pieces already sent for it without a clear answer: only the
+  /// same number can be sent again (the same key), never another.
+  (String, int)? stockSent;
 
   Set<String> get codes => {for (final s in shots) ...s.codes, ...scanned};
 
@@ -613,12 +613,17 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
     _newPart();
   }
 
+  /// Never fails: it follows a write that went through, and an error here would
+  /// read as one of that write, to be sent again.
   Future<void> _reload() async {
-    final all = await _repo.getAll();
-    if (!mounted) return;
-    _known
-      ..clear()
-      ..addAll(all);
+    try {
+      final all = await _repo.getAll();
+      _known
+        ..clear()
+        ..addAll(all);
+    } catch (_) {
+      // The list from before still answers "exists".
+    }
   }
 
   /// In the background: the product is saved, only its picture is on the way.
@@ -626,7 +631,16 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
     final repo = _repo;
     final lost = widget.onPictureLost;
     final jpeg = await picture;
-    if (jpeg == null) return;
+    if (jpeg == null) {
+      // This photo is no good; there is nothing to send again.
+      if (!mounted) return lost(product);
+      setState(
+        () => _cameraNote =
+            'รูปของ ${product.nameTH.isEmpty ? product.name : product.nameTH} '
+            'ใช้ไม่ได้ เพิ่มรูปทีหลังได้ที่ แก้ไขสินค้า',
+      );
+      return;
+    }
     try {
       await repo.setImage(product.id, jpeg);
     } catch (_) {
@@ -654,7 +668,7 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
       _busy = true;
       _saveError = null;
     });
-    _part.stockSent = pieces;
+    _part.stockSent = (product.id, pieces);
     try {
       // As ปรับสต็อก does: the repository keeps the key until an answer came.
       await _repo.adjustStock(
@@ -683,11 +697,15 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
   }
 
   Future<void> _openForm() async {
+    if (_busy) return;
     final part = _part;
-    final picture = _storesPictures && part.shots.isNotEmpty
-        ? await part.shots.first.jpeg
-        : null;
-    if (!mounted || part != _part) return;
+    Uint8List? picture;
+    if (_storesPictures && part.shots.isNotEmpty) {
+      setState(() => _busy = true); // a second tap opens no second form
+      picture = await part.shots.first.jpeg;
+      if (!mounted) return;
+      setState(() => _busy = false);
+    }
     final saved = await _elsewhere(
       () => widget.openForm(
         draft: part.draft,
@@ -1402,14 +1420,18 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
     final product = _existing;
     if (product == null) return const SizedBox.shrink();
     if (_step == _Step.addStock) {
+      final sent = switch (_part.stockSent) {
+        (final id, final pieces) when id == product.id => pieces,
+        _ => null,
+      };
       return _beside(
         NumberPad(
           title: 'รับเพิ่มกี่ชิ้น',
-          initial: _part.stockSent,
+          initial: sent,
           note: 'ตอนนี้มี ${product.stock} ชิ้น',
           doneLabel: _saveError == null ? 'เพิ่มสต็อก' : 'ลองอีกครั้ง',
           busy: _busy,
-          locked: _part.stockSent != null,
+          locked: sent != null,
           error: _saveError,
           onDone: (v) => _addStock(product, v.toInt()),
         ),

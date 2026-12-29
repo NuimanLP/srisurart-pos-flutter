@@ -127,6 +127,15 @@ class _Server {
   }
 }
 
+class _Repo extends ApiProductsRepository {
+  _Repo(super.db, super.apiClient);
+  static bool failGetAll = false;
+
+  @override
+  Future<List<ProductRow>> getAll() =>
+      failGetAll ? Future.error(StateError('no list')) : super.getAll();
+}
+
 void main() {
   late CameraPlatform savedCamera;
   setUpAll(() async {
@@ -245,6 +254,8 @@ void main() {
     bool api = true,
     bool router = false,
     bool open = true,
+    ApiProductsRepository Function(AppDatabase, ApiClient) repo =
+        ApiProductsRepository.new,
     _Server? server,
     Size size = const Size(1180, 820),
     TargetPlatform platform = TargetPlatform.iOS,
@@ -266,23 +277,25 @@ void main() {
                 value: '0199c3a0-1111-7abc-8def-0123456789ab',
               ),
             );
-        await db
-            .into(db.products)
-            .insert(
-              ProductsCompanion.insert(
-                id: 'old',
-                partNo: 'OLD-1',
-                name: 'Old',
-                nameTH: '',
-                category: 'เบรก',
-                brand: 'BENDIX',
-                price: 1,
-                cost: 1,
-                stock: 8,
-                minStock: 1,
-                updatedAt: Value(DateTime.utc(2026)),
-              ),
-            );
+        for (final n in [1, 2]) {
+          await db
+              .into(db.products)
+              .insert(
+                ProductsCompanion.insert(
+                  id: n == 1 ? 'old' : 'old2',
+                  partNo: 'OLD-$n',
+                  name: 'Old',
+                  nameTH: '',
+                  category: 'เบรก',
+                  brand: 'BENDIX',
+                  price: 1,
+                  cost: 1,
+                  stock: 8,
+                  minStock: 1,
+                  updatedAt: Value(DateTime.utc(2026)),
+                ),
+              );
+        }
         final client = ApiClient(
           baseUrl: 'https://shop.test',
           httpClient: MockClient(fake.handle),
@@ -297,9 +310,7 @@ void main() {
             providers: [
               ...repositoryProviders(db, useApiRepositories: false),
               RepositoryProvider<ProductsRepository>.value(
-                value: api
-                    ? ApiProductsRepository(db, client)
-                    : ProductsRepository(db),
+                value: api ? repo(db, client) : ProductsRepository(db),
               ),
               RepositoryProvider<SyncFacade>.value(
                 value: FakeSyncFacade(initialStatus: SyncStatus.online),
@@ -880,6 +891,48 @@ void main() {
   });
 
   group('the product exists', () {
+    testWidgets('stock went in, only the reload failed: that is no error to '
+        'retry', (tester) async {
+      await run(
+        tester,
+        repo: _Repo.new,
+        body: (db, server) async {
+          await shoot(tester, codes: ['OLD-1']);
+          await tap(tester, next);
+          await tap(tester, key('exists-add-stock'));
+          _Repo.failGetAll = true;
+          addTearDown(() => _Repo.failGetAll = false);
+          await pad(tester, '5');
+          expect(key('pad-error'), findsNothing);
+          expect(shutter, findsOneWidget);
+          expect(server.adjusts, hasLength(1));
+        },
+      );
+    });
+
+    testWidgets('a try without an answer locks the number of that product '
+        'only', (tester) async {
+      final server = _Server()
+        ..onAdjust = () => throw http.ClientException('lost');
+      await run(
+        tester,
+        server: server,
+        body: (db, _) async {
+          await shoot(tester, codes: ['OLD-1']);
+          await tap(tester, next);
+          await tap(tester, key('exists-add-stock'));
+          await pad(tester, '5');
+          await tap(tester, key('add-back'));
+          await tap(tester, key('exists-other'));
+          await typeStep(tester, 'OLD-2');
+          await tap(tester, key('exists-add-stock'));
+          await tester.tap(key('pad-7'));
+          await tester.pump();
+          expect(tester.widget<Text>(key('pad-amount')).data, '7');
+        },
+      );
+    });
+
     testWidgets('offers its stock; two taps and a retry after a lost answer '
         'are one adjustment', (tester) async {
       final server = _Server()
@@ -1045,7 +1098,7 @@ void main() {
           await toCard(tester);
           await tap(tester, cardMain, () => shown(key('pictures-failed')));
           expect(find.text('รูป 1 ชิ้นยังไม่ขึ้น'), findsOneWidget);
-          expect(await db.select(db.products).get(), hasLength(2));
+          expect(await db.select(db.products).get(), hasLength(3));
 
           await tap(tester, key('add-back'));
           expect(find.textContaining('เพิ่มรูปทีหลังได้'), findsOneWidget);
@@ -1079,7 +1132,29 @@ void main() {
           gate.complete(_refuse(503, 'IMAGE_BUSY'));
           await settle(tester, () => shown(find.byType(SnackBar)));
           expect(find.textContaining('ยังไม่ขึ้น'), findsOneWidget);
-          expect(await db.select(db.products).get(), hasLength(2));
+          expect(await db.select(db.products).get(), hasLength(3));
+        },
+      );
+    });
+
+    testWidgets('saved before its photo was ready, and the photo is no good: '
+        'said', (tester) async {
+      final hang = Completer<Uint8List>();
+      productPhotoShrinker = (_) => hang.future;
+      await run(
+        tester,
+        body: (db, server) async {
+          await toCard(tester);
+          await tap(tester, cardMain);
+          await typeStep(tester, 'ชื่อ');
+          await tap(tester, cardMain);
+          await tap(tester, find.text('เบรก'));
+          await tap(tester, cardMain, () => server.creates.isNotEmpty);
+          await settle(tester);
+          hang.completeError(StateError('bad photo'));
+          await settle(tester);
+          expect(find.textContaining('เพิ่มรูปทีหลังได้'), findsOneWidget);
+          expect(server.pictures, isEmpty);
         },
       );
     });

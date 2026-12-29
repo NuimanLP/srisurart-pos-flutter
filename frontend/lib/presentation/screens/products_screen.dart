@@ -266,8 +266,10 @@ class _StockTabState extends State<_StockTab> {
     final draft = ProductDraft();
     if (partNo != null) draft[ProductField.partNo] = partNo;
     // The Drift build has nobody to read a photo and nowhere to keep it.
+    _busy = true; // a double tap opens one camera
     final photos =
         await context.read<ProductsRepository>().getImageUrls() != null;
+    _busy = false;
     if (!mounted) return;
     final touch =
         defaultTargetPlatform == TargetPlatform.iOS ||
