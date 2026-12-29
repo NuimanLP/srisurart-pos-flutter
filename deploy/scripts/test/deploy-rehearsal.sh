@@ -120,7 +120,20 @@ pos_deploy() { # <auto|manual> <sha> [VAR=value ...]; the log is $WORK/deploy.lo
   return "$rc"
 }
 must_deploy() {
-  pos_deploy "$@" || { tail -n 80 "$WORK/deploy.log"; die "deploying $2 failed"; }
+  local rc=0
+  pos_deploy "$@" || rc=$?
+  # Seen once in seven runs (2026-12-29): port 443 of a fresh runner was taken before our first nginx
+  # started. That is the machine, not the release, so only this message gets a second try; a release
+  # that binds a port twice fails that one too.
+  if [[ "$rc" != 0 ]] && grep -q 'address already in use' "$WORK/deploy.log"; then
+    echo "::warning::a port of this machine is taken, trying once more. Who has it:"
+    ss -ltnp '( sport = :80 or sport = :443 )'
+    docker ps -a --format '{{.Names}} {{.Status}} {{.Ports}}'
+    sleep 30
+    rc=0
+    pos_deploy "$@" || rc=$?
+  fi
+  [[ "$rc" == 0 ]] || { tail -n 80 "$WORK/deploy.log"; die "deploying $2 failed"; }
   [[ "$(cat "$APP/.current_sha")" == "$2" ]] || { tail -n 80 "$WORK/deploy.log"; die ".current_sha is not $2"; }
 }
 shop() { # <seed|sell>
