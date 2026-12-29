@@ -130,6 +130,12 @@ The round of 2026-12-28 changed speed only and left the look as it was; the owne
 The new look goes to the Pi first; the rest of the QA work follows in a release of its own.
 #889 (B, faster CI): its new check found two browser-only test files that CI had never run; B adds a Chrome step.
 
+**State 2026-12-29 18:45**
+- Shell and shared widgets done: `883a69a6` on `feat/new-look`. Now in parallel, one Opus each: sell screen (`feat/new-look`), products and purchasing (`feat/new-look-products`), bills, returns, customers, mechanics (`feat/new-look-lists`), drawer, reports, settings, login (`feat/new-look-money`). Worktrees `ux-*`.
+- Owner's decisions tonight: the new look goes by a PR **straight into `main`**, this once (then `main` back into `develop`); the checks for `develop` are to be light (about 5 minutes), the full set stays in front of `main`. B does that in #889.
+- #887 merged into `develop` as `1ae3d10f`: restore starts the shop again, smoke test after a deploy, rehearsal. **Not** in tonight's release. The old `restore-db.sh` stays on the Pi until `provision.yml` runs; with it, start the app by hand after a restore (`docs/rules/ci-cd-deploy.md`).
+- Before the release: merge the three branches into `feat/new-look`, look at the pictures of every screen, run the whole client suite here, then PR to `main`, CI, backup, Pi.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
