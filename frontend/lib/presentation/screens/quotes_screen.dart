@@ -35,6 +35,7 @@ import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/lazy_data_table.dart';
 import '../widgets/list_page.dart';
 import '../widgets/loading_view.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/page_controls.dart';
 import '../widgets/quote_a4_view.dart';
 import '../widgets/search_field.dart';
@@ -430,12 +431,15 @@ class _QuotesScreenState extends State<QuotesScreen> {
         _applyFilter(all),
         selected?.quote.id,
         isDegraded,
-        EmptyState(
-          icon: Icons.request_quote_outlined,
-          message: all.isEmpty
-              ? 'ยังไม่มีใบเสนอราคา · กดปุ่มในหน้าขายเพื่อบันทึก'
-              : 'ไม่พบรายการ',
-        ),
+        all.isEmpty && !context.read<QuotesRepository>().upToDate
+            // agent ร่าง — owner approval
+            ? NotLoaded('โหลดใบเสนอราคาไม่สำเร็จ', onRetry: _refresh)
+            : EmptyState(
+                icon: Icons.request_quote_outlined,
+                message: all.isEmpty
+                    ? 'ยังไม่มีใบเสนอราคา · กดปุ่มในหน้าขายเพื่อบันทึก'
+                    : 'ไม่พบรายการ',
+              ),
       ),
       detail: selected == null
           ? null

@@ -8,6 +8,7 @@ import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../domain/models/aggregates.dart';
+import 'checkout_cart_line.dart' show thaiNameFirst;
 import 'lazy_data_table.dart';
 import 'list_page.dart';
 import 'status_chip.dart';
@@ -96,7 +97,7 @@ class BillTable extends StatelessWidget {
         final who = _partyOf(s);
         final goods = [
           '${bills[i].items.length} รายการ',
-          bills[i].items.map((i) => i.name).join(', '),
+          bills[i].items.map((i) => thaiNameFirst(i.nameTH, i.name)).join(', '),
         ].join(' · ');
         final open = onTap(i);
         return DataRow(

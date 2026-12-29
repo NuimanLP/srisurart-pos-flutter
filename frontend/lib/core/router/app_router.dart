@@ -161,7 +161,9 @@ ShellRoute _buildShell() => ShellRoute(
   routes: [
     GoRoute(
       path: AppRoutes.checkout,
-      builder: (context, state) => const CheckoutScreen(),
+      builder: (context, state) => CheckoutScreen(
+        search: state.extra is String ? state.extra! as String : '',
+      ),
     ),
     GoRoute(
       path: AppRoutes.products,

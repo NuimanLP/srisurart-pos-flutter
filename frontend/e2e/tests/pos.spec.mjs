@@ -227,12 +227,11 @@ test.describe('the server answers late or badly', () => {
     await seeProducts(page, 1000);
   });
 
-  // Red until the sell screen tells "not loaded" from "no such product" (a screen change after the new
-  // look, December 2026). Then: test.fixme -> test, in the same pull request.
-  test.fixme('a product list that did not load is not shown as "no such product"', async ({ page }) => {
+  test('a product list that did not load is not shown as "no such product"', async ({ page }) => {
     const shop = seedShop();
     let answered = 0;
-    await page.route(/\/api\/v1\/products(\?|$)/, (route) => {
+    const products = /\/api\/v1\/products(\?|$)/;
+    await page.route(products, (route) => {
       answered++;
       return route.fulfill({ status: 502, contentType: 'text/html', body: '<html>502 Bad Gateway</html>' });
     });
@@ -241,8 +240,12 @@ test.describe('the server answers late or badly', () => {
     await logIn(page, shop);
     await expect.poll(() => answered).toBeGreaterThan(0);
     await see(page, /ยังไม่มีสินค้า/);
+    await see(page, /โหลดรายการสินค้าไม่สำเร็จ/);
     await page.waitForTimeout(3000);
     expect(await words(page)).not.toMatch(/ไม่พบสินค้า/);
+    await page.unroute(products);
+    await button(page, 'ลองใหม่อีกครั้ง').click();
+    await seeStock(page, 20);
   });
 
   test("nginx's error page is never shown to the clerk", async ({ page }) => {

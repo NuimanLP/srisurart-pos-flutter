@@ -150,11 +150,11 @@ class ApiProductsRepository extends ProductsRepository {
           updatedSince = dt.subtract(const Duration(seconds: 30)).toIso8601String();
           afterId = null;
         } else {
-          updatedSince = '1970-01-01T00:00:00.000Z';
+          updatedSince = pullStart;
           afterId = null;
         }
       } else {
-        updatedSince = '1970-01-01T00:00:00.000Z';
+        updatedSince = pullStart;
         afterId = null;
       }
 
@@ -221,6 +221,7 @@ class ApiProductsRepository extends ProductsRepository {
                 db,
                 'products',
                 earlierStamp(pageCursor, protectedFloor),
+                asked: updatedSince!,
               );
             }
           })) {

@@ -21,7 +21,11 @@ Future<void> pumpUntil(
 /// Lets what has begun come to rest: the same frame asked for again and again
 /// with nothing scheduled in between.
 Future<void> pumpQuiet(WidgetTester tester) async {
+  final clock = Stopwatch()..start();
   for (var quiet = 0; quiet < 10;) {
+    if (clock.elapsed > const Duration(seconds: 20)) {
+      fail('the screen does not come to rest');
+    }
     await Future<void>.delayed(Duration.zero);
     final busy = tester.binding.hasScheduledFrame;
     await tester.pump(const Duration(milliseconds: 50));

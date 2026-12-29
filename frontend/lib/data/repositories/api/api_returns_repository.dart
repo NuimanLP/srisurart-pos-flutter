@@ -260,6 +260,7 @@ class ApiReturnsRepository implements ReturnsRepository {
   ) async {
     final now = DateTime.now();
     final ret = await db.transaction(() async {
+      await attempt.figures?.readAgain(); // only one that was sent has them
       // The request whose answer was lost did record it, and [BillHistorySync]
       // has brought it by now: it is not refunded a second time. Stock and
       // ledgers come with their own pull.
