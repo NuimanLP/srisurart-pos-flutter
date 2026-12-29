@@ -1,8 +1,8 @@
 // #463 — Reports KPI cards were blank at 390px width: a fixed `childAspectRatio`
 // on the 2-column narrow grid squeezed `_StatCard` below the height its
 // FittedBox-wrapped value/label content needed, scaling the text down to
-// near-zero instead of overflowing visibly. Fixed by giving the narrow grid a
-// fixed `mainAxisExtent` instead (reports_screen.dart `_KpiRow.build`).
+// near-zero instead of overflowing visibly. The numbers have had no grid since
+// the new look (reports_screen.dart `_figures`); the size is still checked.
 //
 // This test seeds two sales so the four KPI values are distinct, renders
 // ReportsScreen at exactly 390 logical px wide, and asserts each KPI value
@@ -20,6 +20,7 @@ import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/repositories/returns_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
+import 'package:srisurart_pos/data/repositories/settings_repository.dart';
 import 'package:srisurart_pos/presentation/screens/reports_screen.dart';
 
 void main() {
@@ -85,6 +86,7 @@ void main() {
           RepositoryProvider<SalesRepository>(create: (_) => SalesRepository(db)),
           RepositoryProvider<ReturnsRepository>(create: (_) => ReturnsRepository(db)),
           RepositoryProvider<ProductsRepository>(create: (_) => ProductsRepository(db)),
+          RepositoryProvider<SettingsRepository>(create: (_) => SettingsRepository(db)),
         ],
         child: const MaterialApp(home: ReportsScreen()),
       ),
@@ -141,7 +143,8 @@ void main() {
     tester.takeException();
   });
 
-  testWidgets('KPI grid keeps its 4-column desktop layout unchanged (#463)', (tester) async {
+  testWidgets('wide: revenue and profit are the biggest numbers, all five in '
+      'one line', (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -151,13 +154,31 @@ void main() {
 
     await pumpReports(tester);
 
-    final kpiGrid = find.byType(GridView).first;
-    final gridView = tester.widget<GridView>(kpiGrid);
-    final delegate = gridView.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
-    expect(delegate.crossAxisCount, 4);
-    // 2.2:1 at this width; fixed since the ratio shrank the labels on an iPad.
-    expect(delegate.mainAxisExtent, 152);
-
-    expectVisiblyLaidOut(tester, find.descendant(of: kpiGrid, matching: find.text('฿200')));
+    final kpis = find.byKey(const Key('reports-kpis'));
+    Rect label(String text) => tester.getRect(
+      find.descendant(of: kpis, matching: find.text(text)),
+    );
+    double sizeUnder(String text) => tester
+        .widget<Text>(
+          find
+              .descendant(
+                of: find.ancestor(
+                  of: find.text(text),
+                  matching: find.byType(Column),
+                ).first,
+                matching: find.byType(Text),
+              )
+              .at(1),
+        )
+        .style!
+        .fontSize!;
+    final top = label('รายได้สุทธิ').top;
+    for (final small in ['จำนวนบิล', 'ยอดเฉลี่ย/บิล', 'ชิ้นสินค้าที่ขาย']) {
+      expect(label(small).top, top, reason: small);
+      for (final big in ['รายได้สุทธิ', 'กำไรประมาณ']) {
+        expect(sizeUnder(big), greaterThan(sizeUnder(small)));
+      }
+    }
+    expectVisiblyLaidOut(tester, find.descendant(of: kpis, matching: find.text('฿200')));
   });
 }

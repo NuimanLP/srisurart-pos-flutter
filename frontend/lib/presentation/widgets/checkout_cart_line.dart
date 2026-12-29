@@ -139,8 +139,8 @@ class CheckoutCartLine extends StatelessWidget {
               Expanded(
                 child: priceControl
                     ? _price(context)
-                    : Text(
-                        '${_each(item)}${readOnly ? '  × ${item.qty}' : ''}',
+                    : _each(
+                        after: readOnly ? '  × ${item.qty}' : '',
                         style: TextStyle(
                           fontSize: 16,
                           color: AppTones.of(context).muted,
@@ -162,9 +162,26 @@ class CheckoutCartLine extends StatelessWidget {
     );
   }
 
-  // owner 2026-12-29 (target-sell.png)
-  static String _each(CartLine item) =>
-      'ชิ้นละ ${baht(item.price)}${item.overridden ? ' ✎' : ''}';
+  /// The unit price, with a pencil when it was changed: an icon, because the
+  /// app's own fonts have no ✎ and it would be an empty box offline.
+  Widget _each({String after = '', required TextStyle style}) => Text.rich(
+    TextSpan(
+      // owner 2026-12-29 (target-sell.png)
+      text: 'ชิ้นละ ${baht(item.price)}',
+      children: [
+        if (item.overridden)
+          const WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: Icon(Icons.edit, size: 15),
+            ),
+          ),
+        if (after.isNotEmpty) TextSpan(text: after),
+      ],
+    ),
+    style: style,
+  );
 
   Widget _quantity(BuildContext context) {
     // Its own Material, so the ripples show.
@@ -245,8 +262,7 @@ class CheckoutCartLine extends StatelessWidget {
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(
-              _each(item),
+            child: _each(
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
           ),

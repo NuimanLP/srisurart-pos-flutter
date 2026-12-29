@@ -19,6 +19,8 @@ import 'package:srisurart_pos/presentation/screens/customers_screen.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/stocktake_view.dart';
 
+import 'support/stock_tasks.dart';
+
 const _n = 2000;
 
 void main() {
@@ -33,7 +35,7 @@ void main() {
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
   }
 
-  /// [_n] products: number i is "Part i", part number "HN-15000+i".
+  /// [_n] products: number i is "Part i" / "อะไหล่ i", part number "HN-15000+i".
   Future<void> seedProducts(AppDatabase db) => db.batch(
     (b) => b.insertAll(db.products, [
       for (var i = 0; i < _n; i++)
@@ -100,16 +102,16 @@ void main() {
     tester,
   ) async {
     expect(find.textContaining('HN-').evaluate().length, bounded);
-    expect(find.text('$_n'), findsOneWidget); // ทั้งหมด
+    expect(find.text('ทั้งหมด 2,000'), findsOneWidget);
     // The heading sits over its column.
     expect(
-      tester.getTopLeft(find.text('ชื่อสินค้า')).dx,
-      tester.getTopLeft(find.text('Part 0')).dx,
+      tester.getTopLeft(find.text('สินค้า')).dx,
+      tester.getTopLeft(find.text('อะไหล่ 0')).dx,
     );
-    await tester.drag(find.text('Part 1'), const Offset(0, -3000));
+    await tester.drag(find.text('อะไหล่ 1'), const Offset(0, -3000));
     await tester.pumpAndSettle();
-    expect(find.text('Part 0'), findsNothing);
-    expect(find.text('Part 45'), findsOneWidget);
+    expect(find.text('อะไหล่ 0'), findsNothing);
+    expect(find.text('อะไหล่ 45'), findsOneWidget);
     expect(find.textContaining('HN-').evaluate().length, bounded);
   });
 
@@ -118,7 +120,7 @@ void main() {
   ) async {
     final list = tester.state<ScrollableState>(
       find.ancestor(
-        of: find.text('Part 1'),
+        of: find.text('อะไหล่ 1'),
         matching: find.byWidgetPredicate(
           (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
         ),
@@ -130,11 +132,11 @@ void main() {
     final rows = find.textContaining('HN-').evaluate().length;
     expect(rows, bounded);
     final first = int.parse(
-      tester.widget<Text>(find.textContaining('Part ').first).data!.substring(5),
+      tester.widget<Text>(find.textContaining('อะไหล่ ').first).data!.substring(7),
     );
-    expect(first, inInclusiveRange(700, 1000));
+    expect(first, inInclusiveRange(800, 1100)); // rows of 64 px and up
     for (var i = 0; i < rows; i++) {
-      expect(find.text('Part ${first + i}'), findsOneWidget);
+      expect(find.text('อะไหล่ ${first + i}'), findsOneWidget);
     }
     // Back: blanks are lower than rows that wrap, so the first jump may stop
     // a few rows short.
@@ -142,8 +144,8 @@ void main() {
       list.position.jumpTo(0);
       await tester.pumpAndSettle();
     }
-    expect(find.text('Part 0'), findsOneWidget);
-    expect(find.text('ชื่อสินค้า'), findsOneWidget);
+    expect(find.text('อะไหล่ 0'), findsOneWidget);
+    expect(find.text('สินค้า'), findsOneWidget);
   });
 
   run('products: search looks at every row', const ProductsScreen(), seedProducts, (
@@ -170,7 +172,7 @@ void main() {
   run('products: select all means all', const ProductsScreen(), seedProducts, (
     tester,
   ) async {
-    await tester.tap(find.byKey(const Key('bulk-delete-toggle')));
+    await tapStockTask(tester, find.byKey(const Key('bulk-delete-toggle')));
     await tester.pumpAndSettle();
     bool? heading() =>
         tester.widgetList<Checkbox>(find.byType(Checkbox)).first.value;
@@ -191,7 +193,9 @@ void main() {
     expect(find.text('เลือกแล้ว 0 รายการ'), findsOneWidget);
 
     // Of a filtered list: all of those, built or not.
-    await tester.tap(find.text('เบรก').first);
+    await tester.tap(find.byKey(const Key('products-category')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(MenuItemButton, 'เบรก'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Checkbox).first);
     await tester.pumpAndSettle();
@@ -254,7 +258,7 @@ void main() {
       ]),
     ),
     (tester) async {
-      await tester.tap(find.text('รายงานสต็อก'));
+      await tapStockTask(tester, find.text('รายงานสต็อก'));
       await settle(tester);
       await tester.tap(find.text('ประวัติสต็อก'));
       await settle(tester);
@@ -286,9 +290,7 @@ void main() {
         );
       },
       (tester) async {
-        await tester.ensureVisible(find.text('ซัพพลายเออร์'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('ซัพพลายเออร์'));
+        await tapStockTask(tester, find.text('ซัพพลายเออร์'));
         await settle(tester);
         await tester.tap(find.byKey(const ValueKey('supplier-ร้านใหญ่')));
         await settle(tester);

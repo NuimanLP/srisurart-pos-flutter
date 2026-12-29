@@ -70,8 +70,8 @@ const List<NavPlace> navPlaces = [
   // agent ร่าง — owner approval
   NavPlace(Icons.inventory_2_outlined, 'สินค้า', [
     NavScreen(AppRoutes.products, 'สินค้า/สต็อก'),
-    NavScreen(AppRoutes.purchaseOrders, 'สั่งซื้อ'),
-  ]),
+    NavScreen(AppRoutes.purchaseOrders, 'สั่งซื้อ', ownControls: true),
+  ], switcher: false),
   // Opens on ช่าง: only mechanics can owe the shop money.
   // agent ร่าง — owner approval
   NavPlace(Icons.people_outlined, 'ลูกค้า·ช่าง', [
@@ -80,10 +80,11 @@ const List<NavPlace> navPlaces = [
   ]),
   // agent ร่าง — owner approval
   NavPlace(Icons.storefront_outlined, 'ร้านวันนี้', [
-    NavScreen(AppRoutes.cashDrawer, 'ลิ้นชัก'),
-    NavScreen(AppRoutes.reports, 'รายงาน'),
-    NavScreen(AppRoutes.salesTax, 'ภาษีขาย'), // agent ร่าง — owner approval
-    NavScreen(AppRoutes.ownerReview, 'รอเจ้าของ'),
+    NavScreen(AppRoutes.cashDrawer, 'ลิ้นชัก', ownControls: true),
+    NavScreen(AppRoutes.reports, 'รายงาน', ownControls: true),
+    // agent ร่าง — owner approval
+    NavScreen(AppRoutes.salesTax, 'ภาษีขาย', ownControls: true),
+    NavScreen(AppRoutes.ownerReview, 'รอเจ้าของ', ownControls: true),
   ]),
 ];
 

@@ -128,8 +128,14 @@ class PageControls extends StatelessWidget {
               box.maxWidth / MediaQuery.textScalerOf(context).scale(1);
           if (width >= 900) {
             return row([
-              ?nav,
-              if (search != null) Expanded(child: search!) else const Spacer(),
+              if (search != null) ...[
+                ?nav,
+                Expanded(child: search!),
+              ] else
+                // Bounded, so that the switcher scrolls rather than overflow.
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: nav),
+                ),
               ...actions,
             ]);
           }

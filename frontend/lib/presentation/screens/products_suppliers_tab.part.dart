@@ -1,4 +1,4 @@
-// products_suppliers_tab.part.dart — the Products screen's Suppliers tab
+// products_suppliers_tab.part.dart — the Products screen's ซัพพลายเออร์ page
 // (supplier-first "ตามซัพฯ" + the per-product "ตามสินค้า" view) and its
 // dialogs. A `part` of products_screen.dart, which still owns it (CONTRACT §5);
 // split out only to keep that file's size in check.
@@ -6,10 +6,11 @@
 part of 'products_screen.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SUPPLIERS TAB
+// SUPPLIERS
 // ─────────────────────────────────────────────────────────────────────────────
 class _SuppliersTab extends StatefulWidget {
-  const _SuppliersTab();
+  const _SuppliersTab({required this.onBack});
+  final VoidCallback onBack;
   @override
   State<_SuppliersTab> createState() => _SuppliersTabState();
 }
@@ -103,8 +104,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
       context,
       'ลบราคาซัพฯ', // agent ร่าง
       // agent ร่าง
-      'ลบราคา "${product?.name ?? row.productId}" ของ "$supplierName"?'
-      '${last ? '\nเป็นสินค้าสุดท้ายของซัพฯ นี้ — "$supplierName" จะหายจากรายการซัพพลายเออร์' : ''}',
+      'ลบราคา "${product == null ? row.productId : _shownName(product)}" ของ "$supplierName"?'
+          '${last ? '\nเป็นสินค้าสุดท้ายของซัพฯ นี้ — "$supplierName" จะหายจากรายการซัพพลายเออร์' : ''}',
       danger: true,
       confirmLabel: 'ลบ',
     );
@@ -150,9 +151,9 @@ class _SuppliersTabState extends State<_SuppliersTab> {
   }
 
   void _showSupplierDegradedWarning() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text(_supplierOfflineText)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text(_supplierOfflineText)));
   }
 
   @override
@@ -173,195 +174,183 @@ class _SuppliersTabState extends State<_SuppliersTab> {
 
   /// "ตามสินค้า": the per-product view as it was before 2026-10-12 (unchanged).
   Widget _byProductView(BuildContext context, bool isDegraded) {
-        final theme = Theme.of(context);
-        final selected = _products.where((p) => p.id == _selectedId).firstOrNull;
-        final prodSuppliers =
-            _suppliers.where((s) => s.productId == _selectedId).toList()..sort(
-              (a, b) => (a.unitCost + a.freight).compareTo(b.unitCost + b.freight),
-            );
-        final minTotal = prodSuppliers.isEmpty
-            ? null
-            : prodSuppliers
-                  .map((s) => s.unitCost + s.freight)
-                  .reduce((a, b) => a < b ? a : b);
+    final theme = Theme.of(context);
+    final selected = _products.where((p) => p.id == _selectedId).firstOrNull;
+    final prodSuppliers =
+        _suppliers.where((s) => s.productId == _selectedId).toList()..sort(
+          (a, b) => (a.unitCost + a.freight).compareTo(b.unitCost + b.freight),
+        );
+    final minTotal = prodSuppliers.isEmpty
+        ? null
+        : prodSuppliers
+              .map((s) => s.unitCost + s.freight)
+              .reduce((a, b) => a < b ? a : b);
 
-        // Phone: the product picker sits above the detail (a fixed 260 px
-        // side list left the detail ~130 px wide at 390 px).
-        return LayoutBuilder(
-          builder: (context, box) {
-            final narrow = box.maxWidth < AppBreakpoints.compact;
-            final listTitle = Padding(
-              padding: const EdgeInsets.all(14),
-              child: Text(
-                'เลือกสินค้า',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.secondary,
-                ),
-              ),
-            );
-            return Flex(
+    // Phone: the product picker sits above the detail (a fixed 260 px
+    // side list left the detail ~130 px wide at 390 px).
+    return LayoutBuilder(
+      builder: (context, box) {
+        final narrow = box.maxWidth < AppBreakpoints.compact;
+        final listTitle = Padding(
+          padding: const EdgeInsets.all(14),
+          child: Text(
+            'เลือกสินค้า',
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: theme.colorScheme.secondary,
+            ),
+          ),
+        );
+        return Flex(
           direction: narrow ? Axis.vertical : Axis.horizontal,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // product list
             Container(
-          width: narrow ? null : 260,
-          // At least 120 px (or half a very short screen, e.g. 3x zoom);
-          // on a phone the title scrolls with the list so nothing is fixed.
-          height: narrow
-              ? math.max(math.min(120.0, box.maxHeight / 2), box.maxHeight * 0.38)
-              : null,
-          color: theme.colorScheme.surfaceContainerLow,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!narrow) listTitle,
-              Expanded(
-                child: ListView.builder(
-                  key: const Key('suppliers-product-list'),
-                  itemCount: _products.length + (narrow ? 1 : 0),
-                  itemBuilder: (ctx, i) {
-                    if (narrow && i == 0) return listTitle;
-                    final p = _products[narrow ? i - 1 : i];
-                    final active = p.id == _selectedId;
-                    final count = _suppliers
-                        .where((s) => s.productId == p.id)
-                        .length;
-                    return InkWell(
-                      onTap: () => setState(() {
-                        _selectedId = p.id;
-                      }),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: active
-                              ? theme.colorScheme.surfaceContainerHighest
-                              : null,
-                          border: Border(
-                            left: BorderSide(
-                              color: active
-                                  ? Theme.of(context).colorScheme.primary
-                                  : Colors.transparent,
-                              width: 3,
-                            ),
-                            bottom: BorderSide(color: theme.dividerColor),
-                          ),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              p.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
+              width: narrow ? null : 260,
+              // At least 120 px (or half a very short screen, e.g. 3x zoom);
+              // on a phone the title scrolls with the list so nothing is fixed.
+              height: narrow
+                  ? math.max(
+                      math.min(120.0, box.maxHeight / 2),
+                      box.maxHeight * 0.38,
+                    )
+                  : null,
+              color: theme.colorScheme.surface,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!narrow) listTitle,
+                  Expanded(
+                    child: ListView.builder(
+                      key: const Key('suppliers-product-list'),
+                      itemCount: _products.length + (narrow ? 1 : 0),
+                      itemBuilder: (ctx, i) {
+                        if (narrow && i == 0) return listTitle;
+                        final p = _products[narrow ? i - 1 : i];
+                        final active = p.id == _selectedId;
+                        final count = _suppliers
+                            .where((s) => s.productId == p.id)
+                            .length;
+                        return InkWell(
+                          onTap: () => setState(() {
+                            _selectedId = p.id;
+                          }),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: active ? AppTones.of(context).quiet : null,
+                              border: Border(
+                                bottom: BorderSide(color: theme.dividerColor),
                               ),
                             ),
-                            Text(
-                              p.partNo,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppTones.of(context).muted,
-                              ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
                             ),
-                            Text(
-                              '$count ซัพฯ',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: theme.colorScheme.secondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-        narrow
-            ? const Divider(height: 1)
-            : const VerticalDivider(width: 1),
-        // detail
-        Expanded(
-          child: selected == null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'เลือกสินค้าเพื่อดูและเพิ่มซัพพลายเออร์', // owner-ratified 2026-10-12
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: theme.colorScheme.secondary),
-                    ),
-                  ),
-                )
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                Text(_shownName(p), style: AppType.name),
                                 Text(
-                                  selected.name,
-                                  style: theme.textTheme.headlineSmall
-                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                  p.partNo,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: AppTones.of(context).muted,
+                                  ),
                                 ),
                                 Text(
-                                  selected.partNo,
+                                  '$count ซัพฯ',
                                   style: TextStyle(
-                                    color: AppTones.of(context).muted,
                                     fontSize: 13,
+                                    color: theme.colorScheme.secondary,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppTones.of(context).action,
-                              foregroundColor: AppTones.of(context).onAction,
-                            ),
-                            onPressed: isDegraded
-                                ? null
-                                : () => _openAddForProduct(selected),
-                            icon: const Icon(Icons.add, size: 18),
-                            label: const Text('เพิ่มซัพฯ'),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            narrow ? const Divider(height: 1) : const VerticalDivider(width: 1),
+            // detail
+            Expanded(
+              child: selected == null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'เลือกสินค้าเพื่อดูและเพิ่มซัพพลายเออร์', // owner-ratified 2026-10-12
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: theme.colorScheme.secondary),
+                        ),
+                      ),
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _shownName(selected),
+                                      style: AppType.amount,
+                                    ),
+                                    Text(
+                                      selected.partNo,
+                                      style: TextStyle(
+                                        color: AppTones.of(context).muted,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              FilledButton.icon(
+                                onPressed: isDegraded
+                                    ? null
+                                    : () => _openAddForProduct(selected),
+                                icon: const Icon(Icons.add, size: 18),
+                                label: const Text('เพิ่มซัพฯ'),
+                              ),
+                            ],
                           ),
+                          const SizedBox(height: 20),
+                          if (prodSuppliers.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 40),
+                              child: Center(
+                                child: Text(
+                                  'ยังไม่มีซัพพลายเออร์สำหรับสินค้านี้',
+                                  style: TextStyle(
+                                    color: theme.colorScheme.secondary,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            _supplierTable(
+                              theme,
+                              prodSuppliers,
+                              minTotal,
+                              isDegraded,
+                            ),
                         ],
                       ),
-                      const SizedBox(height: 20),
-                      if (prodSuppliers.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 40),
-                          child: Center(
-                            child: Text(
-                              'ยังไม่มีซัพพลายเออร์สำหรับสินค้านี้',
-                              style: TextStyle(
-                                color: theme.colorScheme.secondary,
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        _supplierTable(theme, prodSuppliers, minTotal, isDegraded),
-                    ],
-                  ),
-                ),
-        ),
-      ],
-    );
-          },
+                    ),
+            ),
+          ],
         );
+      },
+    );
   }
 
   // ── Supplier-first view ("ตามซัพฯ", owner 2026-10-12) ──────────────────────
@@ -369,29 +358,21 @@ class _SuppliersTabState extends State<_SuppliersTab> {
   // detail (3x zoom on a 1920 screen is 640 logical px — too tight for both).
   static const double _splitMin = 840;
 
-  Widget _modeBar(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: SegmentedButton<bool>(
-          key: const Key('suppliers-mode'),
-          showSelectedIcon: false,
-          style: SegmentedButton.styleFrom(
-            selectedBackgroundColor: Theme.of(context).colorScheme.primary,
-            selectedForegroundColor: Theme.of(context).colorScheme.onPrimary,
-            visualDensity: VisualDensity.compact,
-          ),
-          segments: const [
-            ButtonSegment(value: true, label: Text('ตามซัพฯ')), // agent ร่าง
-            ButtonSegment(value: false, label: Text('ตามสินค้า')), // agent ร่าง
-          ],
-          selected: {_bySupplier},
-          onSelectionChanged: (v) => setState(() => _bySupplier = v.first),
+  Widget _modeBar(BuildContext context) => _ViewHead(
+    'ซัพพลายเออร์',
+    onBack: widget.onBack,
+    actions: [
+      for (final (bySupplier, label) in const [
+        (true, 'ตามซัพฯ'), // agent ร่าง
+        (false, 'ตามสินค้า'), // agent ร่าง
+      ])
+        PageChip(
+          selected: _bySupplier == bySupplier,
+          onTap: () => setState(() => _bySupplier = bySupplier),
+          child: Text(label),
         ),
-      ),
-    );
-  }
+    ],
+  );
 
   void _select(SupplierGroup g) => setState(() {
     _selKey = g.key;
@@ -469,7 +450,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                     SizedBox(
                       width: 300,
                       child: ColoredBox(
-                        color: Theme.of(context).colorScheme.surfaceContainerLow,
+                        color: Theme.of(context).colorScheme.surface,
                         child: ListView(
                           key: const Key('suppliers-group-list'),
                           children: [
@@ -493,7 +474,9 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                                   'เลือกซัพพลายเออร์ทางซ้ายเพื่อดูสินค้าและราคา',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    color: Theme.of(context).colorScheme.secondary,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.secondary,
                                   ),
                                 ),
                               ),
@@ -550,8 +533,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                             open.name,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w800),
+                            style: AppType.amount,
                           ),
                         ),
                       ],
@@ -580,15 +562,9 @@ class _SuppliersTabState extends State<_SuppliersTab> {
             key: const Key('suppliers-search'),
             controller: _search,
             textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              fillColor: Theme.of(context).colorScheme.surface,
-              prefixIcon: const Icon(Icons.search, size: 20),
-              hintText: 'ค้นหาซัพฯ หรือสินค้า', // agent ร่าง
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
+            decoration: searchDecoration(
+              context,
+              hint: 'ค้นหาซัพฯ หรือสินค้า', // agent ร่าง
             ),
             onChanged: (v) => setState(() => _query = v),
             // Enter opens the first match (of the text as submitted).
@@ -648,18 +624,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
           onTap: () => _select(g),
           child: Container(
             decoration: BoxDecoration(
-              color: g.key == _selKey
-                  ? theme.colorScheme.surfaceContainerHighest
-                  : null,
-              border: Border(
-                left: BorderSide(
-                  color: g.key == _selKey
-                      ? Theme.of(context).colorScheme.primary
-                      : Colors.transparent,
-                  width: 3,
-                ),
-                bottom: BorderSide(color: theme.dividerColor),
-              ),
+              color: g.key == _selKey ? AppTones.of(context).quiet : null,
+              border: Border(bottom: BorderSide(color: theme.dividerColor)),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
@@ -672,10 +638,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                         g.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                        ),
+                        style: AppType.name,
                       ),
                       Text(
                         '${g.productCount} สินค้า', // agent ร่าง
@@ -720,10 +683,6 @@ class _SuppliersTabState extends State<_SuppliersTab> {
           ),
           const SizedBox(height: 12),
           FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTones.of(context).action,
-              foregroundColor: AppTones.of(context).onAction,
-            ),
             onPressed: isDegraded ? null : () => _openAdd(null),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('เพิ่มซัพพลายเออร์แรก'), // agent ร่าง
@@ -744,13 +703,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
     final muted = TextStyle(color: theme.colorScheme.secondary, fontSize: 14);
     final quoteCount = g.quotes.length;
     return [
-      if (showName)
-        Text(
-          g.name,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
-        ),
+      if (showName) Text(g.name, style: AppType.amount),
       const SizedBox(height: 4),
       Wrap(
         spacing: 16,
@@ -763,7 +716,10 @@ class _SuppliersTabState extends State<_SuppliersTab> {
             style: muted,
           ),
           if (g.cheapestCount > 0)
-            Text('ถูกสุด ${g.cheapestCount} รายการ', style: muted), // agent ร่าง
+            Text(
+              'ถูกสุด ${g.cheapestCount} รายการ',
+              style: muted,
+            ), // agent ร่าง
           if (g.reorderCount > 0)
             Text(
               'ต้องสั่ง ${g.reorderCount}', // agent ร่าง
@@ -782,10 +738,6 @@ class _SuppliersTabState extends State<_SuppliersTab> {
         children: [
           FilledButton.icon(
             key: const Key('supplier-create-po'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTones.of(context).action,
-              foregroundColor: AppTones.of(context).onAction,
-            ),
             onPressed: isDegraded ? null : () => _createPo(g),
             icon: const Icon(Icons.receipt_long, size: 18),
             label: Text(
@@ -812,7 +764,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
             ),
             TextSpan(
               // agent ร่าง
-              text: '  = ราคารวม (ทุน + ค่าส่ง) ต่ำที่สุดในบรรดาซัพฯ ของสินค้านั้น',
+              text:
+                  '  = ราคารวม (ทุน + ค่าส่ง) ต่ำที่สุดในบรรดาซัพฯ ของสินค้านั้น',
               style: TextStyle(color: theme.colorScheme.secondary),
             ),
           ],
@@ -838,12 +791,6 @@ class _SuppliersTabState extends State<_SuppliersTab> {
     StockLevel.ok => null,
   };
 
-  Color? _levelTint(SupplierQuote q) => switch (q.level) {
-    StockLevel.out => AppTones.of(context).danger.withValues(alpha: 0.06),
-    StockLevel.low => AppTones.of(context).warning.withValues(alpha: 0.08),
-    StockLevel.ok => null,
-  };
-
   Widget _productCell(SupplierQuote q) {
     return Tooltip(
       message: 'ดูทุกซัพฯ ของสินค้านี้', // agent ร่าง
@@ -856,14 +803,17 @@ class _SuppliersTabState extends State<_SuppliersTab> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                q.product.name,
+                _shownName(q.product),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: AppType.name,
               ),
               Text(
                 q.product.partNo,
-                style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppTones.of(context).muted,
+                ),
               ),
             ],
           ),
@@ -881,8 +831,8 @@ class _SuppliersTabState extends State<_SuppliersTab> {
         Text(
           baht(q.total),
           style: TextStyle(
-            fontWeight: q.cheapest ? FontWeight.w900 : FontWeight.w700,
-            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            fontSize: 17,
             color: q.cheapest ? AppTones.of(context).success : null,
           ),
         ),
@@ -935,7 +885,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
     final table = LazyDataTable(
       dataRowMinHeight: 64,
       horizontalMargin: 16,
-      columnSpacing: 24,
+      columnSpacing: 14,
       headingTextStyle: TextStyle(
         fontWeight: FontWeight.bold,
         color: theme.colorScheme.onSurface,
@@ -945,7 +895,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
       columns: [
         const DataColumn(
           label: Text('สินค้า'),
-          columnWidth: FlexColumnWidth(),
+          columnWidth: FlexColumnWidth(1.6),
         ),
         DataColumn(
           label: const Text('สต็อก'),
@@ -961,10 +911,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
           numeric: true,
           columnWidth: lazyColumnWidth(context, 80),
         ),
-        const DataColumn(
-          label: Text('รวม'),
-          columnWidth: FlexColumnWidth(),
-        ),
+        const DataColumn(label: Text('รวม'), columnWidth: FlexColumnWidth()),
         const DataColumn(
           label: Text('จัดการ'),
           columnWidth: FixedColumnWidth(124),
@@ -973,23 +920,14 @@ class _SuppliersTabState extends State<_SuppliersTab> {
       rowCount: g.quotes.length,
       rowBuilder: (i) => _quoteRow(context, g, g.quotes[i], isDegraded),
     );
-    final line = BorderSide(color: theme.dividerColor.withValues(alpha: 0.3));
-    const round = Radius.circular(12);
-    // One frame around all rows, drawn a piece per list item.
+    // One sheet behind all rows, drawn a piece per list item.
+    const round = Radius.circular(10);
     Widget framed(Widget child, {bool first = false, bool last = false}) =>
-        Container(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.vertical(
-              top: first ? round : Radius.zero,
-              bottom: last ? round : Radius.zero,
-            ),
-            border: Border(
-              left: line,
-              right: line,
-              top: first ? line : BorderSide.none,
-              bottom: last ? line : BorderSide.none,
-            ),
+        Material(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.vertical(
+            top: first ? round : Radius.zero,
+            bottom: last ? round : Radius.zero,
           ),
           clipBehavior: first || last ? Clip.antiAlias : Clip.none,
           child: child,
@@ -998,8 +936,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
       framed(table.heading(), first: true),
       for (var i = 0; i < g.quotes.length; i++)
         Builder(
-          builder: (_) =>
-              framed(table.row(i), last: i == g.quotes.length - 1),
+          builder: (_) => framed(table.row(i), last: i == g.quotes.length - 1),
         ),
     ];
   }
@@ -1011,7 +948,6 @@ class _SuppliersTabState extends State<_SuppliersTab> {
     bool isDegraded,
   ) {
     return DataRow(
-      color: WidgetStatePropertyAll(_levelTint(q)),
       cells: [
         DataCell(
           ConstrainedBox(
@@ -1052,66 +988,46 @@ class _SuppliersTabState extends State<_SuppliersTab> {
   ) {
     final theme = Theme.of(context);
     final muted = TextStyle(color: theme.colorScheme.secondary, fontSize: 13);
-    final stripe = switch (q.level) {
-      StockLevel.out => AppTones.of(context).danger,
-      StockLevel.low => AppTones.of(context).warning,
-      StockLevel.ok => theme.dividerColor.withValues(alpha: 0.4),
-    };
-    final edge = BorderSide(color: theme.dividerColor.withValues(alpha: 0.3));
-    // Rounded by the clip: a border with a radius must be one colour, and the
-    // left edge carries the stock level.
     return Padding(
       key: ValueKey('supplier-quote-${q.row.id}'),
-      padding: const EdgeInsets.only(bottom: 10),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          decoration: BoxDecoration(
-            color: _levelTint(q) ?? theme.colorScheme.surface,
-            border: Border(
-              left: BorderSide(color: stripe, width: 4),
-              top: edge,
-              right: edge,
-              bottom: edge,
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: _productCell(q)),
-                  if (_levelChip(q) case final chip?)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6, right: 8),
-                      child: chip,
-                    ),
-                ],
-              ),
-              Wrap(
-                spacing: 14,
-                runSpacing: 2,
-                children: [
-                  Text(
-                    'สต็อก ${q.product.stock}/${q.product.minStock}',
-                    style: muted,
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AppCard(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _productCell(q)),
+                if (_levelChip(q) case final chip?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, right: 8),
+                    child: chip,
                   ),
-                  Text('ทุน/ชิ้น ${baht(q.row.unitCost)}', style: muted),
-                  Text('ค่าส่ง ${baht(q.row.freight)}', style: muted),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(child: _totalCell(context, q)),
-                  _quoteActions(g, q, isDegraded),
-                ],
-              ),
-            ],
-          ),
+              ],
+            ),
+            Wrap(
+              spacing: 14,
+              runSpacing: 2,
+              children: [
+                Text(
+                  'สต็อก ${q.product.stock}/${q.product.minStock}',
+                  style: muted,
+                ),
+                Text('ทุน/ชิ้น ${baht(q.row.unitCost)}', style: muted),
+                Text('ค่าส่ง ${baht(q.row.freight)}', style: muted),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: _totalCell(context, q)),
+                _quoteActions(g, q, isDegraded),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -1123,19 +1039,9 @@ class _SuppliersTabState extends State<_SuppliersTab> {
     double? minTotal,
     bool isDegraded,
   ) {
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: theme.dividerColor.withValues(alpha: 0.3)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1164,11 +1070,6 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                   final total = s.unitCost + s.freight;
                   final isMin = total == minTotal;
                   return DataRow(
-                    color: WidgetStateProperty.resolveWith((states) {
-                      return isMin
-                          ? AppColors.forestGreen.withValues(alpha: 0.05)
-                          : null;
-                    }),
                     cells: [
                       DataCell(
                         Padding(
@@ -1187,24 +1088,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                               ),
                               if (isMin) ...[
                                 const SizedBox(height: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.forestGreen,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Text(
-                                    'ราคาถูกสุด',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
+                                const _CheapestPill(),
                               ],
                             ],
                           ),
@@ -1231,11 +1115,7 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                       DataCell(
                         Text(
                           baht(total),
-                          style: TextStyle(
-                            fontWeight: isMin
-                                ? FontWeight.w900
-                                : FontWeight.w700,
-                            fontSize: isMin ? 20 : 15,
+                          style: AppType.name.copyWith(
                             color: isMin
                                 ? AppTones.of(context).success
                                 : theme.colorScheme.onSurface,
@@ -1249,14 +1129,6 @@ class _SuppliersTabState extends State<_SuppliersTab> {
                             tooltip: 'ลบ',
                             icon: const Icon(Icons.delete_outline, size: 20),
                             color: AppTones.of(context).danger,
-                            style: IconButton.styleFrom(
-                              backgroundColor: AppTones.of(context).danger.withValues(
-                                alpha: 0.1,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
                             onPressed: isDegraded || _busy
                                 ? null
                                 : () => _delete(s),
@@ -1273,7 +1145,6 @@ class _SuppliersTabState extends State<_SuppliersTab> {
       ),
     );
   }
-
 }
 
 /// The green "cheapest total for this product" pill (same words as the
@@ -1348,7 +1219,10 @@ Widget _dialogField(
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: Theme.of(context).colorScheme.primary, width: 2),
+        borderSide: BorderSide(
+          color: Theme.of(context).colorScheme.primary,
+          width: 2,
+        ),
       ),
     ),
   );
@@ -1438,63 +1312,64 @@ class _EditQuoteDialogState extends State<_EditQuoteDialog> {
         _parseMoney(_freight.text, emptyIsZero: true) != null;
     return SyncStatusBuilder(
       // iPad keyboard: keep the focused field in view above it.
-      builder: (context, status, isDegraded) => InstantKeyboardInset(child: AlertDialog(
-        title: const Text('แก้ไขราคา'), // agent ร่าง
-        content: SizedBox(
-          width: 360,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '${widget.supplierName} — ${widget.quote.product.name}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  widget.quote.product.partNo,
-                  style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
-                ),
-                const SizedBox(height: 16),
-                _dialogField(
-                  context,
-                  'ราคาต่อชิ้น ฿',
-                  _cost,
-                  key: const Key('edit-quote-cost'),
-                  numeric: true,
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 12),
-                _dialogField(
-                  context,
-                  'ค่าส่ง ฿',
-                  _freight,
-                  key: const Key('edit-quote-freight'),
-                  numeric: true,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _save(),
-                ),
-                _dialogError(context, _error),
-              ],
+      builder: (context, status, isDegraded) => InstantKeyboardInset(
+        child: AlertDialog(
+          title: const Text('แก้ไขราคา'), // agent ร่าง
+          content: SizedBox(
+            width: 360,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${widget.supplierName} — ${_shownName(widget.quote.product)}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    widget.quote.product.partNo,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppTones.of(context).muted,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _dialogField(
+                    context,
+                    'ราคาต่อชิ้น ฿',
+                    _cost,
+                    key: const Key('edit-quote-cost'),
+                    numeric: true,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  _dialogField(
+                    context,
+                    'ค่าส่ง ฿',
+                    _freight,
+                    key: const Key('edit-quote-freight'),
+                    numeric: true,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _save(),
+                  ),
+                  _dialogError(context, _error),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              key: const Key('edit-quote-save'),
+              onPressed: _busy || !valid || isDegraded ? null : _save,
+              child: const Text('บันทึก'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-            child: const Text('ยกเลิก'),
-          ),
-          FilledButton(
-            key: const Key('edit-quote-save'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTones.of(context).action,
-              foregroundColor: AppTones.of(context).onAction,
-            ),
-            onPressed: _busy || !valid || isDegraded ? null : _save,
-            child: const Text('บันทึก'),
-          ),
-        ],
-      )),
+      ),
     );
   }
 }
@@ -1636,164 +1511,164 @@ class _AddQuoteDialogState extends State<_AddQuoteDialog> {
     final matches = _matches;
     return SyncStatusBuilder(
       // iPad keyboard: keep the focused field in view above it.
-      builder: (context, status, isDegraded) => InstantKeyboardInset(child: AlertDialog(
-        title: Text(
-          widget.product != null
-              ? 'เพิ่มซัพพลายเออร์ใหม่'
-              : _isNew
-              ? 'ซัพพลายเออร์ใหม่' // agent ร่าง
-              : 'เพิ่มสินค้า — ${widget.supplierName}', // agent ร่าง
-        ),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_isNew) ...[
+      builder: (context, status, isDegraded) => InstantKeyboardInset(
+        child: AlertDialog(
+          title: Text(
+            widget.product != null
+                ? 'เพิ่มซัพพลายเออร์ใหม่'
+                : _isNew
+                ? 'ซัพพลายเออร์ใหม่' // agent ร่าง
+                : 'เพิ่มสินค้า — ${widget.supplierName}', // agent ร่าง
+          ),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_isNew) ...[
+                    _dialogField(
+                      context,
+                      'ชื่อซัพพลายเออร์',
+                      _name,
+                      key: const Key('add-quote-name'),
+                      helper: _existing != null
+                          // agent ร่าง
+                          ? 'มีซัพฯ นี้แล้ว — จะเพิ่มสินค้าให้ "${_existing!}"'
+                          // agent ร่าง
+                          : 'ซัพพลายเออร์ต้องมีสินค้าอย่างน้อย 1 รายการ',
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_picked == null) ...[
+                    _dialogField(
+                      context,
+                      'เลือกสินค้า',
+                      _find,
+                      key: const Key('add-quote-find'),
+                      hint: 'ค้นหาด้วยชื่อหรือรหัสสินค้า…',
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) {
+                        final fresh = _matches;
+                        if (fresh.isNotEmpty) _pick(fresh.first);
+                      },
+                    ),
+                    for (final p in matches)
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                        ),
+                        title: Text(
+                          _shownName(p),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          p.partNo,
+                          style: TextStyle(color: AppTones.of(context).muted),
+                        ),
+                        trailing: Text(baht(p.cost)),
+                        onTap: () => _pick(p),
+                      ),
+                    if (_find.text.trim().isNotEmpty && matches.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          'ไม่พบสินค้า',
+                          style: TextStyle(color: theme.colorScheme.secondary),
+                        ),
+                      ),
+                  ] else
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _shownName(_picked!),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  _picked!.partNo,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: AppTones.of(context).muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (widget.product == null)
+                            IconButton(
+                              tooltip: 'เปลี่ยนสินค้า', // agent ร่าง
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() => _picked = null),
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (_duplicate)
+                    Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        // agent ร่าง
+                        'ซัพฯ นี้มีราคาสินค้านี้แล้ว — แก้ราคาในรายการแทน',
+                        style: TextStyle(color: AppTones.of(context).danger),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
                   _dialogField(
                     context,
-                    'ชื่อซัพพลายเออร์',
-                    _name,
-                    key: const Key('add-quote-name'),
-                    helper: _existing != null
-                        // agent ร่าง
-                        ? 'มีซัพฯ นี้แล้ว — จะเพิ่มสินค้าให้ "${_existing!}"'
-                        // agent ร่าง
-                        : 'ซัพพลายเออร์ต้องมีสินค้าอย่างน้อย 1 รายการ',
-                    onChanged: (_) => setState(() {}),
+                    'ราคาต่อชิ้น ฿',
+                    _cost,
+                    key: const Key('add-quote-cost'),
+                    numeric: true,
+                    onChanged: (_) => setState(() => _costTyped = true),
                   ),
                   const SizedBox(height: 12),
-                ],
-                if (_picked == null) ...[
                   _dialogField(
                     context,
-                    'เลือกสินค้า',
-                    _find,
-                    key: const Key('add-quote-find'),
-                    hint: 'ค้นหาด้วยชื่อหรือรหัสสินค้า…',
+                    'ค่าส่ง ฿',
+                    _freight,
+                    key: const Key('add-quote-freight'),
+                    numeric: true,
                     onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) {
-                      final fresh = _matches;
-                      if (fresh.isNotEmpty) _pick(fresh.first);
-                    },
+                    onSubmitted: (_) => _save(),
                   ),
-                  for (final p in matches)
-                    ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                      title: Text(
-                        p.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        p.partNo,
-                        style: TextStyle(color: AppTones.of(context).muted),
-                      ),
-                      trailing: Text(baht(p.cost)),
-                      onTap: () => _pick(p),
-                    ),
-                  if (_find.text.trim().isNotEmpty && matches.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Text(
-                        'ไม่พบสินค้า',
-                        style: TextStyle(color: theme.colorScheme.secondary),
-                      ),
-                    ),
-                ] else
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _picked!.name,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                _picked!.partNo,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: AppTones.of(context).muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (widget.product == null)
-                          IconButton(
-                          tooltip: 'เปลี่ยนสินค้า', // agent ร่าง
-                          icon: const Icon(Icons.close, size: 18),
-                          onPressed: _busy
-                              ? null
-                              : () => setState(() => _picked = null),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (_duplicate)
-                  Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text(
-                      // agent ร่าง
-                      'ซัพฯ นี้มีราคาสินค้านี้แล้ว — แก้ราคาในรายการแทน',
-                      style: TextStyle(color: AppTones.of(context).danger),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                _dialogField(
-                  context,
-                  'ราคาต่อชิ้น ฿',
-                  _cost,
-                  key: const Key('add-quote-cost'),
-                  numeric: true,
-                  onChanged: (_) => setState(() => _costTyped = true),
-                ),
-                const SizedBox(height: 12),
-                _dialogField(
-                  context,
-                  'ค่าส่ง ฿',
-                  _freight,
-                  key: const Key('add-quote-freight'),
-                  numeric: true,
-                  onChanged: (_) => setState(() {}),
-                  onSubmitted: (_) => _save(),
-                ),
-                _dialogError(context, _error),
-              ],
+                  _dialogError(context, _error),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _busy ? null : () => Navigator.of(context).pop(),
+              child: const Text('ยกเลิก'),
+            ),
+            FilledButton(
+              key: const Key('add-quote-save'),
+              onPressed: _busy || !_valid || isDegraded ? null : _save,
+              child: const Text('บันทึก'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            child: const Text('ยกเลิก'),
-          ),
-          FilledButton(
-            key: const Key('add-quote-save'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTones.of(context).action,
-              foregroundColor: AppTones.of(context).onAction,
-            ),
-            onPressed: _busy || !_valid || isDegraded ? null : _save,
-            child: const Text('บันทึก'),
-          ),
-        ],
-      )),
+      ),
     );
   }
 }

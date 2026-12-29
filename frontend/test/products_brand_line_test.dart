@@ -1,7 +1,8 @@
 // The brand in the stock list (owner, iPad stock entry 2026-11-28): p.brand
 // was never shown. Under the name, in the table (1180 px landscape) and the
-// portrait cards (820 px), a muted line "<brand> · <nameTH>" leaves out empty
-// parts and shows nameTH only when it differs from the name. No new column.
+// portrait rows (820 px), a muted line "<brand> · <other name>" leaves out empty
+// parts; the name above it is the Thai one (2026-12-29), so the other is the
+// English one, only when it differs. No new column.
 // The search also matches the brand.
 
 import 'package:drift/native.dart';
@@ -18,6 +19,7 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/ui_zoom_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 Future<void> _seed(AppDatabase db) async {
@@ -85,8 +87,8 @@ void main() {
   }
 
   void expectSublines(WidgetTester tester) {
-    expect(_subline(tester, 'b1'), 'Bendix · ผ้าเบรก');
-    expect(_subline(tester, 'b2'), 'กรองน้ำมัน', reason: 'an empty brand is left out');
+    expect(_subline(tester, 'b1'), 'Bendix · Brake Pad');
+    expect(_subline(tester, 'b2'), 'Oil Filter', reason: 'an empty brand is left out');
     expect(_subline(tester, 'b3'), 'NGK', reason: 'nameTH equal to the name is not repeated');
     final brand = tester
         .widget<Text>(find.byKey(const Key('product-subline-b1')))
@@ -94,13 +96,13 @@ void main() {
         .visitChildren((s) => !(s is TextSpan && s.text == 'Bendix' && s.style?.fontWeight == FontWeight.w600));
     expect(brand, isFalse, reason: 'the brand is weight 600');
     final line = tester.widget<Text>(find.byKey(const Key('product-subline-b1')));
-    expect(line.maxLines, 2, reason: 'a long brand + Thai name never pushes the row');
+    expect(line.maxLines, 1, reason: 'a long brand + Thai name never pushes the row');
     expect(line.overflow, TextOverflow.ellipsis);
   }
 
   testWidgets('table at 1180×820: brand under the name, no new column', (tester) async {
     await run(tester, const Size(1180, 820), () async {
-      expect(find.byType(DataTable), findsWidgets);
+      expect(find.byType(LazyDataTable), findsOneWidget);
       expectSublines(tester);
       expect(find.text('แบรนด์'), findsNothing, reason: 'no brand column');
     });
@@ -108,7 +110,7 @@ void main() {
 
   testWidgets('cards at 820×1180: the same line', (tester) async {
     await run(tester, const Size(820, 1180), () async {
-      expect(find.byType(DataTable), findsNothing);
+      expect(find.byType(LazyDataTable), findsNothing);
       expectSublines(tester);
     });
   });
@@ -116,11 +118,11 @@ void main() {
   testWidgets('search by brand finds the product', (tester) async {
     await run(tester, const Size(1180, 820), () async {
       await tester.enterText(
-        find.widgetWithText(TextField, 'ค้นหา ชื่อ / รหัส…'),
+        find.widgetWithText(TextField, 'ค้นหาชื่อ รหัส รุ่นรถ'),
         'bendix',
       );
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
-      expect(find.text('Brake Pad'), findsOneWidget);
+      expect(find.text('ผ้าเบรก'), findsOneWidget);
       expect(find.text('Oil Filter'), findsNothing);
       expect(find.text('หัวเทียน'), findsNothing);
     });

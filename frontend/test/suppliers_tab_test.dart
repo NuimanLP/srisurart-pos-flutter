@@ -35,6 +35,7 @@ import 'package:srisurart_pos/presentation/widgets/theme_controller.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/stock_tasks.dart';
 
 ProductRow _p(String id, {int stock = 10, int min = 2, String? name}) =>
     ProductRow(
@@ -264,10 +265,7 @@ void main() {
       ),
     );
     await settle(tester);
-    final tab = find.text('ซัพพลายเออร์');
-    await tester.ensureVisible(tab);
-    await tester.pumpAndSettle();
-    await tester.tap(tab);
+    await tapStockTask(tester, find.text('ซัพพลายเออร์'));
     await settle(tester);
   }
 
@@ -371,17 +369,17 @@ void main() {
       final added = p1.firstWhere((s) => s.name == 'NGK Thailand');
       expect(added.unitCost, 40);
       expect(added.freight, 2);
-      expect(find.text('Oil Filter'), findsOne);
+      expect(find.text('กรองน้ำมันเครื่อง'), findsOne);
 
       // Delete the new row.
       final row = find.ancestor(
-        of: find.text('Oil Filter'),
+        of: find.text('กรองน้ำมันเครื่อง'),
         matching: find.byType(DataTable),
       );
       expect(row, findsOne);
       final deletes = find.byTooltip('ลบ');
       expect(deletes, findsNWidgets(2));
-      // Rows: Oil Filter first by name ("Oil…" < "Spark…"). It asks first.
+      // Rows: that one first by name ("Oil…" < "Spark…"). It asks first.
       await tester.tap(deletes.first);
       await settle(tester);
       expect(find.textContaining('จะหายจากรายการ'), findsNothing);
@@ -397,7 +395,7 @@ void main() {
             .where((s) => s.name == 'NGK Thailand'),
         isEmpty,
       );
-      expect(find.text('Oil Filter'), findsNothing);
+      expect(find.text('กรองน้ำมันเครื่อง'), findsNothing);
 
       // The supplier's last product: the confirm says it leaves the list;
       // cancelling keeps it.
@@ -428,7 +426,7 @@ void main() {
       );
       await tester.enterText(find.byKey(const Key('add-quote-find')), 'chain');
       await tester.pump();
-      await tester.tap(find.text('Drive Chain #520').last);
+      await tester.tap(find.text('โซ่ขับ 520').last);
       await tester.pump();
       await tester.tap(find.byKey(const Key('add-quote-save')));
       await settle(tester);
@@ -471,7 +469,7 @@ void main() {
       expect(find.text('ไม่พบสินค้า'), findsOne);
       await tester.enterText(find.byKey(const Key('add-quote-find')), 'chain');
       await tester.pump();
-      await tester.tap(find.text('Drive Chain #520').last);
+      await tester.tap(find.text('โซ่ขับ 520').last);
       await tester.pump();
       await tester.tap(find.byKey(const Key('add-quote-save')));
       await settle(tester);
@@ -591,10 +589,7 @@ void main() {
         providers(db, MaterialApp.router(routerConfig: router)),
       );
       await settle(tester);
-      final tab = find.text('ซัพพลายเออร์');
-      await tester.ensureVisible(tab);
-      await tester.pumpAndSettle();
-      await tester.tap(tab);
+      await tapStockTask(tester, find.text('ซัพพลายเออร์'));
       await settle(tester);
 
       await tester.tap(find.byKey(const ValueKey('supplier-ngk thailand')));

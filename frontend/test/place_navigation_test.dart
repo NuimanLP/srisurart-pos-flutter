@@ -54,6 +54,7 @@ import 'package:srisurart_pos/presentation/widgets/font_scale_controller.dart';
 import 'package:srisurart_pos/presentation/widgets/theme_controller.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/stock_tasks.dart';
 
 class _NoStorage implements TokenStorage {
   @override
@@ -307,7 +308,13 @@ void main() {
         );
         await settle(tester);
         await tapAndSettle(tester, menuItem(place));
-        if (find.byType(screen).evaluate().isEmpty) {
+        if (path == AppRoutes.purchaseOrders) {
+          await tapStockTask(
+            tester,
+            find.byKey(const Key('products-purchase-orders')),
+          );
+          await settle(tester);
+        } else if (find.byType(screen).evaluate().isEmpty) {
           final button = path == AppRoutes.vehicleSearch
               ? find.byKey(const Key('checkout-vehicle-search'))
               : segment(path);
