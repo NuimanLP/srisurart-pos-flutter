@@ -9,6 +9,7 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -16,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
+import 'package:srisurart_pos/core/utils/money.dart';
 import 'package:srisurart_pos/core/utils/product_image.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/favorites_repository.dart';
@@ -28,6 +30,8 @@ import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_cart_line.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_product_card.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
+
+import 'support/real_fonts.dart';
 
 const _tenant = '0199c3a0-1111-7abc-8def-0123456789ab';
 const _key = 'aaaaaaaabbbbbbbbccccccccdddddddd';
@@ -316,6 +320,55 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       expect(cart.state, isEmpty);
     });
+  });
+
+  testWidgets('a long price is made smaller, never cut, on the narrowest card '
+      'at the largest text', (tester) async {
+    await tester.runAsync(loadRealFonts);
+    const price = 128500.75;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.25)),
+          child: Center(
+            child: SizedBox(
+              width: 130,
+              height: posCardExtent(const TextScaler.linear(1.25)),
+              child: CheckoutProductCard(
+                product: const ProductRow(
+                  id: 'p1',
+                  partNo: 'PN-1',
+                  name: 'Engine',
+                  nameTH: 'เครื่องยนต์',
+                  category: 'เครื่องยนต์',
+                  brand: '',
+                  price: price,
+                  cost: 1,
+                  stock: 3,
+                  minStock: 0,
+                ),
+                categoryColor: Colors.blue,
+                qtyInCart: 0,
+                isFavorite: false,
+                thumbUrl: null,
+                previewUrl: null,
+                onAdd: () {},
+                onToggleFavorite: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final text = find.textContaining(baht(price));
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: text, matching: find.byType(RichText)),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+    final card = tester.getRect(find.byType(CheckoutProductCard));
+    expect(tester.getRect(text).right, lessThanOrEqualTo(card.right - 10));
+    expect(tester.getRect(text).left, card.left + 10);
   });
 }
 
