@@ -315,6 +315,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final list = await context.read<ProductsRepository>().getCached();
     if (list == null || !mounted || load != _productsLoad) return;
     _showProducts(list, current: true);
+    if (_imageUrls == null) unawaited(_loadImageUrls());
     _afterLoad();
   }
 
