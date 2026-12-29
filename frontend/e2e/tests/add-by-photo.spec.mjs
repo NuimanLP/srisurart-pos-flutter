@@ -21,6 +21,9 @@ test.use({
   },
 });
 
+// Not by stopping its container: that changes the host's network, and Chromium then drops the next page load.
+const fakeAi = (...command) => execFileSync('docker', ['exec', 'e2e-fake-ai-1', ...command]);
+
 /** From the camera to the card: one photo, 450 baht, 3 pieces. */
 async function photographBox(page, shop) {
   await openApp(page);
@@ -62,7 +65,7 @@ test('a box in front of the camera becomes a product: code from the barcode, nam
 
 test('the AI is down: the clerk is told, types the name, and the product is in', async ({ page }) => {
   const shop = seedShop();
-  execFileSync('docker', ['stop', '-t', '1', 'e2e-fake-ai-1']);
+  fakeAi('touch', '/tmp/down');
   try {
     await photographBox(page, shop);
     await see(page, 'ตอนนี้ใช้ AI ไม่ได้');
@@ -72,6 +75,6 @@ test('the AI is down: the clerk is told, types the name, and the product is in',
     expect(saved(shop)).toBe(`${BARCODE}|ผ้าเบรกพิมพ์เอง|เบรก|450|3`);
     await pictureIsThere(page, shop);
   } finally {
-    execFileSync('docker', ['start', 'e2e-fake-ai-1']);
+    fakeAi('rm', '/tmp/down');
   }
 });
