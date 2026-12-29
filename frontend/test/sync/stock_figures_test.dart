@@ -2,7 +2,11 @@
 // sent yet. A figure that was skipped or is out of date must not stay: nothing
 // asks for that product again until it changes once more.
 
+<<<<<<< HEAD
 import 'dart:convert';
+=======
+import 'dart:async';
+>>>>>>> origin/develop
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -39,6 +43,12 @@ void main() {
   late ApiPurchaseOrdersRepository orders;
   late List<http.Request> asked;
 
+  Future<void> pullAll() => Future.wait([
+    products.syncFromServer(),
+    customers.syncFromServer(),
+    mechanics.syncFromServer(),
+  ]);
+
   /// What the network does with a request, instead of letting it through.
   Future<http.Response> Function(http.Request)? net;
 
@@ -69,11 +79,7 @@ void main() {
       httpClient: wire,
       autoStartHealthProbe: false,
       docNumberService: numbers,
-      onPull: () => Future.wait([
-        products.syncFromServer(),
-        customers.syncFromServer(),
-        mechanics.syncFromServer(),
-      ]), // as repository_providers
+      onPull: pullAll, // as repository_providers
     );
     products = ApiProductsRepository(db, api);
     customers = ApiCustomersRepository(db, api, syncService: sync);
@@ -279,8 +285,12 @@ void main() {
     }
 
     Future<List<Object>> figures() async {
-      final c = await db.select(db.customers).getSingle();
-      final m = await db.select(db.mechanics).getSingle();
+      final c = await (db.select(
+        db.customers,
+      )..where((t) => t.id.equals('c1'))).getSingle();
+      final m = await (db.select(
+        db.mechanics,
+      )..where((t) => t.id.equals('m1'))).getSingle();
       final p = await (db.select(
         db.products,
       )..where((t) => t.id.equals('p1'))).getSingle();
@@ -557,6 +567,73 @@ void main() {
       await mechanics.syncFromServer();
       expect(await figures(), serverFigures());
     });
+
+    // It is recorded, a pull brings that, and only then the line goes: the till
+    // counts it once more, as an offline one. The answer to the push would put
+    // that right, but another bill of the same part waits.
+    for (final (what, run, late) in [
+      ('bill', () => sales.saveSale(bill(2)), false),
+      ('refund', () => returns.createReturn(back), false),
+      ('bill', () => sales.saveSale(bill(2)), true),
+      ('bill of before a refresh', () => sales.resendUnclearSale('sale-1'), false),
+    ]) {
+      test('a $what is counted twice until the next bill is dropped'
+          '${late ? ', and one more pull was on its way' : ''}', () async {
+        server.addProduct('p2', stock: 1);
+        await products.syncFromServer();
+        if (what == 'refund') await sales.saveSale(bill(3));
+        if (what == 'bill of before a refresh') {
+          net = (_) async => http.Response('', 504);
+          await expectLater(sales.saveSale(bill(2)), throwsA(anything));
+          sales = salesOf(db);
+        }
+        final arrives = Completer<void>();
+        Future<void>? onItsWay;
+        net = (req) async {
+          net = null;
+          server.handle(req);
+          server
+            ..addProduct('p3', stock: 1) // the cursors go past these rows
+            ..addCustomer('c2')
+            ..addMechanic('m2');
+          await pullAll();
+          if (late) {
+            net = (req) async {
+              final answer = server.handle(req);
+              await arrives.future;
+              return answer;
+            };
+            onItsWay = pullAll();
+            await pumpEventQueue();
+          }
+          throw http.ClientException('gone');
+        };
+        await run();
+        arrives.complete();
+        await onItsWay;
+        net = gone;
+        await sales.saveSale(
+          const SaleInput(
+            id: 'sale-2',
+            items: [
+              SaleLineInput(productId: 'p1', name: 'p1', qty: 1, price: 100),
+              SaleLineInput(productId: 'p2', name: 'p2', qty: 1, price: 100),
+            ],
+            subtotal: 200, discount: 0, total: 200, paymentMethod: 'เงินสด',
+            customerId: 'c1', mechanicId: 'm1',
+          ),
+        );
+        net = null;
+        server.setStock('p2', 0); // the next bill will be refused
+        await sync.push();
+        await pullAll();
+        final next = await db.select(db.outboxOps).getSingle();
+        expect(next.payload, contains('sale-2'));
+        await sync.discard(next.opId, 'n');
+        await pullAll();
+        expect(await figures(), serverFigures());
+      });
+    }
 
     test('nothing in between: the answer is taken at once', () async {
       await sales.saveSale(bill(3));

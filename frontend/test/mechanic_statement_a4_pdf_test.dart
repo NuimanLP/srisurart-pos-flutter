@@ -10,6 +10,8 @@ import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/domain/reports/credit_statement.dart';
 import 'package:srisurart_pos/presentation/widgets/mechanic_statement_a4.dart';
 
+import 'support/pdf_text.dart';
+
 const _settings = SettingsRowData(
   id: 1,
   shopName: 'ร้านศรีสุราษฎร์เจริญยนต์',
@@ -71,52 +73,9 @@ MechanicStatementA4View _view(double balance) => MechanicStatementA4View(
   ),
 );
 
-/// The text actually drawn on the page — same decoder as
-/// `purchase_order_a4_pdf_test.dart`: glyph codes (Identity-H) decoded
-/// through each font's ToUnicode `bfchar` map. Needs an uncompressed document.
-/// Runs are joined by a space.
-String _pdfText(List<int> bytes) {
-  final raw = String.fromCharCodes(bytes);
-  final cmaps = <String, Map<int, int>>{};
-  for (final m in RegExp(
-    r'(\d+) 0 obj(?:(?!endobj)[^])*?beginbfchar([^]*?)endbfchar',
-  ).allMatches(raw)) {
-    cmaps[m.group(1)!] = {
-      for (final p in RegExp(
-        r'<([0-9A-F]{4})> <([0-9A-F]{4})>',
-      ).allMatches(m.group(2)!))
-        int.parse(p.group(1)!, radix: 16): int.parse(p.group(2)!, radix: 16),
-    };
-  }
-  final fonts = <String, Map<int, int>>{};
-  for (final m in RegExp(
-    r'/Type/Font/Subtype/Type0/Name/(F\d+)(?:(?!endobj)[^])*?/ToUnicode (\d+) 0 R',
-  ).allMatches(raw)) {
-    fonts[m.group(1)!] = cmaps[m.group(2)!]!;
-  }
-  final out = StringBuffer();
-  Map<int, int>? font;
-  for (final m in RegExp(r'/(F\d+) [\d.]+ Tf|\[([^\]]*)\]TJ').allMatches(raw)) {
-    if (m.group(1) != null) {
-      font = fonts[m.group(1)!];
-      continue;
-    }
-    for (final h in RegExp(r'<([0-9A-Fa-f]+)>').allMatches(m.group(2)!)) {
-      final hex = h.group(1)!;
-      for (var i = 0; i + 4 <= hex.length; i += 4) {
-        out.writeCharCode(
-          font![int.parse(hex.substring(i, i + 4), radix: 16)]!,
-        );
-      }
-    }
-    out.write(' ');
-  }
-  return out.toString();
-}
-
 /// Page text with every run gap removed: a font-fallback label is drawn one
 /// glyph per run, so `'ยอดค้างชำระรวม'` reads `'ย อ ด …'` in the raw text.
-Future<String> _joined(MechanicStatementA4View v) async => _pdfText(
+Future<String> _joined(MechanicStatementA4View v) async => pdfText(
   await v.buildPdf(PdfPageFormat.a4, compress: false),
 ).replaceAll(' ', '');
 
