@@ -191,7 +191,7 @@ export function parseSuggestion(
     name,
     // Without a Thai consonant it is the English name or the brand again.
     nameTH: thai !== null && /[ก-ฮ]/.test(thai) ? thai : null,
-    brand,
+    brand: String(answer.part_no),
     category,
     compat: cars !== null && namesCar(cars, brand ?? '') ? cars : null,
   };

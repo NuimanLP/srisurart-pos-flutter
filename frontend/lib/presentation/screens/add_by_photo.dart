@@ -578,7 +578,7 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
       if (!mounted) return;
       part.stopReading(); // an answer from here on would be saved unseen
       final saved = await _repo.add(
-        part.draft.toCompanion().copyWith(partNo: Value(part.code)),
+        part.draft.toCompanion().copyWith(partNo: Value(part.draft[ProductField.brand].isEmpty ? part.code : part.draft[ProductField.brand])),
       );
       if (!mounted) return;
       if (saved == null) {
