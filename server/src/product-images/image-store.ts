@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { isUuid } from '../common/ids.js';
 
 /**
@@ -45,10 +47,23 @@ export const ORPHAN_GRACE_MS = 10 * 60_000;
 /** One content-addressed image directory tree; `root` is read on every call (env may change). */
 export interface ImageStore {
   imageFilePath(tenantId: string, key: string, variant: ImageVariant): string;
-  writeImageFiles(tenantId: string, key: string, files: { thumb: Buffer; preview: Buffer }): Promise<boolean>;
+  writeImageFiles(
+    tenantId: string,
+    key: string,
+    files: { thumb: Buffer; preview: Buffer },
+    flush?: boolean,
+  ): Promise<boolean>;
   removeImageFiles(tenantId: string, key: string): Promise<void>;
   removeImageFilesIfStale(tenantId: string, key: string, now?: number): Promise<boolean>;
   listImageKeys(tenantId: string): Promise<Map<string, number>>;
+}
+
+/**
+ * Everything written so far is on the disk when this resolves: one flush for many files written with
+ * `flush = false`. Node has no syncfs, so it is the `sync` command (busybox in the image).
+ */
+export async function flushImageFiles(): Promise<void> {
+  if (process.platform !== 'win32') await promisify(execFile)('sync');
 }
 
 export function imageStore(root: () => string): ImageStore {
@@ -71,11 +86,14 @@ export function imageStore(root: () => string): ImageStore {
    * rewriting an existing key writes the same bytes and is harmless — and it always rewrites,
    * never skips an existing file, so the mtime is fresh and `removeImageFilesIfStale` spares it.
    * Resolves `true` when this call created the key (no preview existed before it).
+   * `flush = false` only for a bulk write that ends with `flushImageFiles()`: three flushes per image
+   * are minutes on a hard disk when a shop's whole catalogue is imported.
    */
   async function writeImageFiles(
     tenantId: string,
     key: string,
     files: { thumb: Buffer; preview: Buffer },
+    flush = true,
   ): Promise<boolean> {
     const preview = imageFilePath(tenantId, key, 'p');
     const thumb = imageFilePath(tenantId, key, 't');
@@ -91,9 +109,9 @@ export function imageStore(root: () => string): ImageStore {
     ] as const) {
       const tmp = `${path}.${randomUUID()}.tmp`;
       try {
-        // flush: the row that names this key is committed (and flushed) next; without it a power cut
-        // leaves a product or a sale pointing at an empty file.
-        await writeFile(tmp, bytes, { mode: 0o644, flush: true });
+        // The row that names this key is committed (and flushed) next; without a flush a power
+        // cut leaves a product or a sale pointing at an empty file.
+        await writeFile(tmp, bytes, { mode: 0o644, flush });
         await rename(tmp, path);
       } catch (err) {
         await rm(tmp, { force: true });
@@ -101,7 +119,7 @@ export function imageStore(root: () => string): ImageStore {
       }
     }
     // The renames are in the directory. Windows (a developer's PC) cannot flush one.
-    if (process.platform !== 'win32') {
+    if (flush && process.platform !== 'win32') {
       const dir = await open(join(root(), tenantId), 'r');
       await dir.sync().finally(() => dir.close());
     }
