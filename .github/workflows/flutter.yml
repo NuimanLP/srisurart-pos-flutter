@@ -368,6 +368,7 @@ jobs:
           path: e2e-new
       - name: web files (this commit, and the live release for the upgrade test)
         run: |
+          rm -rf e2e-new; docker pull -q $WEB_IMAGE:c64cc1d32f953992404d03f2f66cdb801e62242b; id=$(docker create $WEB_IMAGE:c64cc1d32f953992404d03f2f66cdb801e62242b none); docker cp -q $id:/web e2e-new
           cp -r e2e-new e2e-web
           for _ in 1 2 3; do docker pull -q "$WEB_IMAGE:main" && break; sleep 5; done
           id=$(docker create "$WEB_IMAGE:main" none)
