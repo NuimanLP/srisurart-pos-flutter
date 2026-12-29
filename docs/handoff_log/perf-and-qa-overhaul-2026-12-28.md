@@ -6,15 +6,16 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 
 - **Live on the Pi:** `2b547e90` (release #886, 2026-12-29 01:33) = #881 to #885. Backup taken first, copy on Google Drive confirmed. No migration.
 - **`main`:** `2b547e90`; **`develop`:** `b52dfe04` (same tree).
-- **Running:** QA overhaul, first part: 5 Sonnet agents, one angle each (browser e2e; client unit and widget; server unit and integration; performance and visual; pipeline, deploy and restore). They only investigate; reports in the scratchpad's `qa/<angle>/REPORT.md`.
+- **Running (2026-12-29 evening):** the new look (log 11) on `feat/new-look`; QA overhaul with two Opus engineers (log 10).
 
 ## Next, in this order
 
 1. ~~Fixes, full test, release, Pi~~ done 2026-12-29 01:33.
 2. **Every till that was open must press "อัปเดตเลย" once.**
-3. QA and CI/CD overhaul: 5 Sonnet agents, one point of view each, then 2 Opus agents (one builds, one tries to break it). Covers unit, integration and e2e. New tools are allowed; no paid service, no sign-up, no test sale on the live shop.
-4. Merge that through `develop` to `main`, then pull `main` into the PC's main checkout. Check PC = GitHub, and the Pi on the latest release.
-5. Remove the local test copy (`perfaudit-*` containers and volumes), the merged branches and the agents' worktrees.
+3. New look on every screen: shell and sell screen first, then products, then the rest (log 11).
+4. QA and CI/CD overhaul: the 5 Sonnet reports are in, 2 Opus engineers build, then each attacks the other's work. Covers unit, integration and e2e. New tools are allowed; no paid service, no sign-up, no test sale on the live shop.
+5. Merge both through `develop` to `main`, then pull `main` into the PC's main checkout. Check PC = GitHub, and the Pi on the latest release.
+6. Remove the local test copy (`perfaudit-*` containers and volumes), the merged branches and the agents' worktrees.
 
 ## Owner's requests (short)
 
@@ -23,6 +24,7 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 - A senior to make sure it is the best of both worlds.
 - Then the QA swarm, unit/integration/e2e included; commit everything to `main`, then pull.
 - Keep this log while working.
+- 2026-12-29: "ยกเครื่อง UXUI ไปรึยัง ทำไมยังโง่เหมือนเดิม"; then, on two pictures: "ทำแบบนี้เลย".
 
 ## Log
 
@@ -116,6 +118,15 @@ Two Opus engineers, each on files of their own, then each attacks the other's wo
 **2026-12-29 03:24 to 17:53: the PC was off** (its own shutdown timer). The browser agent and both engineers stopped, nothing was lost; started again at 18:00, and so was the AI link for the Pi. Pi checked: `2b547e90` = `main`, no error since the deploy; Ubuntu's updates are in, one waits for a restart.
 
 **2026-12-29 18:01: the Pi was restarted** (owner's go-ahead, backup first) for `libc6` and `dbus`. SSH was back after 80 s and the shop answered after about 3 minutes in all: all containers start at once, the APIs could not look up `redis-cache` at first (`EAI_AGAIN`) and nginx answered 502 until they were up. It came back without help. Do not take 502 in the first 5 minutes after a restart for a fault.
+
+### 11. The new look
+The round of 2026-12-28 changed speed only and left the look as it was; the owner had asked for UX/UI too. Two pictures of a new sell and products screen were made and agreed on. Pictures and binding spec: `docs/report/new-look-2026-12-29/` on `feat/new-look`; mock-up source in `D:\Beestation\Sri_POS\ux-review-2026-12-29`.
+- Main points: names in full, the number left as the biggest thing on a row, no top bar, one orange button per screen, no empty picture frames. 12 whole products on the sell screen instead of 8, 10 rows on the products screen instead of 4.
+- Money, stock and sync rules do not change.
+- Order: #888 first (same files), then the shell and the sell screen (one Opus), then products and the other screens in parallel.
+- The mock-up's "ขายบ่อย" chip stays "สินค้าโปรด": the app does not count what sells often.
+
+#888: CI was red for two test-only reasons (font file names differ in letter case on Linux; a price measured without its new `FittedBox`). Fixed 2026-12-29, waiting for CI.
 
 ## On this PC
 
