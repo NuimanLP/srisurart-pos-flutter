@@ -34,7 +34,8 @@
   Merge the release PR after the `develop` run is green, or it runs in full. To force a full run on `main`: `workflow_dispatch`.
 - **`flutter test` runs on 4 runners (`frontend/tool/test_shard.sh`, 2026-12-29).** A new test file needs nothing. Job `coverage` compares the
   files the reporter says ran with the files that exist (missing or twice = red), merges the coverage by line and holds the
-  ratchet. `tool/test_shard_seconds.txt` only balances the runners; update it when one is much slower than the others.
+  ratchet. Files marked `@TestOn('browser')` run in Chrome on a fifth runner; before, CI skipped them without a word.
+  `tool/test_shard_seconds.txt` only balances the runners; update it when one is much slower than the others.
 - **The two required checks demand `success` from every job that had to run (`deploy/scripts/ci-status.sh`, 2026-12-29);** `skipped` passes
   only for a job that did not have to. A new job needs a line in the status job's `EXPECTED`, or the check is red.
 - **Hanging downloads (2026-12-29):** 2 of 50 runs hung 10-18 minutes in `git fetch` of `actions/checkout`. `GIT_HTTP_LOW_SPEED_*` in each

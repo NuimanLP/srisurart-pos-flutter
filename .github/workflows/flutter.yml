@@ -64,7 +64,7 @@ jobs:
       frontend: ${{ steps.pr.outputs.frontend || steps.push.outputs.code }}
       reuse: ${{ steps.reuse.outputs.reuse }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # push: the before..sha range must be present.
           # 0 is falsy in expressions (`&& 0 || 1` always gave 1 → classifier saw no `before`, PR #547); use a string.
@@ -110,7 +110,7 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.changes.outputs.frontend == 'true' && needs.changes.outputs.reuse != 'true')) }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -167,11 +167,11 @@ jobs:
       # One red shard must not hide what the others find.
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, browser]
     env:
       SHARDS: 4
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -189,7 +189,8 @@ jobs:
           mapfile -t files < "$RUNNER_TEMP/files"
           [[ ${#files[@]} -gt 0 ]] || { echo "::error::shard ${{ matrix.shard }} has no test files"; exit 1; }
           mkdir -p coverage
-          flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" --coverage "${files[@]}"
+          if [[ "${{ matrix.shard }}" == browser ]]; then how=(--platform chrome); else how=(--coverage); fi
+          flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" "${how[@]}" "${files[@]}"
 
       - name: list the files that ran
         # From the reporter, not from the shard's list: the job `coverage` compares it with the
@@ -202,9 +203,10 @@ jobs:
           ' "$RUNNER_TEMP/tests.json" | sed "s#^$PWD/##" > coverage/ran.txt
           wc -l coverage/ran.txt
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: flutter-shard-${{ matrix.shard }}-${{ github.run_id }}
+          # No lcov.info from the browser shard: Chrome collects no coverage.
           path: |
             frontend/coverage/lcov.info
             frontend/coverage/ran.txt
@@ -218,9 +220,9 @@ jobs:
     if: ${{ !cancelled() && needs.test.result == 'success' }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           pattern: flutter-shard-*-${{ github.run_id }}
           path: frontend/coverage/shards
@@ -244,7 +246,7 @@ jobs:
 
       - name: upload lcov.info
         if: ${{ !cancelled() && hashFiles('frontend/coverage/lcov.info') != '' }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: flutter-lcov-${{ github.sha }}
           path: frontend/coverage/lcov.info
@@ -264,7 +266,7 @@ jobs:
     # sec.1 (2026-09-09): `pub` has no `audit` command, so the lockfile is checked
     # against OSV. Fails on any known vulnerability in a locked dependency.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: google/osv-scanner-action/osv-scanner-action@6e4298ebc4db23e847df9b2e2de2939d6f066c67 # v2.5.1
         with:
           scan-args: |-
@@ -285,7 +287,7 @@ jobs:
     # build_runner cannot run (CLAUDE.md). CI runners are ASCII, so this is the
     # only place the generated code is ever verified against the schema.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -340,7 +342,7 @@ jobs:
       # would otherwise be none here.
       packages: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # On a PR this job runs PR code with packages: write; nothing here needs the token in
           # .git/config (same as server.yml build-image).
@@ -373,7 +375,7 @@ jobs:
           test -f build/web/sqlite3.wasm || { echo "::error::sqlite3.wasm missing from build/web"; exit 1; }
           test -f build/web/drift_worker.js || { echo "::error::drift_worker.js missing from build/web"; exit 1; }
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: github.event_name != 'pull_request'
         with:
           name: pos-web-${{ github.sha }}
@@ -489,7 +491,7 @@ jobs:
       CODE: ${{ needs.changes.outputs.frontend }}
       REUSE: ${{ needs.changes.outputs.reuse }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: every job that had to run succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
