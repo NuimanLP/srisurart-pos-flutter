@@ -7,6 +7,7 @@ import {
   Registry,
 } from 'prom-client';
 
+import type { BooksSummary } from '../books/books-check.store.js';
 import type { DbPoolStats } from '../infra/db.module.js';
 
 const HTTP_METRIC_LABELS = ['method', 'route', 'status_code'] as const;
@@ -35,6 +36,7 @@ export class MetricsService {
   // gauges below simply have no samples — `MetricsService` itself stays dependency-free.
   private dbPoolReader?: () => DbPoolStats;
   private queueReader?: () => Promise<QueueJobCounts>;
+  private booksReader?: () => Promise<BooksSummary>;
 
   constructor() {
     collectDefaultMetrics({ register: this.registry });
@@ -126,6 +128,39 @@ export class MetricsService {
         }
       },
     });
+
+    // The nightly books check (worker, `books.check`), over all shops. Like the queues: the same
+    // numbers from every instance, and no sample when redis-queue does not answer.
+    const booksGauge = (name: string, help: string, read: (books: BooksSummary) => number) => {
+      const gauge: Gauge = new Gauge({
+        name,
+        help,
+        registers: [this.registry],
+        collect: async () => {
+          if (!this.booksReader) return;
+          try {
+            gauge.set(read(await this.booksReader()));
+          } catch {
+            gauge.remove();
+          }
+        },
+      });
+    };
+    booksGauge(
+      'pos_books_checked_timestamp_seconds',
+      'Unix time of the last books check, of the shop that waited longest (0 = never)',
+      (books) => books.checkedAt,
+    );
+    booksGauge(
+      'pos_books_changed_timestamp_seconds',
+      'Unix time at which a books check last found other differences than the one before (0 = never)',
+      (books) => books.changedAt,
+    );
+    booksGauge(
+      'pos_books_differences',
+      'Rows that disagreed in the last books check',
+      (books) => books.differences,
+    );
   }
 
   observeDbPool(reader: () => DbPoolStats): void {
@@ -134,6 +169,10 @@ export class MetricsService {
 
   observeQueues(reader: () => Promise<QueueJobCounts>): void {
     this.queueReader = reader;
+  }
+
+  observeBooks(reader: () => Promise<BooksSummary>): void {
+    this.booksReader = reader;
   }
 
   get contentType(): string {

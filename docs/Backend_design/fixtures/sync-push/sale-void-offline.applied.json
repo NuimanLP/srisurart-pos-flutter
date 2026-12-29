@@ -38,7 +38,8 @@
                   "productId": "e7ce3922-6095-5e45-bfec-e66674fe7daf",
                   "stock": 48
                 }
-              ]
+              ],
+              "creditNotDeducted": "0.00"
             }
           }
         ]

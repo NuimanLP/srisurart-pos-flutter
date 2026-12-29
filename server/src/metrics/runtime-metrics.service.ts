@@ -2,7 +2,10 @@ import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { getQueueToken } from '@nestjs/bullmq';
 import type { Queue } from 'bullmq';
+import type { Redis } from 'ioredis';
 import { DB_POOL_STATS, type DbPoolStatsReader } from '../infra/db.module.js';
+import { REDIS_QUEUE } from '../infra/redis.module.js';
+import { type BooksSummary, readBooks } from '../books/books-check.store.js';
 import { ALL_QUEUES } from '../queue/queue.constants.js';
 import { MetricsService, type QueueJobCounts } from './metrics.service.js';
 
@@ -22,6 +25,7 @@ export class RuntimeMetricsService implements OnModuleInit {
     private readonly metrics: MetricsService,
     @Inject(DB_POOL_STATS) private readonly dbPoolStats: DbPoolStatsReader,
     private readonly moduleRef: ModuleRef,
+    @Inject(REDIS_QUEUE) private readonly redisQueue: Redis,
   ) {}
 
   onModuleInit(): void {
@@ -30,6 +34,15 @@ export class RuntimeMetricsService implements OnModuleInit {
     const queues = ALL_QUEUES.map((name) =>
       this.moduleRef.get<Queue>(getQueueToken(name), { strict: false }),
     );
+    // One read for the three gauges of a scrape. This client times out by itself.
+    let booksInFlight: Promise<BooksSummary> | undefined;
+    this.metrics.observeBooks(
+      () =>
+        (booksInFlight ??= readBooks(this.redisQueue).finally(() => {
+          booksInFlight = undefined;
+        })),
+    );
+
     // Single flight: `withTimeout` only stops the scrape waiting — the commands stay queued
     // in ioredis while redis-queue is down. Issuing fresh ones every scrape would pile them up
     // and burst them all onto Redis when it returns, so a scrape that finds a read still
