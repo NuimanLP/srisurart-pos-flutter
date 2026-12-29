@@ -50,7 +50,8 @@ export async function type(page, field, value) {
  * All keys are sent at once. One after the other they take up to 80 ms each on a busy runner, and then
  * the app takes them for a person typing (it draws the line at 50 ms, scan_keys.dart).
  */
-export const scan = (page, code) => Promise.all([...code, 'Enter'].map((key) => page.keyboard.press(key)));
+export const scan = (page, code) =>
+  Promise.all([...code, 'Enter'].flatMap((key) => [page.keyboard.down(key), page.keyboard.up(key)]));
 
 // ── the login screen ──
 export async function openApp(page) {
