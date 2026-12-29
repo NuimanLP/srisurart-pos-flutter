@@ -29,7 +29,7 @@ const _scriptId = 'mobile-scanner-zxing-wasm';
 Future<String?> prepareWebScanner() async {
   final blocked = cameraBlockedReason();
   if (blocked != null) return blocked;
-  if (await _nativeDetectorWorks()) {
+  if (await nativeDetectorWorks()) {
     MobileScannerPlatform.instance.setWebBarcodeReader(
       WebBarcodeReader.barcodeDetector,
     );
@@ -39,7 +39,7 @@ Future<String?> prepareWebScanner() async {
     // agent ร่าง
     return 'เบราว์เซอร์นี้สแกนบาร์โค้ดไม่ได้';
   }
-  if (!await _loadLocalZxing()) {
+  if (!await loadLocalZxing()) {
     // agent ร่าง
     return 'โหลดตัวอ่านบาร์โค้ดไม่สำเร็จ';
   }
@@ -97,7 +97,8 @@ void Function() holdScannerCamera() {
   };
 }
 
-Future<bool> _nativeDetectorWorks() async {
+/// The browser's own BarcodeDetector exists and reads something.
+Future<bool> nativeDetectorWorks() async {
   if (!globalContext.has('BarcodeDetector')) return false;
   try {
     final detector = globalContext.getProperty<JSObject>(
@@ -115,7 +116,8 @@ Future<bool> _nativeDetectorWorks() async {
 String _local(String path) =>
     Uri.parse(web.document.baseURI).resolve(path).toString();
 
-Future<bool> _loadLocalZxing() async {
+/// Loads the decoder under web/zxing/ (once); false when it cannot.
+Future<bool> loadLocalZxing() async {
   if (!globalContext.has('ZXingWASM')) {
     final done = Completer<bool>();
     final script = web.HTMLScriptElement()

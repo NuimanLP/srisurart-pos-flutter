@@ -2556,8 +2556,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     });
     final AiProductSuggestion answer;
     try {
-      answer = await context.read<ProductsRepository>().suggestFromPhoto(
-        jpeg,
+      answer = await context.read<ProductsRepository>().suggestFromPhotos(
+        [jpeg],
         abort: abort.future,
       );
     } catch (e) {

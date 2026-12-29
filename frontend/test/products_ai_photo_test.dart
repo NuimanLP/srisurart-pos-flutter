@@ -1008,7 +1008,7 @@ void main() {
     final call = ApiProductsRepository(
       db,
       client,
-    ).suggestFromPhoto(jpeg, abort: abort.future);
+    ).suggestFromPhotos([jpeg], abort: abort.future);
     final failed = expectLater(call, throwsA(isA<PosException>()));
     await Future<void>.delayed(Duration.zero);
     abort.complete();
