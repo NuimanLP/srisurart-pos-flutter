@@ -422,7 +422,7 @@ jobs:
   build-web:
     name: build web artifact
     runs-on: ubuntu-latest
-    needs: [changes, analyze, test, coverage, codegen-check, deps-audit, web-bundle]
+    needs: [changes, analyze, test, coverage, codegen-check, deps-audit, web-bundle, web-shell, e2e]
     # A manual branch run is the pre-merge proof path for changes to this image:
     # it publishes only the immutable SHA tag below, never the moving main tag.
     # On a pull request into main it runs too, build-only: the web

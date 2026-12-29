@@ -13,7 +13,9 @@
   and never cancelled. 🔴 **A push publishes to GHCR only from `main`** (`build-image`/`build-web`
   gated on `refs/heads/main`; the one exception is a manual `workflow_dispatch` of `build-web`, which
   pushes only a web `<sha>` tag and can never deploy — no server image; `deploy.yml` reacts to `main`
-  only) — never let a develop push publish an image.
+  only) — never let a develop push publish an image. 🔴 **The job that publishes an image waits for every other job** of its workflow
+  (checked in `ci-plan-status.test.sh`; a new job goes into its `needs` too), and an automatic deploy is offered only when **both**
+  workflows are green for that commit (`deploy.yml` `resolve`, 2026-12-29).
 - Branch protection on `main` has been set since 2026-09-15: PR required (0 approvals),
   the two status jobs required, no force-push/delete, admins not enforced. **`develop` has the
   identical protection since 2026-10-06.** Ruleset 24564072 "main: merge commit only" (target
