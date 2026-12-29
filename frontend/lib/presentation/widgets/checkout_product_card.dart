@@ -217,47 +217,50 @@ class CheckoutProductCard extends StatelessWidget {
             },
           ),
         ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            // Smaller rather than cut, both: part of a part number or of a
-            // price is a wrong one.
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  p.partNo,
-                  style: AppType.partNo.copyWith(color: ink),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 150),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text.rich(
-                  TextSpan(
-                    text: p.price == 0 ? '$noPriceYet  ' : '',
-                    style: TextStyle(fontSize: 13, color: tones.warning),
-                    children: [
-                      TextSpan(
-                        text: baht(p.price),
-                        style: TextStyle(
-                          fontSize: 21,
-                          height: 1.2,
-                          fontWeight: FontWeight.w700,
-                          color: ink ?? Theme.of(context).colorScheme.onSurface,
-                        ),
-                      ),
-                    ],
+        LayoutBuilder(
+          builder: (context, box) => Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              // Smaller rather than cut, both: part of a part number or of a
+              // price is a wrong one.
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    p.partNo,
+                    style: AppType.partNo.copyWith(color: ink),
                   ),
-                  maxLines: 1,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text.rich(
+                    TextSpan(
+                      text: p.price == 0 ? '$noPriceYet  ' : '',
+                      style: TextStyle(fontSize: 13, color: tones.warning),
+                      children: [
+                        TextSpan(
+                          text: baht(p.price),
+                          style: TextStyle(
+                            fontSize: 21,
+                            height: 1.2,
+                            fontWeight: FontWeight.w700,
+                            color:
+                                ink ?? Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                    maxLines: 1,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

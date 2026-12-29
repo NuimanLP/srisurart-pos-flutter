@@ -11,8 +11,10 @@
 
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/material.dart';
+import 'page_controls.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/promptpay.dart';
 import '../../data/db/database.dart';
@@ -42,12 +44,10 @@ class QrPaymentPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final a = selected;
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.all(12),
+    final card = Container(
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.steelBlue.withValues(alpha: 0.07),
-        border: Border.all(color: AppColors.steelBlue.withValues(alpha: 0.3)),
+        color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(10),
       ),
       child: a == null
@@ -64,11 +64,9 @@ class QrPaymentPanel extends StatelessWidget {
                           Text(
                             a.nickname,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: AppType.name,
                           ),
-                          BankLabel(a.bankCode, style: theme.textTheme.bodySmall),
+                          BankLabel(a.bankCode, style: AppType.second),
                         ],
                       ),
                     ),
@@ -83,7 +81,9 @@ class QrPaymentPanel extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Center(child: QrCodeView(account: a, total: total, size: 180)),
+                Center(
+                  child: QrCodeView(account: a, total: total, size: 180),
+                ),
                 const SizedBox(height: 6),
                 Text(
                   baht(total),
@@ -92,26 +92,32 @@ class QrPaymentPanel extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                if (accounts.length > 1) ...[
-                  const SizedBox(height: 8),
-                  Text('เปลี่ยนบัญชี', style: theme.textTheme.labelMedium), // เจ้าของรับรอง 2026-10-10
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final acc in accounts)
-                        ChoiceChip(
-                          key: ValueKey('qr-account-${acc.id}'),
-                          label: Text(acc.nickname),
-                          selected: acc.id == a.id,
-                          onSelected: (_) => onSelect(acc),
-                        ),
-                    ],
-                  ),
-                ],
               ],
             ),
+    );
+    if (accounts.length < 2) return card;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card,
+        const SizedBox(height: 12),
+        // เจ้าของรับรอง 2026-10-10
+        const Text('เปลี่ยนบัญชี', style: TextStyle(fontSize: 17)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final acc in accounts)
+              PageChip(
+                key: ValueKey('qr-account-${acc.id}'),
+                selected: acc.id == a?.id,
+                onTap: () => onSelect(acc),
+                child: Text(acc.nickname),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -166,22 +172,22 @@ class QrCodeView extends StatelessWidget {
 
   /// A white quiet zone so a phone camera reads the QR in dark mode too.
   Widget _quietZone(Widget qr) => Container(
-        key: const ValueKey('qr-quiet-zone'),
-        color: Colors.white,
-        padding: const EdgeInsets.all(8),
-        child: qr,
-      );
+    key: const ValueKey('qr-quiet-zone'),
+    color: Colors.white,
+    padding: const EdgeInsets.all(8),
+    child: qr,
+  );
 
   Widget _broken() => SizedBox(
-        width: size,
-        height: size,
-        child: const Center(
-          child: Text(
-            'แสดง QR ของบัญชีนี้ไม่ได้ กรุณาแก้ไขบัญชีในตั้งค่า', // เจ้าของรับรอง 2026-10-10
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
+    width: size,
+    height: size,
+    child: const Center(
+      child: Text(
+        'แสดง QR ของบัญชีนี้ไม่ได้ กรุณาแก้ไขบัญชีในตั้งค่า', // เจ้าของรับรอง 2026-10-10
+        textAlign: TextAlign.center,
+      ),
+    ),
+  );
 }
 
 /// The QR as large as the screen allows, for the customer's phone.
