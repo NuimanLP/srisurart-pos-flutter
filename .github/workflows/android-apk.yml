@@ -4,8 +4,8 @@ name: Android APK
 # a release, and this workflow is not a required check (flutter.yml / server.yml own those).
 # Builds ONE APK from main: the API build (USE_API_WRITES=true), signed with the project's stable
 # key, attached to a prerelease. `target` picks the server it talks to and the private CA it trusts:
-#   mob04 (default) -> https://172.30.58.20, assets/certs/pos-ca.crt as committed, tag `apk-<shortsha>`
-#   pi5             -> https://100.70.181.98 (Tailscale IP: stable wherever the Pi moves, so the
+#   mob04           -> the retired demo VM (https://172.30.58.20), assets/certs/pos-ca.crt as committed, tag `apk-<shortsha>`
+#   pi5 (default)   -> https://100.70.181.98 (Tailscale IP: stable wherever the Pi moves, so the
 #                      device needs the Tailscale app on the owner's tailnet), the Pi's own CA
 #                      (assets/certs/pos-ca-pi5.crt copied over pos-ca.crt in the runner only),
 #                      tag `apk-pi5-<shortsha>`
@@ -21,8 +21,8 @@ on:
       target:
         description: Server the APK talks to
         type: choice
-        options: [mob04, pi5]
-        default: mob04
+        options: [pi5, mob04]
+        default: pi5
       server_url:
         description: 'Optional server origin, e.g. https://192.168.1.116 (https, host[:port], no path). Empty = the target default.'
         type: string
@@ -57,7 +57,7 @@ jobs:
       SHA: ${{ github.sha }}
       REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
-      TARGET: ${{ inputs.target || 'mob04' }}
+      TARGET: ${{ inputs.target }}
       SERVER_URL: ${{ inputs.server_url }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

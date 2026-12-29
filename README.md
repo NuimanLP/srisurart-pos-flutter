@@ -417,14 +417,13 @@ or `sqlite3` means re-downloading both assets from the matching release tags.
 
 ## Deployment
 
-Production is a single university VM (`mob04`, 4 vCPU / 6 GB RAM / 48 GB disk) on an internal
-network with no public inbound. The whole stack is Docker Compose; the memory budget is
-roughly 3.3 GB for the POS stack and 4.2 GB with monitoring, against 6 GB total. That ceiling
-is a design constraint, not an accident — it is why there is no Alertmanager and no ELK stack.
+Production is one Raspberry Pi 5 in the shop — see [Raspberry Pi 5 host](#raspberry-pi-5-host-the-shop). The
+university VM `mob04` (the demo host until then) is **retired since 2026-12-30**: no pipeline deploys to it and
+nothing watches it. The whole stack is Docker Compose; its memory budget (3.3 GB for the POS stack, 4.2 GB with
+monitoring) was set for `mob04`'s 6 GB, which is why there is no Alertmanager and no ELK stack.
 
-A second host, a Raspberry Pi 5 in the shop, runs the same images (arm64) but is deployed by hand, not by the
-pipeline below — see [Raspberry Pi 5 host](#raspberry-pi-5-host-the-shop). **Approving `Deploy (demo)` always
-deploys to `mob04`, never to the Pi.**
+**Today the Pi is deployed by hand** (from WSL): it has no GitHub runner and the repo variable `PI5_CD` is not
+set, so on a merge to `main` the pipeline below stops after `resolve`.
 
 ### Pipeline
 
@@ -438,24 +437,25 @@ push to main   (GitHub-hosted runners)
                     ├─► push images to ghcr.io  (tagged <sha> and main)
                     │
                     └─► Deploy: resolve — are BOTH images for <sha> on GHCR?
-                           └─► ⏸ `demo` environment approval (NuimanLP)
-                                  └─► self-hosted runner `mob04-demo` on the VM
+                           └─► (needs `PI5_CD=true`) are they arm64 too?
+                           └─► ⏸ `pi5` environment approval (NuimanLP)
+                                  └─► self-hosted runner `pi5-deploy` on the Pi
                                          └─► sudo -u deploy pos-deploy <sha> ──► Ansible
 ```
 
-The deploy job is queued into GitHub's "Waiting for review" state on every green `main` and
-does not reach a runner until the required reviewer approves it. That approval click is the
-entire mechanism for keeping a merge off the VM during a demo. A docs-only push to `main`
+With `PI5_CD=true` the deploy job is queued into GitHub's "Waiting for review" state on every green
+`main` and does not reach a runner until the required reviewer approves it. That approval click is the
+entire mechanism for keeping a merge off the shop's server during opening hours. A docs-only push to `main`
 builds no images and deploys nothing. Full detail: [`07_CICD_DEPLOY.md`](docs/Backend_design/07_CICD_DEPLOY.md)
 §2 and §6.
 
-> **Status:** the pipeline has run end to end since **2026-09-30** — first real runner deploy
+> **History (`mob04`):** the pipeline ran end to end since **2026-09-30** — first real runner deploy
 > `e50f4fa` ([handoff](docs/handoff_log/session-2026-09-30-first-runner-deploy.md)), with a
 > `workflow_dispatch` rollback and an automatic rollback after a failed readiness check both
-> proven on real runs the same day. The latest release on `mob04` is `8713c9f` (PR #779,
-> 2026-10-25, deploy run `40151601600`; images are amd64 + arm64 since `5c7f210`), after `e6374df` (2026-10-18) and the DevOps bundle `21ad935` (2026-10-17). **A green `Deploy (demo)` run is
-> not proof of a deploy** — when an image is missing, `resolve` skips the deploy job and the
-> run still reports success. The VM's `/opt/pos/.current_sha` is the only proof.
+> proven on real runs the same day. The last release recorded here for `mob04` is `8713c9f` (PR #779,
+> 2026-10-25, deploy run `40151601600`; images are amd64 + arm64 since `5c7f210`), after `e6374df` (2026-10-18) and the DevOps bundle `21ad935` (2026-10-17). **A green Deploy run is
+> not proof of a deploy** — when the deploy job is skipped, the
+> run still reports success. The host's `/opt/pos/.current_sha` is the only proof.
 
 ### Raspberry Pi 5 host (the shop)
 
@@ -541,8 +541,8 @@ The `target` input (#787) picks the server and the CA the app trusts:
 
 | `target` | Server | Trusted CA | Release tag | Device needs |
 |---|---|---|---|---|
-| `mob04` (default) | `https://172.30.58.20` | `frontend/assets/certs/pos-ca.crt` | `apk-<shortsha>` | faculty network / VPN, or Tailscale |
-| `pi5` | `https://100.70.181.98` | `pos-ca-pi5.crt`, copied over `pos-ca.crt` in the runner only | `apk-pi5-<shortsha>` | the Tailscale app on the owner's tailnet |
+| `mob04` (retired) | `https://172.30.58.20` | `frontend/assets/certs/pos-ca.crt` | `apk-<shortsha>` | faculty network / VPN, or Tailscale |
+| `pi5` (default) | `https://100.70.181.98` | `pos-ca-pi5.crt`, copied over `pos-ca.crt` in the runner only | `apk-pi5-<shortsha>` | the Tailscale app on the owner's tailnet |
 | `pi5` + `server_url` | the given origin, e.g. `https://192.168.1.116` | as `pi5` | `apk-pi5-192-168-1-116-<shortsha>` | the same network as that address (the shop LAN) — no Tailscale |
 
 ```bash

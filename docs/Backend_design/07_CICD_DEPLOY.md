@@ -525,6 +525,10 @@ validate ด้วย `nginx -t` ในคอนเทนเนอร์แย�
 
 ### 6.1 trigger ของ `deploy.yml`
 
+> **แก้ 2026-12-30 (เจ้าของตัดสินใจ):** เลิกใช้ `mob04` แล้ว — `deploy.yml` ชื่อ workflow เป็น **`Deploy (pi5)`** เหลือ job `resolve`,
+> `pi5-images`, `deploy-pi5` และ dispatch รับแค่ `image_tag` · job `deploy` (environment `demo`, runner `mob04-demo`,
+> concurrency `deploy-demo`) ถูกลบ — §6–§6.3 ที่พูดถึงสิ่งเหล่านี้คือประวัติ · Pi ยัง deploy ด้วยมือ (ยังไม่มี runner และ `PI5_CD`)
+
 ```yaml
 on:
   workflow_run:
@@ -1207,7 +1211,8 @@ cadvisor 256m) ขณะที่เพดานรวมของ stack บน 
   🔴 **ทำงานเฉพาะตอน PC เปิดอยู่และต่อ `172.30.58.20` ได้ (VPN/Tailscale)** — PC ดับ/หลับ = ไม่มีใครเฝ้า ไม่ใช่ทางแทนเครื่องที่สอง ·
   ติดตั้ง `.\deploy\scripts\install-pc-watchdog.ps1` (ไม่ต้อง admin; ไม่เขียน webhook ให้ — พิมพ์วิธีใส่) · ถอน `.\deploy\scripts\install-pc-watchdog.ps1 -Uninstall` ·
   **Pi (2026-12-29):** `.\deploy\scripts\install-pc-watchdog.ps1 -Name pi5 -Url https://100.70.181.98/health/ready -Ca pos-ca-pi5.crt -BackupStaleHours 0`
-  = task แยก "Srisurart pi5 watchdog" + `watchdog-pi5.json`/`.log` (webhook เดิม)
+  = task แยก "Srisurart pi5 watchdog" + `watchdog-pi5.json`/`.log` (webhook เดิม) · **ติดตั้งแล้ว 2026-12-30** · task ของ `mob04`
+  (watchdog และ backup pull) ถูกปิดไว้ (Disabled) วันเดียวกัน เพราะเลิกใช้ `mob04`
   · เปลี่ยนสคริปต์/CA = รัน installer ซ้ำ (task รันสำเนาใน `ops\bin\` ไม่ใช่ไฟล์ใน repo) · host IP เปลี่ยน → ใช้พารามิเตอร์ `-Url` ใน task
 * งบ RAM monitoring 832m → **896m** (gatus 64m) · รวมทั้งเครื่อง ≈ 4.3 GB จาก 6 GB
 * deploy: `deploy.yml` copy `deploy/gatus/` + `deploy/gatus-ca/` (ลบไฟล์ที่หายจาก repo ด้วย เหมือน prometheus/grafana),

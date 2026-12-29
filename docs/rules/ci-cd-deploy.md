@@ -231,8 +231,8 @@
   `certs-ca/ca.crt` on the VM (`07_CICD_DEPLOY.md` §5 "TLS"). Never add `badCertificateCallback`.
   A host IP change = set `CERT_SAN_IPS` in that host's `.env` (no code edit since PR #712), plus `CORS_ORIGINS`, then
   `provision.yml` + a redeploy; the APK's `API_BASE_URL` is set per `target` in `android-apk.yml`.
-- **APK `target` (PR #787, 2026-10-25):** `android-apk.yml` input `target` = `mob04` (default: `https://172.30.58.20`,
-  `pos-ca.crt` as committed, tag `apk-<sha>`) | `pi5` (`https://100.70.181.98` = the Pi's Tailscale IP, so the device
+- **APK `target` (PR #787, 2026-10-25; default `pi5` since 2026-12-30):** `android-apk.yml` input `target` = `mob04` (retired: `https://172.30.58.20`,
+  `pos-ca.crt` as committed, tag `apk-<sha>`) | `pi5` (default, `https://100.70.181.98` = the Pi's Tailscale IP, so the device
   needs Tailscale; `frontend/assets/certs/pos-ca-pi5.crt` copied over `pos-ca.crt` in the runner only; tag
   `apk-pi5-<sha>`). Same package id + key: installing one over the other switches that device's server.
   🔴 `pos-ca-pi5.crt` is the Pi's PUBLIC CA cert only; it must match `certs-ca/ca.crt` on the Pi.
@@ -252,21 +252,22 @@
   start on an empty SD dir); backups stay on the boot disk (the only off-host copy is the owner-PC pull, #363, wired for `mob04` only).
   A runner on a Pi must set `RUNNER_NAME` + `RUNNER_LABELS` (script refuses on aarch64 otherwise) and **never share
   `srisurart-demo-deploy`**.
-- **Pi CD (2026-11-27, owner decision):** every green `main` also queues `deploy.yml` job `deploy-pi5` —
+- **`mob04` is retired (2026-12-30, owner decision):** `deploy.yml` (workflow name now `Deploy (pi5)`) has no `mob04` job
+  and no `target` input; the PC tasks "Srisurart mob04 watchdog" and "… backup pull" are disabled and "Srisurart pi5
+  watchdog" runs instead. What this file says about `mob04`, `Deploy (demo)`, `deploy-demo` and environment `demo` is
+  history. Its runner registration (`mob04-demo`), environment `demo` and tailnet device are the owner's to remove.
+- **Pi CD (2026-11-27, owner decision):** with `PI5_CD=true` every green `main` queues `deploy.yml` job `deploy-pi5` —
   runner `pi5-deploy`, labels `[self-hosted, ARM64, srisurart-pi5-deploy]`, environment **`pi5`** (required reviewer
-  `NuimanLP`), concurrency group `deploy-pi5` (never `deploy-demo`). A GitHub-hosted `pi5-images` job first runs
+  `NuimanLP`), concurrency group `deploy-pi5`. A GitHub-hosted `pi5-images` job first runs
   `verify-ghcr-tags.sh <sha> linux/arm64` and is red for a release with no arm64 image, before any Approve. Then the
-  same `sudo -n -u deploy /usr/local/bin/pos-deploy auto|manual <sha>` as `mob04` (rollback, `ROLLBACK_FLOOR`,
-  never-older on auto, duplicate-SHA skip). `workflow_dispatch` input `target` = `demo` (default, the old behaviour) |
-  `pi5` | `both`. The **automatic** path also needs repo variable **`PI5_CD=true`** (both Pi jobs' `if:`) — set it only
+  same `sudo -n -u deploy /usr/local/bin/pos-deploy auto|manual <sha>` as `mob04` had (rollback, `ROLLBACK_FLOOR`,
+  never-older on auto, duplicate-SHA skip). The **automatic** path needs repo variable **`PI5_CD=true`** (both Pi jobs' `if:`) — set it only
   after the runner is online and the tutorial §7 rehearsal passed; unset = no Pi job waits on a missing runner. A
-  dispatch with `target=pi5`/`both` works without it. Environment `pi5` exists (2026-11-27: reviewer `NuimanLP`,
+  dispatch works without it. 2026-12-30: neither the runner nor the variable exists, releases go by hand. Environment `pi5` exists (2026-11-27: reviewer `NuimanLP`,
   `main`-only branch policy) — 🔴 never delete/recreate it bare: GitHub auto-creates a missing environment with **no**
   protection rule, and the Pi would deploy unapproved.
-  🔴 The workflow is still named `Deploy (demo)`: approving it now asks per environment — tick only the host you mean.
-  🔴 Approving through the API: pick the pending deployment by **`.environment.name`** (`demo` or `pi5`), never by
-  `.[].environment.id` / position — one run now holds both, and the wrong id deploys the wrong host.
-  Stale waiting runs block `deploy-pi5` the same way they block `deploy-demo` (cancel them).
+  Approving through the API: pick the pending deployment by **`.environment.name`** (`pi5`), never by position.
+  Stale waiting runs block `deploy-pi5` (cancel them).
   🔴 **Before approving `pi5`, run `ssh pi5-deploy '/opt/pos/scripts/backup-db.sh /opt/pos/backups'`** — CD (the playbook)
   dumps the DB only when a migration is pending; `pos-deploy.sh` takes no backup and stays that way.
   Runner setup + rehearsal: `docs/tutorial/pi5-full-stack-tutorial.md` §7.
