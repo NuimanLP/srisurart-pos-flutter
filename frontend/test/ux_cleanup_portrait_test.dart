@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:srisurart_pos/presentation/widgets/list_page.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
@@ -53,8 +54,10 @@ Future<void> _pump(
 void main() {
   testWidgets('ลูกค้า: แก้ไข and ลบ are on screen in portrait', (tester) async {
     await _pump(tester, const CustomersScreen());
-    for (final label in ['แก้ไข', 'ลบ']) {
-      expect(find.text(label), findsNWidgets(3));
+    await tester.tap(find.byType(NameCell).first); // they are in the open row
+    await tester.pumpAndSettle();
+    for (final label in ['แก้ไข', 'ลบลูกค้า']) {
+      expect(find.text(label), findsOneWidget);
       for (final e in find.text(label).evaluate()) {
         final box = e.renderObject! as RenderBox;
         final right = box.localToGlobal(box.size.topRight(Offset.zero)).dx;
@@ -67,7 +70,7 @@ void main() {
     tester,
   ) async {
     await _pump(tester, const MechanicsScreen());
-    final phone = find.text('081-555-1111');
+    final phone = find.textContaining('081-555-1111');
     expect(phone, findsOneWidget);
     expect(tester.getSize(phone).height, lessThan(26));
   });
@@ -89,7 +92,7 @@ void main() {
           ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byIcon(Icons.warning_amber_rounded), findsWidgets);
+    expect(find.text('เกินวงเงิน'), findsWidgets);
   });
 
   // iPad landscape, 1.25x text, both banners up and the keyboard open leaves

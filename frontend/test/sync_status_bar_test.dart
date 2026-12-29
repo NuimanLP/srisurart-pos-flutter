@@ -11,6 +11,7 @@ import 'package:srisurart_pos/app.dart';
 import 'package:srisurart_pos/core/theme/app_colors.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
+import 'package:srisurart_pos/presentation/screens/owner_review_screen.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
@@ -192,8 +193,9 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
 
-        // Verify we navigated to owner review screen (shows title or tabs)
-        expect(find.text('รายการรอเจ้าของ'), findsWidgets);
+        // Verify we navigated to owner review screen (no title since the new
+        // look: the place's switcher names it)
+        expect(find.byType(OwnerReviewScreen), findsOneWidget);
         expect(find.text('ถูกปฏิเสธ / ค้าง'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());

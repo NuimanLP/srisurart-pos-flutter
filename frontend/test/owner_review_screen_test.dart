@@ -176,7 +176,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'ส่งใหม่'));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'ส่งใหม่'));
       await tester.pumpAndSettle();
 
       expect(fakeSyncFacade.resendCalls, ['op_test_resend']);
@@ -216,7 +216,7 @@ void main() {
       expect(find.text('หมายเหตุการทิ้งรายการ *'), findsOneWidget);
 
       // Confirm with empty note -> triggers validator
-      await tester.tap(find.widgetWithText(ElevatedButton, 'ยืนยันการทิ้ง'));
+      await tester.tap(find.widgetWithText(FilledButton, 'ยืนยันการทิ้ง'));
       await tester.pumpAndSettle();
 
       expect(find.text('กรุณาระบุหมายเหตุการทิ้งรายการ'), findsOneWidget);
@@ -229,7 +229,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'ยืนยันการทิ้ง'));
+      await tester.tap(find.widgetWithText(FilledButton, 'ยืนยันการทิ้ง'));
       await tester.pumpAndSettle();
 
       expect(fakeSyncFacade.discardCalls.length, 1);
@@ -306,7 +306,7 @@ void main() {
       expect(count.state, 2);
 
       // Tap "ตรวจแล้ว" on first item
-      await tester.tap(find.widgetWithText(ElevatedButton, 'ตรวจแล้ว').first);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'ตรวจแล้ว').first);
       await tester.pumpAndSettle();
 
       expect(fakeReviewItemsRepo.reviewedCalls, ['rev_1']);

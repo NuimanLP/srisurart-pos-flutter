@@ -17,6 +17,7 @@ import 'package:srisurart_pos/data/repositories/settings_repository.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/screens/bills_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/list_page.dart';
 import 'package:srisurart_pos/presentation/widgets/receipt_view.dart';
 
 import 'support/fake_sync_facade.dart';
@@ -472,7 +473,7 @@ void main() {
     );
     await settle();
     await t.tap(find.byWidgetPredicate(
-      (w) => '${w.key}'.contains('bill-') && w is InkWell,
+      (w) => '${w.key}'.contains('bill-') && w is NameCell,
     ));
     await settle();
     await t.tap(find.byKey(const Key('bill-reprint')));

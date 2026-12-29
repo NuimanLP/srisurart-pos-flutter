@@ -19,7 +19,8 @@ class AppButton extends StatelessWidget {
   final bool busy;
   final bool fullWidth;
 
-  /// Beside a big search box (`searchDecoration`'s big): 60 px, 19 px label.
+  /// 60 px, 19 px label: the page's one next step, or beside a big search box
+  /// (`searchDecoration`'s big).
   final bool big;
 
   const AppButton({

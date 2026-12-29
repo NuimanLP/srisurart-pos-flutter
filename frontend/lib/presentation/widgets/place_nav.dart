@@ -63,9 +63,9 @@ const List<NavPlace> navPlaces = [
   ], switcher: false),
   // agent ร่าง — owner approval
   NavPlace(Icons.receipt_long_outlined, 'บิล', [
-    NavScreen(AppRoutes.bills, 'บิลทั้งหมด'),
-    NavScreen(AppRoutes.returns, 'คืนสินค้า'),
-    NavScreen(AppRoutes.quotes, 'ใบเสนอราคา'),
+    NavScreen(AppRoutes.bills, 'บิลทั้งหมด', ownControls: true),
+    NavScreen(AppRoutes.returns, 'คืนสินค้า', ownControls: true),
+    NavScreen(AppRoutes.quotes, 'ใบเสนอราคา', ownControls: true),
   ]),
   // agent ร่าง — owner approval
   NavPlace(Icons.inventory_2_outlined, 'สินค้า', [
@@ -75,15 +75,16 @@ const List<NavPlace> navPlaces = [
   // Opens on ช่าง: only mechanics can owe the shop money.
   // agent ร่าง — owner approval
   NavPlace(Icons.people_outlined, 'ลูกค้า·ช่าง', [
-    NavScreen(AppRoutes.mechanics, 'ช่าง'),
-    NavScreen(AppRoutes.customers, 'ลูกค้า'),
+    NavScreen(AppRoutes.mechanics, 'ช่าง', ownControls: true),
+    NavScreen(AppRoutes.customers, 'ลูกค้า', ownControls: true),
   ]),
   // agent ร่าง — owner approval
   NavPlace(Icons.storefront_outlined, 'ร้านวันนี้', [
-    NavScreen(AppRoutes.cashDrawer, 'ลิ้นชัก'),
-    NavScreen(AppRoutes.reports, 'รายงาน'),
-    NavScreen(AppRoutes.salesTax, 'ภาษีขาย'), // agent ร่าง — owner approval
-    NavScreen(AppRoutes.ownerReview, 'รอเจ้าของ'),
+    NavScreen(AppRoutes.cashDrawer, 'ลิ้นชัก', ownControls: true),
+    NavScreen(AppRoutes.reports, 'รายงาน', ownControls: true),
+    // agent ร่าง — owner approval
+    NavScreen(AppRoutes.salesTax, 'ภาษีขาย', ownControls: true),
+    NavScreen(AppRoutes.ownerReview, 'รอเจ้าของ', ownControls: true),
   ]),
 ];
 
