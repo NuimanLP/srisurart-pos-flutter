@@ -20,6 +20,10 @@
   outside `/api/`, `/health/ready` included: the app said "online" with the server stopped and queued no sale. A new file
   the app needs offline goes in `PRECACHE_ASSETS` or a build folder; a new server path needs nothing. The probe is a
   `HEAD`, which no worker answers. `test/service_worker_test.dart` runs the real file in Node.
+- 🔴 **A till gets a release only through the update notice** (`initServiceWorker` in `web/index.html`). The page asks for a new
+  `sw.js` itself (on load, every 30 minutes, when it comes back into view or online): WebKit, the iPad, does not on a reload. The
+  notice needs a worker that waits for an OLDER one (`reg.waiting && reg.active`), and only its button reloads the page. Tested in
+  Chromium and WebKit: `frontend/web_test` (no Flutter build needed; how to run it is in its `package.json`).
 - **A products/customers/mechanics pull waits out a 429** (`SinglePull.page`: the same page again after
   Retry-After or 1-2 s; at most 10 s of waiting for the whole pull, because the pay button waits for it). One that still
   ends short sets `pullCutShort`, and the next good health probe goes on with it (`onOnlineProbe`); a 4xx verdict does not.
