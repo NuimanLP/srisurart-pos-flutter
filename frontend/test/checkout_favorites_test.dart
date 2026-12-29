@@ -7,7 +7,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -200,7 +199,12 @@ void main() {
           find.byKey(Key('pos-card-image-${first.id}')),
         );
         expect(
-          tester.renderObject<RenderParagraph>(price).constraints.maxWidth,
+          tester
+              .renderObject<RenderBox>(
+                find.ancestor(of: price, matching: find.byType(FittedBox)),
+              )
+              .constraints
+              .maxWidth,
           closeTo(card.width - 20, 0.5),
         );
         // The 40 px star is on the picture, never over the card's text.

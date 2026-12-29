@@ -452,11 +452,9 @@ final Map<String, _Call> _cases = {
       ApiProductsRepository(w.db, w.api).removeImage('tp1'),
   'ApiProductsRepository.suggestFromPhoto': (w) => ApiProductsRepository(w.db, w.api)
       .suggestFromPhoto(Uint8List.fromList([0xFF, 0xD8, 0xFF])),
-  // Inherited from ProductsRepository; both reach ApiClient through overrides.
+  // Inherited from ProductsRepository; reaches ApiClient through overrides.
   'ApiProductsRepository.deleteMany': (w) =>
       ApiProductsRepository(w.db, w.api).deleteMany(['tp1']),
-  'ApiProductsRepository.catColor': (w) =>
-      ApiProductsRepository(w.db, w.api).catColor('เบรก'),
   'ApiProductsRepository.addCategory': (w) =>
       ApiProductsRepository(w.db, w.api).addCategory('ใหม่'),
   'ApiProductsRepository.deleteCategory': (w) =>

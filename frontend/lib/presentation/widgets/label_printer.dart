@@ -16,6 +16,7 @@ import 'package:printing/printing.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
+import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/settings_repository.dart';
 
@@ -119,7 +120,12 @@ class _LabelPrinterState extends State<LabelPrinter> {
     final printProducts = _printProducts;
     if (printProducts.isEmpty) return;
 
-    final doc = pw.Document();
+    final doc = pw.Document(
+      theme: pw.ThemeData.withFont(
+        base: await PosPdfFonts.sarabunRegular(),
+        bold: await PosPdfFonts.sarabunBold(),
+      ),
+    );
     const mm = PdfPageFormat.mm;
 
     for (final p in printProducts) {
@@ -262,26 +268,31 @@ class _LabelPrinterState extends State<LabelPrinter> {
                     ),
                   ],
                 ),
-                pw.RichText(
-                  text: pw.TextSpan(
-                    children: [
-                      pw.TextSpan(
-                        text: '฿',
-                        style: pw.TextStyle(
-                          fontSize: 12,
-                          fontWeight: pw.FontWeight.bold,
-                          color: orange,
-                        ),
+                pw.Flexible(
+                  child: pw.FittedBox(
+                    fit: pw.BoxFit.scaleDown,
+                    child: pw.RichText(
+                      text: pw.TextSpan(
+                        children: [
+                          pw.TextSpan(
+                            text: '฿',
+                            style: pw.TextStyle(
+                              fontSize: 12,
+                              fontWeight: pw.FontWeight.bold,
+                              color: orange,
+                            ),
+                          ),
+                          pw.TextSpan(
+                            text: LabelPrinter.plain(p.price),
+                            style: pw.TextStyle(
+                              fontSize: 24,
+                              fontWeight: pw.FontWeight.bold,
+                              color: orange,
+                            ),
+                          ),
+                        ],
                       ),
-                      pw.TextSpan(
-                        text: LabelPrinter.plain(p.price),
-                        style: pw.TextStyle(
-                          fontSize: 24,
-                          fontWeight: pw.FontWeight.bold,
-                          color: orange,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -516,9 +527,7 @@ class _LabelPrinterState extends State<LabelPrinter> {
                         ),
                         Text(
                           '฿${LabelPrinter.priceText(p.price)}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                          ),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ],
                     ),
@@ -776,27 +785,32 @@ class _ShelfLabel extends StatelessWidget {
                     ),
                   ],
                 ),
-                RichText(
-                  text: TextSpan(
-                    children: [
-                      const TextSpan(
-                        text: '฿',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: _orangeLabel,
-                        ),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: RichText(
+                      text: TextSpan(
+                        children: [
+                          const TextSpan(
+                            text: '฿',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: _orangeLabel,
+                            ),
+                          ),
+                          TextSpan(
+                            text: LabelPrinter.plain(p.price),
+                            style: const TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w800,
+                              color: _orangeLabel,
+                              height: 1,
+                            ),
+                          ),
+                        ],
                       ),
-                      TextSpan(
-                        text: LabelPrinter.plain(p.price),
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          color: _orangeLabel,
-                          height: 1,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],
