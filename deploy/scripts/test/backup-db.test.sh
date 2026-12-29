@@ -19,6 +19,11 @@ cat > "$STUBS/pg_dump" <<'STUB'
 echo "-- partial dump"
 [ "${STUB_PG_DUMP_FAIL:-0}" = 1 ] && { echo "pg_dump: error: connection failed" >&2; exit 1; }
 echo "CREATE TABLE t ();"
+printf 'COPY public.products (id, name) FROM stdin;\n'
+i=0; while [ "$i" -lt "${STUB_PRODUCTS:-3}" ]; do printf '%s\tCOPY public.sales (\n' "$i"; i=$((i + 1)); done
+printf '\\.\n\nCOPY public.tenants (id, name) FROM stdin;\n'
+[ "${STUB_NO_SHOP:-0}" = 1 ] || printf '1\tshop\n'
+printf '\\.\n\nCOPY public.sales (id) FROM stdin;\n1\n2\n\\.\n'
 STUB
 chmod +x "$STUBS/docker" "$STUBS/pg_dump"
 
@@ -247,9 +252,11 @@ case "$*" in
   *"ps --services"*) printf 'postgres\nnginx\nworker\n'; exit 0 ;;
   *"exec -T postgres pg_dump"*) echo "CREATE TABLE t ();"; exit 0 ;;
   *"exec -T nginx test -d /srv/product-images"*) exit 0 ;;
-  *"exec -T nginx tar -cf - -C /srv/product-images ."*) tar -cf - -C "$STUB_IMG" . ; exit $? ;;
+  *"exec -T nginx find /srv/product-images -type f"*) find "$STUB_IMG" -type f | sed "s#^$STUB_IMG#/srv/product-images#"; exit 0 ;;
+  *"exec -T nginx tar -cf - -C /srv/product-images -T -"*) tar -cf - -C "$STUB_IMG" -T - ; exit $? ;;
   *"exec -T worker test -d /app/sale-photos"*) exit 0 ;;
-  *"exec -T worker tar -cf - -C /app/sale-photos ."*) tar -cf - -C "$STUB_SP" . ; exit $? ;;
+  *"exec -T worker find /app/sale-photos -type f"*) find "$STUB_SP" -type f | sed "s#^$STUB_SP#/app/sale-photos#"; exit 0 ;;
+  *"exec -T worker tar -cf - -C /app/sale-photos -T -"*) tar -cf - -C "$STUB_SP" -T - ; exit $? ;;
 esac
 exit 1
 STUB
@@ -268,7 +275,8 @@ case "$*" in
   *"ps --services"*) printf 'postgres\nnginx\nworker\n'; exit 0 ;;
   *"exec -T postgres pg_dump"*) echo "CREATE TABLE t ();"; exit 0 ;;
   *"exec -T nginx test -d /srv/product-images"*) exit 0 ;;
-  *"exec -T nginx tar -cf - -C /srv/product-images ."*) tar -cf - -C "$STUB_IMG" . ; exit $? ;;
+  *"exec -T nginx find /srv/product-images -type f"*) find "$STUB_IMG" -type f | sed "s#^$STUB_IMG#/srv/product-images#"; exit 0 ;;
+  *"exec -T nginx tar -cf - -C /srv/product-images -T -"*) tar -cf - -C "$STUB_IMG" -T - ; exit $? ;;
   *"exec -T worker"*) echo "Error: service worker is not running" >&2; exit 1 ;;
 esac
 exit 1
@@ -397,48 +405,143 @@ mkdir -p "$A/none"
 run_env_backup "$A/none"
 check ".env without the keys: offsite disabled, exits 0" test "$rc" -eq 0 -a -n "$(grep 'Offsite upload is disabled' "$A/none.log")"
 
-# 11. BACKUP_RCLONE_KEEP_DAYS: remote retention runs only after this run's upload succeeded, only on
-# this script's own file names at the remote's top level, refuses values < 7, and never fails a backup.
+# 11. offsite against a fake remote that is a real directory, with a quota: retention also after a failed
+# upload, never the last good copies, and what could not be sent is sent by a later run.
 cat > "$STUBS/rclone" <<'STUB'
-#!/bin/sh
+#!/bin/bash
 echo "$*" >> "$RCLONE_CALLS"
-case " $* " in
-  *" delete "*) [ -z "$STUB_RCLONE_DELETE_FAIL" ] || exit 1 ;;
-  *" copyto "*) [ -z "$STUB_RCLONE_COPY_FAIL" ] || exit 1 ;;
+inc=() age=() args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --config | --max-depth) shift ;;
+    --include) inc+=(-o -name "$2"); shift ;;
+    --min-age) age=(-mtime "+$((${2%d} - 1))"); shift ;;
+    --max-age) age=(-mtime "-${2%d}"); shift ;;
+    -*) ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+R="$STUB_REMOTE"
+case "${args[0]}" in
+  copyto)
+    [ "$(find "$R" -type f | wc -l)" -lt "${STUB_QUOTA:-9999}" ] || { echo "storageQuotaExceeded" >&2; exit 1; }
+    cp -p "${args[1]}" "$R/$(basename "${args[2]}")" ;;
+  lsf) find "$R" -maxdepth 1 -type f "${age[@]}" \( "${inc[@]:1}" \) -printf '%f\n' ;;
+  delete)
+    [ -z "${STUB_RCLONE_DELETE_FAIL:-}" ] || exit 1
+    find "$R" -maxdepth 1 -type f "${age[@]}" \( "${inc[@]:1}" \) -delete ;;
 esac
-exit 0
 STUB
 chmod +x "$STUBS/rclone"
 printf 'POSTGRES_PASSWORD=x\nBACKUP_RCLONE_REMOTE="gdrive-dr:DR/pi5"\nBACKUP_RCLONE_CONFIG=%s\nBACKUP_RCLONE_KEEP_DAYS=30\n' "$A/rclone.conf" > "$A/.env"
-mkdir -p "$A/k1" "$A/k2" "$A/k3" "$A/k4" "$A/k5"
-: > "$WORK/rclone10.calls"
-run_env_backup "$A/k1"
-del="$(grep ' delete ' "$WORK/rclone10.calls" || true)"
-check "keep 30 (.env): exits 0" test "$rc" -eq 0
-check "keep 30 (.env): one delete, after the upload" \
-  test "$(grep -c ' delete ' "$WORK/rclone10.calls")" = 1 -a -n "$(tail -n1 "$WORK/rclone10.calls" | grep ' delete ')"
-check "keep 30 (.env): delete targets the remote folder with the .env config" \
-  grep -q -- "--config $A/rclone.conf delete gdrive-dr:DR/pi5 " <<<"$del"
-check "keep 30 (.env): --min-age 30d, top level only" grep -q -- "--max-depth 1 --min-age 30d" <<<"$del"
-check "keep 30 (.env): only this script's file names" \
-  grep -q -- "--include pos_backup_\* --include pos_images_\* --include pos_sale_photos_\*" <<<"$del"
-check "keep 30 (.env): says so on the completion line" grep -q 'Backup Complete (local + offsite) === (remote keeps 30 days)' "$A/k1.log"
-: > "$WORK/rclone10.calls"
-run_env_backup "$A/k2" BACKUP_RCLONE_KEEP_DAYS=3
-check "keep 3 (env beats .env) is refused: exits 0, nothing deleted, warns" \
-  test "$rc" -eq 0 -a -z "$(grep ' delete ' "$WORK/rclone10.calls")" -a -n "$(grep 'BACKUP_RCLONE_KEEP_DAYS must be a whole number' "$A/k2.log")"
-: > "$WORK/rclone10.calls"
-run_env_backup "$A/k3" BACKUP_RCLONE_KEEP_DAYS=30x
-check "keep '30x' is refused: nothing deleted" test "$rc" -eq 0 -a -z "$(grep ' delete ' "$WORK/rclone10.calls")"
-: > "$WORK/rclone10.calls"
-run_env_backup "$A/k4" STUB_RCLONE_DELETE_FAIL=1
-check "failed remote delete: backup still exits 0 with its upload marker" \
-  test "$rc" -eq 0 -a "$(count "$A/k4" 'pos_backup_*.sql.gz.uploaded')" = 1
-check "failed remote delete: loud warning" grep -q 'REMOTE RETENTION FAILED' "$A/k4.log"
-: > "$WORK/rclone10.calls"
-run_env_backup "$A/k5" STUB_RCLONE_COPY_FAIL=1
-check "failed upload: exits 1 and nothing is deleted at the remote" \
-  test "$rc" -eq 1 -a -z "$(grep ' delete ' "$WORK/rclone10.calls")"
+export STUB_REMOTE="$WORK/remote"
+fresh() { # name ; a new backup dir ($D) and a remote with 3 good dumps of this week and 2 old ones
+  D="$A/$1"
+  rm -rf "$STUB_REMOTE"
+  mkdir -p "$D" "$STUB_REMOTE"
+  : > "$WORK/rclone10.calls"
+  local n
+  for n in 1 2 3; do touch -d "$n days ago" "$STUB_REMOTE/pos_backup_new$n.sql.gz"; done
+  for n in 40 50; do touch -d "$n days ago" "$STUB_REMOTE/pos_backup_old$n.sql.gz" "$STUB_REMOTE/pos_backup_old$n.sql.gz.sha256"; done
+  touch -d '40 days ago' "$STUB_REMOTE/pos_images_40.tar.gz" "$STUB_REMOTE/notes.txt"
+  touch -d '70 days ago' "$STUB_REMOTE/pos_images_70.tar.gz"
+  touch -d '5 days ago' "$STUB_REMOTE/pos_images_5.tar.gz"
+}
+remote() { count "$STUB_REMOTE" "$1"; }
+
+fresh k1; run_env_backup "$D"
+check "keep 30: exits 0, old dumps gone, new ones and this one there" \
+  test "$rc" -eq 0 -a "$(remote 'pos_backup_old*')" = 0 -a "$(remote 'pos_backup_*.sql.gz')" = 4
+check "keep 30: photo archives stay 32 days longer, nobody else's file is touched" \
+  test "$(remote 'pos_images_*')" = 2 -a ! -e "$STUB_REMOTE/pos_images_70.tar.gz" -a -e "$STUB_REMOTE/notes.txt"
+check "keep 30: top level only, and never past the Drive trash (the owner's choice)" \
+  test "$(grep -c -- 'delete gdrive-dr:DR/pi5 --max-depth 1 --min-age' "$WORK/rclone10.calls")" = "$(grep -c ' delete ' "$WORK/rclone10.calls")"
+check "keep 30: says so on the completion line" grep -q 'Backup Complete (local + offsite) === (remote keeps 30 days)' "$D.log"
+for bad in 3 30x; do
+  fresh "k2$bad"; run_env_backup "$D" BACKUP_RCLONE_KEEP_DAYS=$bad
+  check "keep '$bad' is refused: exits 0, nothing deleted, warns" \
+    test "$rc" -eq 0 -a -z "$(grep ' delete ' "$WORK/rclone10.calls")" -a -n "$(grep 'BACKUP_RCLONE_KEEP_DAYS must be a whole number' "$D.log")"
+done
+fresh k4; run_env_backup "$D" STUB_RCLONE_DELETE_FAIL=1
+check "failed remote delete: exits 0 with its upload marker, loud warning" \
+  test "$rc" -eq 0 -a "$(count "$D" 'pos_backup_*.sql.gz.uploaded')" = 1 -a -n "$(grep 'REMOTE RETENTION FAILED' "$D.log")"
+
+# The remote is full: this run fails, but makes room, so the next one works and sends both.
+fresh k5; run_env_backup "$D" STUB_QUOTA=10
+check "full remote: exits 1, old dumps deleted" test "$rc" -eq 1 -a "$(remote 'pos_backup_old*')" = 0
+check "full remote: the newest good dumps stay" test "$(remote 'pos_backup_new*')" = 3
+sleep 1; run_env_backup "$D" STUB_QUOTA=10
+check "next run: exits 0 and also sends the dump that failed" test "$rc" -eq 0 -a "$(count "$D" '*.uploaded')" = 2 -a "$(remote 'pos_backup_*.sql.gz')" = 5
+fresh k6; rm "$STUB_REMOTE"/pos_backup_new*; run_env_backup "$D" STUB_QUOTA=1
+check "remote holds no newer dump: the old ones are never deleted" test "$rc" -eq 1 -a "$(remote 'pos_backup_old*.sql.gz')" = 2
+
+# 12. a dump without a shop is kept and reported, and deletes nothing anywhere.
+TF="$WORK/rows"
+mkdir -p "$TF"
+rows() { grep -qx "pos_backup_rows{table=\"$1\"} $2" "$TF/pos_backup_rows.prom"; }
+fresh k7; touch -d '20 days ago' "$D/pos_backup_x.sql.gz" "$D/pos_backup_x.sql.gz.uploaded"
+run_env_backup "$D" STUB_NO_SHOP=1 BACKUP_VOLUMES=1 BACKUP_TEXTFILE_DIR="$TF"
+check "no shop in the dump: exits 0, gauge says 0 shops" eval "test $rc -eq 0 && rows tenants 0 && rows products 3"
+check "no shop in the dump: nothing old is deleted, here or there" test -e "$D/pos_backup_x.sql.gz" -a "$(remote 'pos_backup_old*.sql.gz')" = 2
+run_env_backup "$D" STUB_PRODUCTS=5 BACKUP_VOLUMES=1 BACKUP_TEXTFILE_DIR="$TF"
+check "row gauges: 1 shop, 5 products, 2 sales (data that looks like a COPY line is not one)" eval 'rows tenants 1 && rows products 5 && rows sales 2'
+check "with a shop: the old uploaded dump goes" test ! -e "$D/pos_backup_x.sql.gz"
 rm -f "$STUBS/rclone"
+
+# 13. each photo is archived once a month; the set still holds every photo.
+V="$WORK/once"
+mkdir -p "$V/t1"
+echo a > "$V/t1/a.webp"
+D="$WORK/once-b"
+mkdir -p "$D"
+# shellcheck disable=SC2016 # expands in the stub
+at() { printf '#!/bin/bash\ncase "$*" in "-u +%%Y%%m%%d_%%H%%M%%SZ") echo %s ;; "-u +%%H") echo "${STUB_HOUR:-}" ;; *) exec /bin/date "$@" ;; esac\n' "$1" > "$STUBS/date"; chmod +x "$STUBS/date"; }
+names() { tar -tzf "$D/pos_images_$1.tar.gz" 2>/dev/null | tr '\n' ' '; }
+at 20990110_030000Z; run_backup "$D" 0 "$V"
+check "first run of the month: every photo" test "$(names 20990110_030000Z)" = "./t1/a.webp "
+at 20990110_120000Z; run_backup "$D" 0 "$V"
+check "nothing new: no archive, exits 0" test "$rc" -eq 0 -a "$(count "$D" 'pos_images_*.tar.gz')" = 1
+echo b > "$V/t1/b.webp"; echo c > "$V/t1/c.webp.0000.tmp"
+at 20990111_030000Z; run_backup "$D" 0 "$V"
+check "a new photo: only that one, and no half-written upload" test "$(names 20990111_030000Z)" = "./t1/b.webp "
+at 20990201_030000Z; run_backup "$D" 0 "$V"
+check "next month: every photo again" test "$(names 20990201_030000Z)" = "./t1/a.webp ./t1/b.webp "
+rm "$D/pos_images_20990201_030000Z.tar.gz"
+at 20990202_030000Z; run_backup "$D" 0 "$V"
+check "the month's first archive is gone: every photo again" test "$(names 20990202_030000Z)" = "./t1/a.webp ./t1/b.webp "
+
+# 13b. the first run on a host with archives of the older script (each one full, no list file): every
+# photo once more, and the older ones age out by the photo rule.
+D="$WORK/upgrade"
+mkdir -p "$D"
+for days in 1 20 45; do
+  touch -d "$days days ago" "$D/pos_images_old$days.tar.gz" "$D/pos_images_old$days.tar.gz.uploaded"
+done
+at 20990310_030000Z; run_backup "$D" 0 "$V"
+check "first run beside older archives: a full one" test "$rc" -eq 0 -a "$(names 20990310_030000Z)" = "./t1/a.webp ./t1/b.webp "
+check "first run beside older archives: only those past 39 days go" \
+  test -e "$D/pos_images_old1.tar.gz" -a -e "$D/pos_images_old20.tar.gz" -a ! -e "$D/pos_images_old45.tar.gz"
+
+# 14. BACKUP_SCHEDULE=1 follows the shop's clock (UTC+7), whatever zone the host is in.
+sched() { # utc hour, expected dump, expected images ; host zone must not matter
+  local d="$WORK/sched$1"
+  mkdir -p "$d"
+  at "20990110_${1}0000Z"
+  TZ=Asia/Bangkok STUB_HOUR="$1" BACKUP_SCHEDULE=1 run_backup "$d" 0 "$V"
+  test "$rc" -eq 0 -a "$(find "$d" -name 'pos_backup_*.sql.gz' -printf '%f ')" = "$2" -a "$(count "$d" 'pos_images_*.tar.gz')" = "$3"
+}
+check "03 UTC = 10:00: full run" sched 03 "pos_backup_20990110_030000Z.sql.gz " 1
+check "12 UTC = 19:00: full run" sched 12 "pos_backup_20990110_120000Z.sql.gz " 1
+check "01 UTC = 08:00: database only" sched 01 "pos_backup_20990110_010000Z_hourly.sql.gz " 0
+check "09 UTC = 16:00: database only" sched 09 "pos_backup_20990110_090000Z_hourly.sql.gz " 0
+check "13 UTC = 20:00: nothing" sched 13 "" 0
+check "20 UTC = 03:00: nothing" sched 20 "" 0
+rm "$STUBS/date"
+D="$WORK/thin"
+mkdir -p "$D"
+touch -d '4 days ago' "$D/pos_backup_1_hourly.sql.gz" "$D/pos_backup_1.sql.gz"
+run_backup "$D" 0
+check "hourly dumps go after 2 days, the others stay 7" test ! -e "$D/pos_backup_1_hourly.sql.gz" -a -e "$D/pos_backup_1.sql.gz"
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

@@ -1,7 +1,8 @@
+import * as fs from 'node:fs/promises';
 import { mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   imageFilePath,
   listImageKeys,
@@ -12,6 +13,11 @@ import {
   salePhotos,
   writeImageFiles,
 } from './image-store.js';
+
+vi.mock('node:fs/promises', async (load) => {
+  const real = await load<typeof fs>();
+  return { ...real, writeFile: vi.fn(real.writeFile) };
+});
 
 const TENANT = '0192f000-0000-7000-8000-000000000001';
 const KEY = 'aaaaaaaabbbbbbbbccccccccdddddddd';
@@ -52,6 +58,14 @@ describe('product image store (contract §2)', () => {
     await removeImageFiles(TENANT, KEY);
     expect(await readdir(join(root, TENANT))).toEqual([]);
     await removeImageFiles(TENANT, KEY); // already gone: not an error
+  });
+
+  it('puts the bytes on the disk before the file gets its name (a power cut must not leave an empty photo)', async () => {
+    vi.mocked(fs.writeFile).mockClear();
+    await writeImageFiles(TENANT, KEY, { thumb: Buffer.from('t'), preview: Buffer.from('p') });
+    const calls = vi.mocked(fs.writeFile).mock.calls;
+    expect(calls).toHaveLength(2);
+    for (const [, , options] of calls) expect(options).toMatchObject({ flush: true });
   });
 
   it('lists the keys on disk with their newest mtime, ignoring anything else', async () => {
