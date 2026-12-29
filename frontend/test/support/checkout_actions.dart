@@ -22,6 +22,8 @@ Future<void> openBillTab(WidgetTester tester) async {
 
 /// Picks a mechanic through the bill's picker, searching for [name].
 Future<void> pickBillMechanic(WidgetTester tester, String name) async {
+  final customer = find.byKey(const Key('customer-change'));
+  if (customer.evaluate().isNotEmpty) await _tap(tester, customer);
   await _tap(tester, find.byKey(const Key('pick-mechanic')));
   await tester.enterText(
     find.widgetWithText(TextField, 'ค้นหาช่าง / ชื่อเล่น / เบอร์…'),
@@ -30,6 +32,10 @@ Future<void> pickBillMechanic(WidgetTester tester, String name) async {
   await tester.pumpAndSettle();
   await _tap(tester, find.widgetWithText(ListTile, name).first);
 }
+
+/// Opens the bill's discount field.
+Future<void> openBillDiscount(WidgetTester tester) =>
+    _tap(tester, find.byKey(const Key('discount-open')));
 
 /// Opens the bill's ⋯ menu (quote, clear all).
 Future<void> openBillMenu(WidgetTester tester) =>

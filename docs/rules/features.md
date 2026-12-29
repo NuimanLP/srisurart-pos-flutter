@@ -77,19 +77,19 @@
   any camera permission prompt. The iOS `NSCameraUsageDescription` is one key shared with sale photos
   (`ใช้กล้องเพื่อสแกนบาร์โค้ดและถ่ายรูปหลักฐานสินค้า`, `agent ร่าง`).
 - **Supplier-first tab (owner request 2026-10-12, PR #703; plan + as-built `docs/research/supplier-first-plan-2026-10-12.md`):**
-  Products → `ซัพพลายเออร์` opens on `ตามซัพฯ` (supplier list → that supplier's products); the old per-product view stays behind
+  Products → `งานสต็อก` → `ซัพพลายเออร์` opens on `ตามซัพฯ` (supplier list → that supplier's products); the old per-product view stays behind
   `ตามสินค้า`. Code lives in `products_suppliers_tab.part.dart` (a `part` of `products_screen.dart`). A "supplier" is the group
   of `Suppliers` quote rows by `supplierKey()` (`core/utils/supplier_name.dart`, trim + lower-case) — the **same key** the
   create-PO dialog uses; no supplier entity, no schema change (rename/merge and contact details are "later"). Cheapest =
   integer-satang `cost + freight`, compared only against **other** suppliers. 🔴 **One stock rule: `stockLevel()`**
-  (`low_stock_alert.dart`; out = `stock <= 0`, low = `stock <= minStock`) — the Stock tab, `lowStockBuckets` and the PO
+  (`low_stock_alert.dart`; out = `stock <= 0`, low = `stock <= minStock`) — the stock list, `lowStockBuckets` and the PO
   dialog's low-stock list all use it; never inline `stock <= minStock` in new code. `สร้างใบสั่งซื้อ (n)` passes a `PoPrefill`
   **class** via go_router `extra` (never a String/Map — it would be serialised into history and reopen on back). Writes keep
   the API-build rules (Degraded refused at press, `_busy`, no local write, dialog keeps values on error, add body byte-stable
   for `PendingWrites`). Owner question open: supplier routes have no role check (any role can edit costs).
 
 - **AI field suggestion + owner review of staff products (2026-12-25, server only; contract `02 §3.2.1`):** `server/src/ai/` sends one
-  photo to Google Gemini when `AI_GEMINI_API_KEY` is set, else to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`), never both
+  photo, or up to 4 of ONE product in one model call (2026-12-29, JSON body), to Google Gemini when `AI_GEMINI_API_KEY` is set, else to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`), never both
   and no fallback; `AI_TIMEOUT_MS` is for both; blank = off, a bad value = off + a boot warning.
   🔴 With Gemini the photo **leaves the shop**: on Google's free tier it may be used to improve Google's products and be seen by human
   reviewers, so staff must not photograph receipts or people. 🔴 The key goes in the `x-goog-api-key` header only, never in a URL, log,
@@ -97,7 +97,11 @@
   names `AI_GEMINI_API_KEY`.
   🔴 Never return a part number or barcode: `part_no`/`barcode` are asked of the model only so `parseSuggestion` can remove them from
   the names. 🔴 Never store or log the photo or the model's text. The model's answer is untrusted; `category` must be one of the shop's
-  own. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
+  own. `compat` (the car) is only what is printed on the box and is always in `unsure`: a wrong car sells a wrong part. Its code filter
+  (`withoutCodes(…, cars)`) is stricter than the names' — do not loosen it. Photos are decoded one after the other through the one image
+  slot, never in parallel (384 MB). 🔴 On this route the JSON body is parsed only for a verified device token; for anyone else
+  `app.setup.ts` drops the `Content-Type`, or Nest's 100 KB parser answers 413 where an expired token needs its 401. Four photos fit
+  `num_ctx` 4096 with `gemma4:12b` (~268 tokens each); measure again before another model. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
   (`product_created`, no `cost`) in the product's transaction — dormant today, because `users.role` can only be `owner`
   (migration `1788652803001`). The Grafana 5xx and p95 alerts and
   their overview panels leave this route out of every part of the expression (`alert-rules.spec.ts`); its own 5xx other than
@@ -127,6 +131,9 @@
   🔴 **Every import (platform + owner) must raise `doc_counters` from the imported RC/CN/PO/QT/CP numbers**
   (`GREATEST`; legacy-random numbers skipped; a `device_no` the tenant lacks is skipped and reported as
   `docCounterSkippedDevices`) — without it the first new sale collides (`409 RECEIPT_NO_CONFLICT`).
+  🔴 **A new column of a shop table goes into `tenant-snapshot.ts` and `tenant-import.service.ts` in the same
+  PR**: `backup-every-column.e2e-spec.ts` is red until it does, or until it is on that test's list with the
+  reason why a backup does not carry it. New keys are optional: a backup from before them must still go in.
   🔴 The pre-import copy (`/app/exports/<tenant>/pre-import/<jobId>.json`, `exports` volume) is **never
   auto-deleted** (PDPA — retention is the owner's call) and lives only on the VM disk (outside `/opt/pos/backups`, so the PC backup pull, #363, does not copy it).
   Known limits: other devices keep stale rows after a replace (clear site data); shifts, drawer entries,

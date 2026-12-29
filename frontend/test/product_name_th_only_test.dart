@@ -13,6 +13,7 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/stock_block.dart';
 
 import 'support/product_form.dart';
 
@@ -108,7 +109,7 @@ void formTests() {
       // Reopen for edit -> EN field is blank, TH shows the Thai name.
       await tester.enterText(find.byType(TextField).first, 'TH-ONLY-1');
       await settle();
-      await tester.tap(find.byIcon(Icons.edit).first);
+      await tester.tap(find.byType(StockBlock).first);
       await settle();
       expect(
         tester.widget<TextField>(field(1)).controller!.text,

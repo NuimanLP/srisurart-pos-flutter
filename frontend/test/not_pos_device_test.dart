@@ -291,7 +291,7 @@ void main() {
       });
     }
 
-    final payButton = find.textContaining('ชำระเงิน  ฿');
+    final payButton = find.textContaining('ชำระเงิน ฿');
 
     testWidgets('non-pos session: banner up front, and paying names the '
         'device, not the shift', (tester) async {

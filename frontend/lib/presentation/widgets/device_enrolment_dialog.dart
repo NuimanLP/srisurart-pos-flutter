@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/errors/pos_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../blocs/auth_cubit.dart';
 import 'app_button.dart';
 import 'app_text_field.dart';
@@ -87,13 +88,7 @@ class _DeviceEnrolmentDialogState extends State<DeviceEnrolmentDialog> {
     // iPad keyboard: scroll the field into view above it.
     return InstantKeyboardInset(child: AlertDialog(
       scrollable: true,
-      title: const Row(
-        children: [
-          Icon(Icons.devices, color: AppColors.orange),
-          SizedBox(width: 8),
-          Flexible(child: Text('ผูกเครื่องขายหน้าร้าน (POS)')),
-        ],
-      ),
+      title: const Text('ผูกเครื่องขายหน้าร้าน (POS)'),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -102,7 +97,7 @@ class _DeviceEnrolmentDialogState extends State<DeviceEnrolmentDialog> {
           children: [
             Text(
               'กรอกรหัสผูกเครื่องที่เจ้าของร้านออกให้จากระบบ เพื่อเปิดสิทธิ์การขายและบันทึกเงินสดหน้าร้าน',
-              style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
+              style: AppType.second.copyWith(color: AppTones.of(context).muted),
             ),
             const SizedBox(height: 16),
             AppTextField(

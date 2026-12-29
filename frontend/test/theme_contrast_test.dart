@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:srisurart_pos/core/theme/app_colors.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/core/theme/app_tones.dart';
 import 'package:srisurart_pos/presentation/widgets/app_button.dart';
@@ -58,6 +59,9 @@ void main() {
       });
 
       test('text on filled colours', () {
+        _expectAA('low stock', AppColors.onLow, AppColors.low);
+        _expectAA('out of stock', AppColors.white, AppColors.error);
+        _expectAA('rail', AppColors.gray300, AppColors.navyDeep);
         _expectAA('onPrimary', s.onPrimary, s.primary);
         _expectAA('onSecondary', s.onSecondary, s.secondary);
         _expectAA('onError', s.onError, s.error);
