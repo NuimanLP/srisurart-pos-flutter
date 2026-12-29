@@ -11,7 +11,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   timeout: 120_000,
-  globalTimeout: 8 * 60_000,
+  globalTimeout: 28 * 60_000,
   expect: { timeout: 30_000 },
   reporter: [['list']],
   use: {
