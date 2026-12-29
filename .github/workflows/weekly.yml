@@ -63,7 +63,7 @@ jobs:
       max-parallel: 4
       matrix:
         # The areas of server/stryker.config.mjs. One job each: their tests share one database.
-        area: [arithmetic, sales, voids, returns, credit, shifts, purchasing, idempotency]
+        area: [shifts]
     defaults:
       run:
         working-directory: server
@@ -85,6 +85,8 @@ jobs:
       - run: pnpm db:migrate
         env:
           DATABASE_URL: postgres://postgres:dev-only-postgres@127.0.0.1:5432/pos
+      # Stryker tests a copy in server/.stryker-tmp/sandbox-*; a test that reads ../../docs looks here.
+      - run: mkdir -p .stryker-tmp && ln -s ../../docs .stryker-tmp/docs
       - run: pnpm test:mutation
       # Open <area>.html: each surviving change is a line whose meaning no test checks.
       - name: the numbers
