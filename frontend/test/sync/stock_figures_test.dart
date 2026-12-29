@@ -2,11 +2,8 @@
 // sent yet. A figure that was skipped or is out of date must not stay: nothing
 // asks for that product again until it changes once more.
 
-<<<<<<< HEAD
-import 'dart:convert';
-=======
 import 'dart:async';
->>>>>>> origin/develop
+import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
