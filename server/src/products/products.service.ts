@@ -114,6 +114,9 @@ const CURSOR_TIMESTAMP = `to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"H
 
 const INT4_MAX = 2_147_483_647;
 
+/** agent ร่าง — owner approval */
+const OPENING_STOCK_NOTE = 'สต็อกเริ่มต้น';
+
 /** Postgres `unique_violation`. */
 const UNIQUE_VIOLATION = '23505';
 
@@ -347,6 +350,15 @@ export class ProductsService {
       ),
     )) as ProductRow[];
     const product = toProduct(rows[0]);
+    if (product.stock > 0) {
+      // Without it the ledger starts at the first sale, and nobody can tell whether the stock
+      // was right until then.
+      await manager.query(
+        `INSERT INTO movements (tenant_id, id, product_id, part_no, name, delta, type, note, stock_after)
+         VALUES ($1::uuid, $2, $3, $4, $5, $6, 'adjustment-in', $7, $6)`,
+        [tenantId, newUuid(), product.id, product.partNo, product.name, product.stock, OPENING_STOCK_NOTE],
+      );
+    }
     if (actor.role !== 'owner') {
       // Same transaction as the product and inside the idempotency claim: both rows or neither,
       // and a replay writes neither again. The product is sellable at once; this only asks the

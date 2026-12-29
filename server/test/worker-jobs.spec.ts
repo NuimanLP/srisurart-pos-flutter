@@ -252,6 +252,7 @@ describe('Worker Jobs Processors (unit)', () => {
         mockTenantJobRunner as any,
         logger,
         mockMaintenanceQueue as any,
+        {} as any,
       );
     });
 

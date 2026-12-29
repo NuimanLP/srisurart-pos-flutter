@@ -59,6 +59,8 @@ declare -A NO_SERIES_IN_TEST=(
   [http_requests_total]="exported by api-1..3 (server/src/metrics), which this test does not boot"
   [http_request_duration_seconds_bucket]="exported by api-1..3 (server/src/metrics), which this test does not boot"
   [pos_db_pool_connections]="exported by api-1..3 (server/src/metrics), which this test does not boot"
+  [pos_books_changed_timestamp_seconds]="exported by api-1..3 (server/src/metrics), which this test does not boot"
+  [pos_books_checked_timestamp_seconds]="exported by api-1..3 (server/src/metrics), which this test does not boot"
 )
 
 # The backup freshness gauge, seeded the way backup-db.sh writes it, so pos-backup-stale's metric

@@ -34,6 +34,15 @@
   instances report the same numbers: panels take `max()`, never `sum()`; the read has a 1 s
   timeout and drops its samples on error rather than serving stale counts.
   `RuntimeMetricsModule` is imported by `AppModule` only (the worker builds none of this).
+- **Nightly books check (2026-12-29):** worker job `books.check`, 04:30 shop time and at every worker start,
+  one job per shop: `server/src/books/books-check.ts` (ONE file of SQL, 29 rules, reads only) compares every
+  total, stock and document with what it is made of. The result goes to the worker log (numbers only) and to the
+  hash `pos:books-check` in redis-queue; the API serves `pos_books_checked_timestamp_seconds`,
+  `pos_books_changed_timestamp_seconds`, `pos_books_differences` from there (`max()`, never `sum()`).
+  🔴 The alert fires on a CHANGE, never on "not zero": an imported shop starts with balances its bills do not
+  explain. 🔴 A new rule that a normal week breaks (a shift without a count, a number skipped offline) belongs in
+  `NORMAL`: logged, no alert. 🔴 Keep `jit` and `enable_nestloop` off there: the plan needs it.
+  `random-traffic.e2e-spec.ts` runs it next to rules written apart; both must agree.
 
 - **App metrics (#597, 2026-10-04, deployed `41a8f19`):** `pos_documents_total{kind}` (counted in
   `onTransactionCommit`), `pos_db_pool_connections{state}` + `pos_db_pool_max_connections`,
@@ -55,7 +64,7 @@
 - **Alerting → Discord + Gatus (2026-10-13, ADR-0013 addendum *Accepted* 2026-10-18; 07 §10.5; released in `main` `21ad935` via PR #727 —
   on `mob04` since 2026-10-17: Gatus 9/9 success, 10 rules Normal, `node-textfile` created by hand; Discord webhook set + tested 2026-10-18).**
   Grafana built-in alerting, file-provisioned in `deploy/grafana/provisioning/alerting/pos-alerts.yml` (contact
-  point + policy + 11 rules on datasource uid `Prometheus`; Alertmanager still rejected). Gatus (`monitoring.yml`,
+  point + policy + 13 rules on datasource uid `Prometheus`; Alertmanager still rejected). Gatus (`monitoring.yml`,
   `deploy/gatus/config.yaml`, `127.0.0.1:3300`, 64m) checks `/health/ready` through Nginx+TLS (+ cert > 14 days),
   platform-ui (**403** = up: its nginx allows only the bridge gateway, so every container gets 403), bull-board (401),
   Postgres/Redis×2/etcd TCP, Grafana, Prometheus. Rules: API instance down uses
