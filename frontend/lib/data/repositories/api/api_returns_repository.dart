@@ -57,6 +57,7 @@ import '../bills_repository.dart' show noteFromWire;
 import '../return_plan.dart';
 import '../returns_repository.dart';
 import 'api_wire.dart';
+import 'reply_figures.dart';
 
 class ApiReturnsRepository implements ReturnsRepository {
   ApiReturnsRepository({
@@ -141,6 +142,16 @@ class ApiReturnsRepository implements ReturnsRepository {
         return ret;
       }
 
+      final bill = await (db.select(
+        db.sales,
+      )..where((t) => t.id.equals(input.saleId))).getSingleOrNull();
+      final figures = await ReplyFigures.before(
+        db,
+        products: input.items.map((i) => i.productId),
+        customer: bill?.customerId,
+        mechanic: bill?.mechanicId,
+        again: _sent.containsKey(id),
+      );
       (_sent[id] ??= {}).add(_whatOf(input));
       final Map<String, dynamic> res;
       try {
@@ -188,7 +199,7 @@ class ApiReturnsRepository implements ReturnsRepository {
         return ret;
       }
 
-      final row = await _patchFromResponse(res);
+      final row = await _patchFromResponse(res, figures);
       // Closed only after the cache agrees — same rule as the sale path.
       _close(input, id);
       return row;
@@ -527,7 +538,10 @@ class ApiReturnsRepository implements ReturnsRepository {
 
   /// Copies the server's credit note into the cache. One Drift transaction so a
   /// half-patched cache is impossible; the network call is already done.
-  Future<ReturnRow> _patchFromResponse(Map<String, dynamic> res) async {
+  Future<ReturnRow> _patchFromResponse(
+    Map<String, dynamic> res,
+    ReplyFigures figures,
+  ) async {
     final ret = ReturnRow(
       id: res['id'] as String,
       // Server's (ADR-0007) — `returns_screen.dart` prints this on the note.
@@ -557,6 +571,7 @@ class ApiReturnsRepository implements ReturnsRepository {
       // [BillHistorySync] may have read it before its own answer got here: then
       // the note and its lines are written, and the rest is still to do.
       final isNew = await _noteHere(ret.id) == null;
+      res = await figures.newestOf(res);
       if (isNew) await db.into(db.returns).insert(ret);
 
       // Lines after the header: `ReturnItems.returnId` is a real FK.

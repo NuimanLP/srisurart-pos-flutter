@@ -98,7 +98,8 @@
 - **Quality gates (2026-10-03, PRs #579/#581/#582 — table in `07_CICD_DEPLOY.md §2c`):**
   a UI write that can fail silently gets a surfacing catch — never an `_allowlist` entry
   without a reason; coverage baselines only go **up**, never lowered to go green; a changed
-  client request means regenerating and committing `fixtures/client-requests/`; a shipped
+  client request means regenerating and committing `fixtures/client-requests/`; a changed row of a
+  pulled list means editing `fixtures/server-responses/` (server e2e and Flutter test both read it); a shipped
   migration is never edited — add a new one. 🔴 Two PRs green alone can be red
   together: #579 + #580 merged 29 s apart turned Flutter CI on `main` red (`2411ebf`,
   `a8a8080`) until #582 — after a gate lands, rebase open PRs before merging.
