@@ -73,6 +73,7 @@ light_jobs() {
       deploy/scripts/pos-deploy.sh | deploy/scripts/post-deploy-smoke.sh | deploy/scripts/backup-db.sh | \
         deploy/scripts/restore-db.sh | deploy/scripts/test/deploy-rehearsal.*) need ci-guards nginx-check deploy-rehearsal ;;
       deploy/scripts/test/old-code-new-schema.sh) need ci-guards schema-rollback ;;
+      deploy/scripts/build-test-image.sh) need ci-guards deploy-rehearsal e2e ;;
       deploy/scripts/scan-images.sh | deploy/scripts/test/scan-images.test.sh | deploy/image-findings.txt) need ci-guards ;;
       deploy/scripts/*) need ci-guards nginx-check ;;
       deploy/ansible/* | deploy/compose/vm.override.yml) need ci-guards deploy-rehearsal ;;
