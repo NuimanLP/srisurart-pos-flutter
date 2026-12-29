@@ -20,8 +20,29 @@ import { aiDisabled, ProductSuggestionService } from './product-suggestion.servi
 /** `POST /ai/product-suggestions` as Express sees it under the global prefix (`app.setup.ts`). */
 export const PRODUCT_SUGGESTION_ROUTE = '/api/v1/ai/product-suggestions';
 
+/** Of the JSON body `{ "photos": [base64, …] }`. */
+export const PRODUCT_SUGGESTION_BODY_LIMIT = '8mb';
+const MAX_PHOTOS = 4;
+
+/** The photos of one product: a raw body, i.e. an accepted image Content-Type, or 1 to 4 in JSON. */
+function photosOf(body: unknown): Buffer[] {
+  if (Buffer.isBuffer(body) && body.length > 0) return [body];
+  const photos = (body as { photos?: unknown } | null | undefined)?.photos;
+  if (!Array.isArray(photos) || photos.length === 0 || photos.length > MAX_PHOTOS) {
+    throw productImageInvalid();
+  }
+  return photos.map((photo: unknown) => {
+    if (typeof photo !== 'string' || photo === '') throw productImageInvalid();
+    const bytes = Buffer.from(photo, 'base64');
+    // Node skips what is not base64, so a bad string decodes to fewer bytes than its length says.
+    const padding = photo.endsWith('==') ? 2 : photo.endsWith('=') ? 1 : 0;
+    if (bytes.length !== (photo.length / 4) * 3 - padding) throw productImageInvalid();
+    return bytes;
+  });
+}
+
 /**
- * `app.setup.ts`: the ≤ 3 MB photo is buffered only for a verified tenant access token of an
+ * `app.setup.ts`: the photos are buffered only for a verified tenant access token of an
  * enrolled device — the same claims the handler requires.
  */
 export function deviceTokenFromHeader(header: unknown, verifier: JwtVerifier): boolean {
@@ -64,11 +85,10 @@ export class AiController {
       );
     }
     if (!this.suggestions.enabled) throw aiDisabled();
-    // A Buffer only when the raw parser ran, i.e. an accepted image Content-Type.
-    if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw productImageInvalid();
+    const photos = photosOf(req.body);
     const closed = new AbortController();
     res.on('close', () => closed.abort());
     if (res.destroyed) closed.abort();
-    return this.suggestions.suggest(req.body, closed.signal);
+    return this.suggestions.suggest(photos, closed.signal);
   }
 }

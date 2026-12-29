@@ -110,9 +110,9 @@ passes only `success`/`skipped` and fails on anything else. `flutter.yml` has th
 
 **Adding a migration:** create `src/db/migrations/<epoch-ms>-Name.ts` implementing `up` and
 `down`, append the class to `MIGRATIONS` in `src/db/data-source.ts`, and if it adds a
-**tenant-facing** table (one `pos_app`/tenant requests will read or write) put the name in
-`TENANT_SCOPED_TABLES` (RLS + grants are asserted per table by `test/schema.e2e-spec.ts`, so a
-missing entry fails the suite). 🔴 That array lives in `RowLevelSecurity1788652800001`, which
+**tenant-facing** table (one `pos_app`/tenant requests will read or write) give it RLS, the
+`tenant_isolation` policy and its grants there. `test/schema.e2e-spec.ts` reads the tables from the
+catalogue, so a table without them fails the suite. 🔴 `TENANT_SCOPED_TABLES` lives in `RowLevelSecurity1788652800001`, which
 already ran by the time a later migration's table exists — **never append to it directly**; its
 `up()`/`down()` would then try to `ALTER TABLE` a table that does not exist yet on a from-empty
 run. `import_jobs` (#239) is the precedent for an admin-only table that needs neither RLS nor a
