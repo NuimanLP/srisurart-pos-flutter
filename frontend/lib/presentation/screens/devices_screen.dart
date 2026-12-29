@@ -6,13 +6,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/errors/pos_exception.dart';
 import '../../core/network/server_error_resolver.dart';
-import '../../core/theme/app_breakpoints.dart';
+import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../data/repositories/devices_repository.dart';
 import '../../domain/models/device_model.dart';
 import '../blocs/auth_cubit.dart';
@@ -21,6 +23,8 @@ import '../widgets/app_card.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/device_enrolment_dialog.dart';
 import '../widgets/instant_keyboard_inset.dart';
+import '../widgets/page_controls.dart';
+import '../widgets/status_chip.dart';
 
 class DevicesScreen extends StatefulWidget {
   const DevicesScreen({super.key});
@@ -130,7 +134,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final side = AppBreakpoints.isPhone(MediaQuery.sizeOf(context).width) ? 16.0 : 24.0;
     final authState = context.watch<AuthCubit>().state;
     final currentDeviceToken = authState is Authenticated ? authState.deviceToken : null;
     final currentDeviceRole = authState is Authenticated ? authState.deviceRole : null;
@@ -145,152 +148,100 @@ class _DevicesScreenState extends State<DevicesScreen> {
         onRefresh: _loadDevices,
         child: CustomScrollView(
           slivers: [
-            // ── Header & Action Banner ──
             SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(side, 20, side, 0),
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
                   children: [
-                    // Title on top, actions wrap under it: in one Row the
-                    // three buttons overflowed any phone and a 2x zoom.
-                    Text(
-                      'จัดการเครื่อง',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'จัดการเครื่องขายหน้าร้าน (POS) และเครื่องจัดการทั่วไป (Backoffice)',
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
+                    // Wraps: in one Row the buttons overflowed any phone and
+                    // a 2x zoom.
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
                       crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 10,
+                      runSpacing: 10,
                       children: [
-                        if (!_notEnrolled)
-                          AppButton(
-                            label: 'ออกรหัสผูกเครื่องใหม่',
-                            icon: Icons.add_to_queue,
-                            onPressed: _openCreateDeviceDialog,
-                          ),
-                        AppButton.secondary(
-                          label: 'ผูกเครื่องนี้',
-                          icon: Icons.qr_code_scanner,
-                          // #558: a successful enrol signs this session out
-                          // (AuthCubit.enrolDevice) — nothing to reload here.
-                          onPressed: () => DeviceEnrolmentDialog.show(context),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 12,
+                          children: [
+                            PageChip(
+                              onTap: () => context.go(AppRoutes.settings),
+                              child: const Row(
+                                spacing: 6,
+                                children: [
+                                  Icon(Icons.arrow_back),
+                                  Text('ตั้งค่า'),
+                                ],
+                              ),
+                            ),
+                            Flexible(
+                              child: Text(
+                                'จัดการเครื่อง',
+                                style: AppType.amount.copyWith(
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        IconButton.outlined(
-                          icon: const Icon(Icons.refresh),
-                          tooltip: 'รีเฟรชรายการ',
-                          onPressed: _loading ? null : _loadDevices,
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            PageChip(
+                              // #558: a successful enrol signs this session out
+                              // (AuthCubit.enrolDevice) — nothing to reload here.
+                              onTap: () => DeviceEnrolmentDialog.show(context),
+                              child: const Text('ผูกเครื่องนี้'),
+                            ),
+                            Tooltip(
+                              message: 'รีเฟรชรายการ',
+                              child: PageChip(
+                                onTap: _loading ? null : _loadDevices,
+                                child: const Icon(Icons.refresh),
+                              ),
+                            ),
+                            if (!_notEnrolled)
+                              AppButton(
+                                label: 'ออกรหัสผูกเครื่องใหม่',
+                                onPressed: _openCreateDeviceDialog,
+                              ),
+                          ],
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-
-                    // ── ADR-0004 & F8 Guideline Banner ──
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.2)),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.info_outline, color: Theme.of(context).colorScheme.primary, size: 22),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'กติกาการใช้งานเครื่อง:',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: Theme.of(context).colorScheme.primary,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '• เครื่องขาย POS อนุญาตให้มีได้ 1 เครื่องต่อร้านค้า (มีสิทธิ์ออกใบเสร็จรับเงิน/ใบลดหนี้ และบันทึกเงินสดหน้าร้าน)\n'
-                                  '• หากต้องการเปลี่ยนเครื่องขาย ให้ปลดระวางเครื่องเดิมก่อน จึงจะสามารถออกรหัสผูกเครื่อง POS ใหม่ได้\n'
-                                  // agent ร่าง — owner approval
-                                  '• หากล้างข้อมูลเบราว์เซอร์ของเครื่อง ต้องออกรหัสผูกเครื่องใหม่ และจะได้เลขเครื่องใหม่เสมอ',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
-                                    height: 1.45,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // ── Current Terminal Info Pill ──
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: currentDeviceRole == 'pos'
-                            ? AppColors.success.withValues(alpha: 0.1)
-                            : (currentDeviceToken != null
-                                ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.08)
-                                : Colors.amber.withValues(alpha: 0.1)),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: currentDeviceRole == 'pos'
-                              ? AppColors.success.withValues(alpha: 0.3)
+                    Row(
+                      children: [
+                        Icon(
+                          currentDeviceRole == 'pos'
+                              ? Icons.check_circle
                               : (currentDeviceToken != null
-                                  ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)
-                                  : Colors.amber.withValues(alpha: 0.4)),
+                                    ? Icons.computer
+                                    : Icons.warning_amber),
+                          color: currentDeviceRole == 'pos'
+                              ? AppTones.of(context).success
+                              : (currentDeviceToken != null
+                                    ? theme.colorScheme.primary
+                                    : AppTones.of(context).warning),
+                          size: 20,
                         ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
                             currentDeviceRole == 'pos'
-                                ? Icons.check_circle
-                                : (currentDeviceToken != null ? Icons.computer : Icons.warning_amber),
-                            color: currentDeviceRole == 'pos'
-                                ? AppTones.of(context).success
-                                : (currentDeviceToken != null ? Theme.of(context).colorScheme.primary : AppTones.of(context).warning),
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              currentDeviceRole == 'pos'
-                                  // agent ร่าง — owner approval
-                                  ? 'เครื่องปัจจุบันนี้: เครื่องขายหน้าร้าน (POS)'
-                                  : (currentDeviceToken != null
+                                // agent ร่าง — owner approval
+                                ? 'เครื่องปัจจุบันนี้: เครื่องขายหน้าร้าน (POS)'
+                                : (currentDeviceToken != null
                                       ? 'เครื่องปัจจุบันนี้: เครื่องจัดการทั่วไป (Backoffice)'
                                       : 'เครื่องปัจจุบันนี้: ยังไม่ได้ผูกกับระบบ (โหมดทั่วไป)'),
-                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
-                          if (currentDeviceToken == null)
-                            TextButton(
-                              onPressed: () => DeviceEnrolmentDialog.show(context),
-                              child: const Text('ผูกเครื่องนี้ทันที'),
-                            ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 16),
                   ],
                 ),
               ),
@@ -360,7 +311,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
               )
             else
               SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: side, vertical: 8),
+                padding: const EdgeInsets.all(14),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     // 1. Active POS Terminal
@@ -387,10 +338,27 @@ class _DevicesScreenState extends State<DevicesScreen> {
                       for (final dev in retiredDevices) _buildDeviceCard(dev),
                     ],
 
-                    const SizedBox(height: 48),
                   ]),
                 ),
               ),
+
+            // ── ADR-0004 & F8 rules ──
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                child: Text(
+                  'กติกาการใช้งานเครื่อง:\n'
+                  '• เครื่องขาย POS อนุญาตให้มีได้ 1 เครื่องต่อร้านค้า (มีสิทธิ์ออกใบเสร็จรับเงิน/ใบลดหนี้ และบันทึกเงินสดหน้าร้าน)\n'
+                  '• หากต้องการเปลี่ยนเครื่องขาย ให้ปลดระวางเครื่องเดิมก่อน จึงจะสามารถออกรหัสผูกเครื่อง POS ใหม่ได้\n'
+                  // agent ร่าง — owner approval
+                  '• หากล้างข้อมูลเบราว์เซอร์ของเครื่อง ต้องออกรหัสผูกเครื่องใหม่ และจะได้เลขเครื่องใหม่เสมอ',
+                  style: AppType.second.copyWith(
+                    color: AppTones.of(context).muted,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -400,286 +368,129 @@ class _DevicesScreenState extends State<DevicesScreen> {
   Widget _buildSectionHeader(String title, int count, int? max) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
+      child: Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Flexible(
-            child: Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              max != null ? '$count/$max เครื่อง' : '$count เครื่อง',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary),
-            ),
+          Text(title, style: AppType.name),
+          Text(
+            max != null ? '$count/$max เครื่อง' : '$count เครื่อง',
+            style: AppType.second.copyWith(color: AppTones.of(context).muted),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildEmptyCard(String message) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: Colors.grey.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
-      ),
-      child: Center(
-        child: Text(
-          message,
-          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
-        ),
-      ),
-    );
-  }
+  Widget _buildEmptyCard(String message) => AppCard(
+    child: Text(message, style: TextStyle(color: AppTones.of(context).muted)),
+  );
 
   Widget _buildDeviceCard(DeviceModel device) {
-    final theme = Theme.of(context);
-    final isPos = device.isPos;
+    final tones = AppTones.of(context);
     final isRetired = device.isRetired;
-    final hasUnsyncedOps = device.unsyncedOps > 0;
+    final muted = AppType.second.copyWith(color: tones.muted);
 
-    // AppCard already pads 16 — no second Padding; a gap between cards.
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 2,
+      children: [
+        // Wrap: on a phone the chips drop under the label instead of
+        // overflowing the row.
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Device Number Badge ──
-                Container(
-                  constraints: const BoxConstraints(minWidth: 54),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isRetired
-                        ? Colors.grey.withValues(alpha: 0.2)
-                        : Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isRetired
-                          ? Colors.grey.withValues(alpha: 0.3)
-                          : Theme.of(context).colorScheme.primary.withValues(alpha: 0.4),
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        '#${device.deviceNo.toString().padLeft(2, '0')}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: isRetired ? AppTones.of(context).muted : Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                      Text(
-                        isPos ? 'POS' : 'BO',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isRetired ? AppTones.of(context).muted : Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 14),
-
-                // ── Device Details ──
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Wrap: on a phone the chips drop under the label
-                      // instead of overflowing the row.
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            device.label,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              decoration: isRetired ? TextDecoration.lineThrough : null,
-                              color: isRetired ? AppTones.of(context).muted : null,
-                            ),
-                          ),
-                          _buildRoleChip(device),
-                          _buildStatusChip(device),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Device IDs and Timestamps
-                      Text(
-                        'Device ID: ${device.id}',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontFamily: 'monospace',
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      if (device.lastSeenAt != null)
-                        Text(
-                          'ใช้งานล่าสุด: ${_dateFormat.format(device.lastSeenAt!.toLocal())}',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                          ),
-                        ),
-                      if (device.retiredAt != null)
-                        Text(
-                          'ปลดระวางเมื่อ: ${_dateFormat.format(device.retiredAt!.toLocal())}',
-                          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
-                        ),
-                      if (!device.enrolled && device.enrolExpiresAt != null)
-                        Text(
-                          device.isEnrolCodeActive
-                              ? 'รหัสผูกเครื่องหมดอายุ: ${_dateFormat.format(device.enrolExpiresAt!.toLocal())}'
-                              : 'รหัสผูกเครื่องหมดอายุแล้ว',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: device.isEnrolCodeActive ? AppTones.of(context).warning : AppTones.of(context).danger,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+            Text(
+              device.label,
+              style: AppType.name.copyWith(
+                decoration: isRetired ? TextDecoration.lineThrough : null,
+                color: isRetired ? tones.muted : null,
+              ),
             ),
-
-            // ── Unsynced Ops Warning Banner ──
-            if (hasUnsyncedOps && !isRetired) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.warning_amber_rounded, color: AppTones.of(context).danger, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'มีรายการขายค้างส่ง ${device.unsyncedOps} รายการ'
-                        '${device.unsyncedReportedAt != null ? ' (รายงานล่าสุด: ${_dateFormat.format(device.unsyncedReportedAt!.toLocal())})' : ''}',
-                        style: TextStyle(
-                          color: AppTones.of(context).danger,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            // ── Action Button ── its own line under the details (and under
-            // any unsent-sales warning, read before retiring), so it never
-            // squeezes the label and dates on a phone.
-            if (!isRetired) ...[
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: AppButton.danger(
-                  label: 'ปลดเครื่อง',
-                  icon: Icons.delete_outline,
-                  onPressed: () => _openRetireDialog(device),
-                ),
-              ),
-            ],
+            StatusChip(device.isPos ? 'เครื่องขาย (POS)' : 'Backoffice'),
+            _buildStatusChip(device),
           ],
         ),
-      ),
+        Text('Device ID: ${device.id}', style: muted),
+        if (device.lastSeenAt != null)
+          Text(
+            'ใช้งานล่าสุด: ${_dateFormat.format(device.lastSeenAt!.toLocal())}',
+            style: muted,
+          ),
+        if (device.retiredAt != null)
+          Text(
+            'ปลดระวางเมื่อ: ${_dateFormat.format(device.retiredAt!.toLocal())}',
+            style: muted,
+          ),
+        if (!device.enrolled && device.enrolExpiresAt != null)
+          Text(
+            device.isEnrolCodeActive
+                ? 'รหัสผูกเครื่องหมดอายุ: ${_dateFormat.format(device.enrolExpiresAt!.toLocal())}'
+                : 'รหัสผูกเครื่องหมดอายุแล้ว',
+            style: AppType.second.copyWith(
+              color: device.isEnrolCodeActive ? tones.warning : tones.danger,
+            ),
+          ),
+        if (device.unsyncedOps > 0 && !isRetired)
+          Text(
+            'มีรายการขายค้างส่ง ${device.unsyncedOps} รายการ'
+            '${device.unsyncedReportedAt != null ? ' (รายงานล่าสุด: ${_dateFormat.format(device.unsyncedReportedAt!.toLocal())})' : ''}',
+            style: TextStyle(color: tones.danger, fontWeight: FontWeight.w700),
+          ),
+      ],
     );
-  }
 
-  Widget _buildRoleChip(DeviceModel device) {
-    final isPos = device.isPos;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        isPos ? 'เครื่องขาย (POS)' : 'Backoffice',
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.bold,
-          color: Theme.of(context).colorScheme.primary,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AppCard(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final body = Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: MediaQuery.textScalerOf(context).scale(56),
+                  child: Text(
+                    '#${device.deviceNo.toString().padLeft(2, '0')}',
+                    style: AppType.amount.copyWith(
+                      color: isRetired ? tones.muted : null,
+                    ),
+                  ),
+                ),
+                Expanded(child: details),
+              ],
+            );
+            if (isRetired) return body;
+            final retire = OutlinedButton(
+              style: OutlinedButton.styleFrom(foregroundColor: tones.danger),
+              onPressed: () => _openRetireDialog(device),
+              child: const Text('ปลดเครื่อง'),
+            );
+            // Narrow: its own line under the details, so that it never
+            // squeezes the label and the dates.
+            return box.maxWidth >= 600
+                ? Row(children: [Expanded(child: body), retire])
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    spacing: 10,
+                    children: [body, retire],
+                  );
+          },
         ),
       ),
     );
   }
 
   Widget _buildStatusChip(DeviceModel device) {
-    if (device.isRetired) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.grey.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Text(
-          'ปลดระวางแล้ว',
-          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted, fontWeight: FontWeight.w600),
-        ),
-      );
-    }
-
+    if (device.isRetired) return const StatusChip('ปลดระวางแล้ว');
     if (!device.enrolled) {
-      final active = device.isEnrolCodeActive;
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: active ? Colors.amber.withValues(alpha: 0.15) : AppColors.error.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Text(
-          active ? 'รอผูกเครื่อง' : 'รหัสหมดอายุ',
-          style: TextStyle(
-            fontSize: 13,
-            color: active ? AppTones.of(context).warning : AppTones.of(context).danger,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      );
+      return device.isEnrolCodeActive
+          ? const StatusChip('รอผูกเครื่อง', tone: StatusTone.warning)
+          : const StatusChip('รหัสหมดอายุ', tone: StatusTone.danger);
     }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.success.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        'เชื่อมต่อแล้ว',
-        style: TextStyle(fontSize: 13, color: AppTones.of(context).success, fontWeight: FontWeight.w600),
-      ),
-    );
+    return const StatusChip('เชื่อมต่อแล้ว', tone: StatusTone.success);
   }
 }
 
@@ -740,18 +551,14 @@ class _NotEnrolledPanel extends StatelessWidget {
               onPressed: () => DeviceEnrolmentDialog.show(context),
             ),
           ];
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.phonelink_lock, size: 48, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 12),
-              ...children,
-            ],
+          child: AppCard(
+            padding: const EdgeInsets.all(24),
+            child: Column(children: children),
           ),
         ),
       ),
@@ -813,15 +620,7 @@ class _CreateDeviceDialogState extends State<_CreateDeviceDialog> {
     // iPad keyboard: scroll the field into view above it.
     return InstantKeyboardInset(child: AlertDialog(
       scrollable: true,
-      title: Row(
-        children: [
-          Icon(Icons.add_to_queue, color: Theme.of(context).colorScheme.primary),
-          SizedBox(width: 10),
-          Flexible(
-            child: Text('ออกรหัสผูกเครื่องใหม่', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+      title: const Text('ออกรหัสผูกเครื่องใหม่'),
       content: SizedBox(
         width: 440,
         child: Column(
@@ -830,7 +629,7 @@ class _CreateDeviceDialogState extends State<_CreateDeviceDialog> {
           children: [
             const Text(
               'เลือกลักษณะการใช้งานของเครื่องที่ต้องการผูก:',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 12),
             SegmentedButton<String>(
@@ -855,7 +654,7 @@ class _CreateDeviceDialogState extends State<_CreateDeviceDialog> {
               _role == 'pos'
                 ? 'สำหรับคิดเงิน เปิดลิ้นชัก พิมพ์ใบเสร็จ และขายสินค้าออฟไลน์ (มีได้ 1 เครื่องต่อร้าน)'
                 : 'สำหรับจัดการสต็อก อะไหล่ สั่งซื้อ ดูรายงาน หรือทำเอกสารหลังร้าน',
-              style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7)),
+              style: TextStyle(fontSize: 14.5, color: AppTones.of(context).muted),
             ),
             const SizedBox(height: 16),
             AppTextField(
@@ -866,24 +665,9 @@ class _CreateDeviceDialogState extends State<_CreateDeviceDialog> {
             ),
             if (_errorMessage != null) ...[
               const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.error_outline, color: AppTones.of(context).danger, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _errorMessage!,
-                        style: TextStyle(color: AppTones.of(context).danger, fontSize: 13),
-                      ),
-                    ),
-                  ],
-                ),
+              Text(
+                _errorMessage!,
+                style: TextStyle(color: AppTones.of(context).danger),
               ),
             ],
           ],
@@ -919,15 +703,7 @@ class _EnrolCodeDisplayDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Row(
-        children: [
-          Icon(Icons.vpn_key, color: AppTones.of(context).success),
-          SizedBox(width: 10),
-          Flexible(
-            child: Text('รหัสผูกเครื่องของคุณ', style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+      title: const Text('รหัสผูกเครื่องของคุณ'),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -936,15 +712,14 @@ class _EnrolCodeDisplayDialog extends StatelessWidget {
           children: [
             Text(
               'สำหรับเครื่อง #${device.deviceNo.toString().padLeft(2, '0')} (${device.label})',
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
               decoration: BoxDecoration(
-                color: Colors.grey.withValues(alpha: 0.1),
+                color: AppTones.of(context).quiet,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)),
               ),
               child: SelectableText(
                 enrolCode,
@@ -963,7 +738,6 @@ class _EnrolCodeDisplayDialog extends StatelessWidget {
             Tooltip(
               message: 'คัดลอกรหัส',
               child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
                 icon: const Icon(Icons.copy),
                 label: const Text('คัดลอกรหัสผูกเครื่อง'),
                 onPressed: () {
@@ -975,26 +749,11 @@ class _EnrolCodeDisplayDialog extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.amber.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.timer_outlined, color: AppTones.of(context).warning, size: 20),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      // #462 เจ้าของโปรเจกต์รับรอง 2026-10-07 — เดิม "6 หลัก" ไม่ตรงกับโค้ด 8 ตัวอักษร hex ที่ server ออกจริง
-                      // (devices.service.ts createIn)
-                      'นำรหัส 8 ตัวอักษรนี้ไปกรอกที่หน้าผูกเครื่องของเบราว์เซอร์เป้าหมาย รหัสนี้มีอายุ 15 นาที',
-                      style: TextStyle(fontSize: 13, height: 1.4),
-                    ),
-                  ),
-                ],
-              ),
+            const Text(
+              // #462 เจ้าของโปรเจกต์รับรอง 2026-10-07 — เดิม "6 หลัก" ไม่ตรงกับโค้ด 8 ตัวอักษร hex ที่ server ออกจริง
+              // (devices.service.ts createIn)
+              'นำรหัส 8 ตัวอักษรนี้ไปกรอกที่หน้าผูกเครื่องของเบราว์เซอร์เป้าหมาย รหัสนี้มีอายุ 15 นาที',
+              textAlign: TextAlign.center,
             ),
           ],
         ),
@@ -1096,15 +855,8 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
 
     // iPad keyboard: keep the focused field in view above it.
     return InstantKeyboardInset(child: AlertDialog(
-      title: Row(
-        children: [
-          Icon(Icons.warning_amber_rounded, color: AppTones.of(context).danger),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text('ปลดระวางเครื่อง #${device.deviceNo.toString().padLeft(2, '0')}',
-                style: const TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
+      title: Text(
+        'ปลดระวางเครื่อง #${device.deviceNo.toString().padLeft(2, '0')}',
       ),
       content: SizedBox(
         width: 440,
@@ -1115,13 +867,13 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
             children: [
               Text(
                 'คุณแน่ใจหรือไม่ว่าต้องการปลดระวางเครื่อง "${device.label}"?',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               Text(
                 'เมื่อปลดระวางแล้ว เครื่องนี้จะไม่สามารถเข้าสู่ระบบหรือทำรายการขายได้อีก '
                 'หากต้องการเชื่อมต่อใหม่ในอนาคต จะต้องออกรหัสผูกเครื่องใหม่และได้เลขเครื่องใหม่',
-                style: TextStyle(fontSize: 13, color: AppTones.of(context).muted, height: 1.4),
+                style: TextStyle(fontSize: 14.5, color: AppTones.of(context).muted, height: 1.4),
               ),
               const SizedBox(height: 16),
 
@@ -1141,9 +893,8 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppColors.error.withValues(alpha: 0.08),
+                    color: AppTones.of(context).quiet,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1160,7 +911,7 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                               style: TextStyle(
                                 color: AppTones.of(context).danger,
                                 fontWeight: FontWeight.bold,
-                                fontSize: 13,
+                                fontSize: 14.5,
                               ),
                             ),
                           ),
@@ -1171,7 +922,7 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                         'หากไม่สามารถต่อเน็ตเพื่อส่งรายการค้างได้ สามารถเลือก "บังคับปลดเครื่อง" '
                         // agent ร่าง — owner approval
                         'ระบบจะปิดเครื่องและส่งเรื่องไปยังหน้า "รอเจ้าของ"',
-                        style: TextStyle(fontSize: 13, height: 1.4),
+                        style: TextStyle(fontSize: 14.5, height: 1.4),
                       ),
                       InkWell(
                         onTap: _busy ? null : () => setState(() => _force = !_force),
@@ -1188,7 +939,7 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
                               const Expanded(
                                 child: Text(
                                   'ยืนยันบังคับปลดเครื่องแม้มีรายการค้าง',
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
                                 ),
                               ),
                             ],
@@ -1209,25 +960,10 @@ class _RetireDeviceDialogState extends State<_RetireDeviceDialog> {
 
               if (_errorMessage != null) ...[
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.error.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.error_outline, color: AppTones.of(context).danger, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: TextStyle(color: AppTones.of(context).danger, fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                Text(
+                _errorMessage!,
+                style: TextStyle(color: AppTones.of(context).danger),
+              ),
               ],
             ],
           ),

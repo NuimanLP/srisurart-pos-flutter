@@ -25,13 +25,7 @@ class LoginDialog extends StatelessWidget {
     return InstantKeyboardInset(child: AlertDialog(
       // Scrolls instead of overflowing on a short screen / under 2x–3x zoom.
       scrollable: true,
-      title: const Row(
-        children: [
-          Icon(Icons.lock_outline, color: AppColors.orange),
-          SizedBox(width: 8),
-          Flexible(child: Text('เข้าสู่ระบบ')),
-        ],
-      ),
+      title: const Text('เข้าสู่ระบบ'),
       content: SizedBox(
         width: 400,
         child: LoginForm(

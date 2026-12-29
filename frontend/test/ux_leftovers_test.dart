@@ -233,8 +233,8 @@ void main() {
           ),
     );
     expect(tester.takeException(), isNull);
-    for (final amount in ['฿925,430.75', '฿825,000.25', '฿100,000.25']) {
-      final f = find.text(amount);
+    Future<void> readable(String amount) async {
+      final f = find.textContaining(amount);
       expect(f, findsWidgets, reason: amount);
       for (var i = 0; i < f.evaluate().length; i++) {
         expect(
@@ -242,9 +242,24 @@ void main() {
           greaterThanOrEqualTo(12),
           reason: amount,
         );
-        expect(tester.getSize(f.at(i)).height, lessThan(26), reason: amount);
+        final p = tester.renderObject<RenderParagraph>(
+          find.descendant(of: f.at(i), matching: find.byType(RichText)),
+        );
+        expect(
+          p.size.height,
+          lessThan(p.text.style!.fontSize! * 2),
+          reason: '$amount on one line',
+        );
       }
     }
+
+    await readable('฿825,000.25');
+    await readable('฿100,000.25');
+    // What they bought in all is on their own page.
+    await tester.tap(find.textContaining('M001'));
+    await tester.pumpAndSettle();
+    await readable('฿925,430.75');
+    await readable('฿825,000.25');
   });
 
   void expect44(WidgetTester tester, Finder control, String reason) =>
@@ -289,8 +304,8 @@ void main() {
           .update(db.mechanics)
           .write(const MechanicsCompanion(creditBalance: Value(700))),
     );
-    expect44(tester, inkWell('ทั้งหมด (3)'), 'tab');
-    await tester.tap(find.text('M001'));
+    expect44(tester, inkWell('ทั้งหมด 3'), 'tab');
+    await tester.tap(find.textContaining('M001'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('รับชำระ'));
     await tester.pumpAndSettle();

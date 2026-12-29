@@ -1,11 +1,11 @@
 // QuotesScreen — ใบเสนอราคา (Quotes Manager).
 //
-// Flutter port of QuotesManager (pos/Quote.jsx). Lists saved quotes with a
-// status filter (ทั้งหมด / ยังใช้ได้ / หมดอายุ / แปลงแล้ว) + search by quote-no
-// or customer name, and per-row actions: convert (→ ขาย), edit (✎), duplicate
-// (⎘), preview (ดู), delete (🗑). Header tools: ⬇ CSV export (csvSafe) and
-// 🧹 ล้าง (purge old). Tapping a row or ดู opens the A4 quotation preview
-// (QuoteA4View) which carries its own print/convert affordances.
+// Flutter port of QuotesManager (pos/Quote.jsx). One page (ListPage): search by
+// quote-no or customer name, status filter (ทั้งหมด / ยังใช้ได้ / หมดอายุ /
+// แปลงแล้ว), CSV export (csvSafe) and ล้างเก่า (purge old). A row has ขาย (convert);
+// tapping it opens the quote beside the table with every action: convert, view
+// (the A4 quotation, QuoteA4View, with its own print/convert), edit, duplicate,
+// delete.
 //
 // Quotes NEVER touch stock — all reads/writes go through QuotesRepository.
 // Convert/edit hand the quote to the checkout cart via PendingQuoteCubit then
@@ -19,6 +19,7 @@ import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/csv_safe.dart';
 import '../../core/utils/file_export.dart';
 import '../../core/utils/money.dart';
@@ -27,17 +28,35 @@ import '../../data/repositories/quotes_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../domain/models/aggregates.dart';
 import '../blocs/pending_quote_cubit.dart';
-import '../widgets/app_card.dart';
+import '../widgets/app_button.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/instant_keyboard_inset.dart';
+import '../widgets/lazy_data_table.dart';
+import '../widgets/list_page.dart';
 import '../widgets/loading_view.dart';
+import '../widgets/page_controls.dart';
 import '../widgets/quote_a4_view.dart';
 import '../widgets/search_field.dart';
+import '../widgets/status_chip.dart';
 import '../widgets/sync_status_builder.dart';
 import '../widgets/thai_format.dart';
 
-enum _QuoteFilter { all, open, expired, converted }
+enum _QuoteFilter {
+  all('ทั้งหมด'),
+  open('ยังใช้ได้'),
+  expired('หมดอายุ'),
+  converted('แปลงแล้ว');
+
+  const _QuoteFilter(this.label);
+  final String label;
+}
+
+String _customerOf(QuoteRow q) =>
+    (q.customerName ?? '').isNotEmpty ? q.customerName! : 'ลูกค้าทั่วไป';
+
+/// Neither sold nor out of date.
+bool _canSell(QuoteRow q) => !q.isConverted && !q.isExpired;
 
 class QuotesScreen extends StatefulWidget {
   const QuotesScreen({super.key});
@@ -48,7 +67,8 @@ class QuotesScreen extends StatefulWidget {
 
 class _QuotesScreenState extends State<QuotesScreen> {
   _QuoteFilter _filter = _QuoteFilter.all;
-  String _search = '';
+  final _search = TextEditingController();
+  String? _selectedId;
   // Created in initState/_refresh — never inline in build.
   late Future<List<QuoteWithItems>> _quotesFuture;
 
@@ -56,6 +76,12 @@ class _QuotesScreenState extends State<QuotesScreen> {
   void initState() {
     super.initState();
     _quotesFuture = context.read<QuotesRepository>().getQuotes();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   void _refresh() => setState(() {
@@ -75,7 +101,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
   }
 
   List<QuoteWithItems> _applyFilter(List<QuoteWithItems> all) {
-    final s = _search.trim().toLowerCase();
+    final s = _search.text.trim().toLowerCase();
     return all.where((qi) {
       final q = qi.quote;
       if (!_inFilter(q, _filter)) return false;
@@ -326,7 +352,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
 
   void _snack(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    ScaffoldMessenger.of(context).showSnackBar(listSnackBar(context, msg));
   }
 
   /// A failed action shows the counter's Thai sentence — never a raw
@@ -356,516 +382,270 @@ class _QuotesScreenState extends State<QuotesScreen> {
                   ),
                 );
               }
-              final all = snap.data!;
-              final openValid = all
-                  .where((qi) => !qi.quote.isConverted && !qi.quote.isExpired)
-                  .toList();
-              final totalOpen = openValid.length;
-              final totalValue = openValid.fold<double>(
-                0,
-                (s, qi) => s + (qi.quote.total ?? 0),
-              );
-              final filtered = _applyFilter(all);
-
-              final header = _Header(
-                totalOpen: totalOpen,
-                totalValue: totalValue,
-                onExport: () => _handleExportCSV(all),
-                onPurge: _handlePurgeOld,
-                isDegraded: isDegraded,
-              );
-              final filterBar = _FilterBar(
-                filter: _filter,
-                counts: {
-                  for (final f in _QuoteFilter.values)
-                    f: all.where((qi) => _inFilter(qi.quote, f)).length,
-                },
-                onFilter: (f) => setState(() => _filter = f),
-                onSearch: (q) => setState(() => _search = q),
-              );
-              // Rows built once; the list is a sliver on short screens.
-              Widget row(int i) => _QuoteRow(
-                item: filtered[i],
-                expired: filtered[i].quote.isExpired,
-                converted: filtered[i].quote.isConverted,
-                onPreview: () =>
-                    _openPreview(filtered[i], isDegraded: isDegraded),
-                onConvert: () => _handleConvert(filtered[i]),
-                onEdit: () => _handleEdit(filtered[i]),
-                onDuplicate: () => _handleDuplicate(filtered[i].quote),
-                onDelete: () => _handleDelete(filtered[i].quote),
-                isDegraded: isDegraded,
-              );
-              final empty = EmptyState(
-                icon: Icons.request_quote_outlined,
-                message: all.isEmpty
-                    ? 'ยังไม่มีใบเสนอราคา · กดปุ่มในหน้าขายเพื่อบันทึก'
-                    : 'ไม่พบรายการ',
-              );
-
-              return LayoutBuilder(
-                builder: (context, c) {
-                  // Short screen (2x–3x zoom, phone landscape): header +
-                  // filters would leave no room for the list — scroll
-                  // them away with it instead of pinning them.
-                  if (c.maxHeight < 520) {
-                    return CustomScrollView(
-                      slivers: [
-                        SliverToBoxAdapter(child: header),
-                        SliverToBoxAdapter(child: filterBar),
-                        if (filtered.isEmpty)
-                          SliverFillRemaining(child: empty)
-                        else
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                            sliver: SliverList.separated(
-                              itemCount: filtered.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 8),
-                              itemBuilder: (_, i) => row(i),
-                            ),
-                          ),
-                      ],
-                    );
-                  }
-                  return Column(
-                    children: [
-                      header,
-                      filterBar,
-                      Expanded(
-                        child: filtered.isEmpty
-                            ? empty
-                            : ListView.separated(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  16,
-                                ),
-                                itemCount: filtered.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 8),
-                                itemBuilder: (_, i) => row(i),
-                              ),
-                      ),
-                    ],
-                  );
-                },
-              );
+              return _buildPage(snap.data!, isDegraded);
             },
           );
         },
       ),
     );
   }
-}
 
-// ── Header (title + open count/value + tool buttons) ──
-class _Header extends StatelessWidget {
-  final int totalOpen;
-  final double totalValue;
-  final VoidCallback onExport;
-  final VoidCallback onPurge;
-  final bool isDegraded;
-
-  const _Header({
-    required this.totalOpen,
-    required this.totalValue,
-    required this.onExport,
-    required this.onPurge,
-    this.isDegraded = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final title = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'ใบเสนอราคา',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+  Widget _buildPage(List<QuoteWithItems> all, bool isDegraded) {
+    final open = all.where((qi) => _canSell(qi.quote));
+    final value = open.fold<double>(0, (s, qi) => s + (qi.quote.total ?? 0));
+    final selected = all.where((qi) => qi.quote.id == _selectedId).firstOrNull;
+    void close() => setState(() => _selectedId = null);
+    return ListPage(
+      controls: PageControls(
+        search: SearchField(
+          hint: 'ค้นเลขที่ / ลูกค้า / ช่าง',
+          controller: _search,
+          onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 2),
-        Text(
-          '$totalOpen ใบยังไม่หมดอายุ · ${baht(totalValue)}',
-          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
-        ),
-      ],
-    );
-    final tools = [
-      OutlinedButton.icon(
-        onPressed: onExport,
-        icon: const Icon(Icons.download, size: 18),
-        label: const Text('CSV'),
-      ),
-      const SizedBox(width: 8),
-      OutlinedButton.icon(
-        onPressed: isDegraded ? null : onPurge,
-        icon: const Icon(Icons.cleaning_services_outlined, size: 18),
-        label: const Text('ล้างเก่า'),
-      ),
-    ];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: LayoutBuilder(
-        builder: (context, c) {
-          // Phone: the tool buttons go under the title instead of squeezing it.
-          if (c.maxWidth < 480) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                title,
-                const SizedBox(height: 8),
-                Row(children: tools),
-              ],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: title),
-              ...tools,
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-// ── Filter pills + search ──
-class _FilterBar extends StatelessWidget {
-  final _QuoteFilter filter;
-  final Map<_QuoteFilter, int> counts;
-  final ValueChanged<_QuoteFilter> onFilter;
-  final ValueChanged<String> onSearch;
-
-  const _FilterBar({
-    required this.filter,
-    required this.counts,
-    required this.onFilter,
-    required this.onSearch,
-  });
-
-  static const _labels = <_QuoteFilter, String>{
-    _QuoteFilter.all: 'ทั้งหมด',
-    _QuoteFilter.open: 'ยังใช้ได้',
-    _QuoteFilter.expired: 'หมดอายุ',
-    _QuoteFilter.converted: 'แปลงแล้ว',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: _labels.entries.map((e) {
-              final active = filter == e.key;
-              final fg = active
-                  ? Theme.of(context).colorScheme.onSecondaryContainer
-                  : AppTones.of(context).muted;
-              return ChoiceChip(
-                // The count sits in its own Text so the label stays findable
-                // as-is; it tells staff whether a filter is worth opening.
-                label: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(e.value),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${counts[e.key] ?? 0}',
-                      style: TextStyle(
-                        color: fg,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                selected: active,
-                showCheckmark: false,
-                labelStyle: TextStyle(color: fg, fontWeight: FontWeight.w700),
-                onSelected: (_) => onFilter(e.key),
-              );
-            }).toList(),
+        actions: [
+          PageChip(onTap: () => _handleExportCSV(all), child: const Text('CSV')),
+          PageChip(
+            onTap: isDegraded ? null : _handlePurgeOld,
+            child: const Text('ล้างเก่า'),
           ),
-          const SizedBox(height: 8),
-          SearchField(hint: 'ค้นเลขที่ / ลูกค้า / ช่าง', onChanged: onSearch),
         ],
       ),
+      filters: FilterRow(
+        chips: [
+          for (final f in _QuoteFilter.values)
+            PageChip(
+              selected: _filter == f,
+              onTap: () => setState(() => _filter = f),
+              child: Text(
+                '${f.label} ${thaiInt(all.where((qi) => _inFilter(qi.quote, f)).length)}',
+              ),
+            ),
+        ],
+        summary: Text(
+          '${thaiInt(open.length)} ใบยังไม่หมดอายุ · ${baht(value)}',
+          style: AppType.name,
+        ),
+      ),
+      list: _table(
+        _applyFilter(all),
+        isDegraded,
+        EmptyState(
+          icon: Icons.request_quote_outlined,
+          message: all.isEmpty
+              ? 'ยังไม่มีใบเสนอราคา · กดปุ่มในหน้าขายเพื่อบันทึก'
+              : 'ไม่พบรายการ',
+        ),
+      ),
+      detail: selected == null
+          ? null
+          : _QuoteDetail(
+              item: selected,
+              isDegraded: isDegraded,
+              onClose: close,
+              onPreview: () => _openPreview(selected, isDegraded: isDegraded),
+              onConvert: () => _handleConvert(selected),
+              onEdit: () => _handleEdit(selected),
+              onDuplicate: () => _handleDuplicate(selected.quote),
+              onDelete: () => _handleDelete(selected.quote),
+            ),
+      onCloseDetail: close,
+    );
+  }
+
+  Widget _table(List<QuoteWithItems> rows, bool isDegraded, Widget empty) {
+    bool full(double width) => width >= 900;
+    // The open quote has the button too: one at a time.
+    bool sell(double width) => width >= 560 && _selectedId == null;
+    return SheetTable(
+      empty: empty,
+      columns: (width) => [
+        if (full(width))
+          DataColumn(
+            label: const Text('วันที่'), // agent ร่าง — owner approval
+            columnWidth: lazyColumnWidth(context, 116),
+          ),
+        const DataColumn(
+          label: Text('ลูกค้า'),
+          columnWidth: FlexColumnWidth(),
+        ),
+        if (full(width))
+          DataColumn(
+            label: const Text('สถานะ'), // agent ร่าง — owner approval
+            columnWidth: lazyColumnWidth(context, 150),
+          ),
+        DataColumn(
+          label: const Text('รวม'),
+          numeric: true,
+          columnWidth: lazyColumnWidth(context, 146),
+        ),
+        if (sell(width))
+          DataColumn(
+            label: const SizedBox.shrink(),
+            columnWidth: lazyColumnWidth(context, 104),
+          ),
+      ],
+      rowCount: rows.length,
+      row: (i, width) {
+        final qi = rows[i];
+        final q = qi.quote;
+        return DataRow(
+          selected: q.id == _selectedId,
+          onSelectChanged: (_) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            setState(() => _selectedId = q.id);
+          },
+          cells: [
+            if (full(width))
+              DataCell(Text(thaiDate(q.date), style: AppType.second)),
+            DataCell(
+              NameCell(
+                _customerOf(q),
+                second: [
+                  q.quoteNo,
+                  '${qi.items.length} รายการ',
+                  if (!full(width)) thaiDate(q.date),
+                ].join(' · '),
+                secondLines: full(width) ? 1 : 2,
+                marks: [if (!full(width)) _statusOf(q)],
+              ),
+            ),
+            if (full(width)) DataCell(_statusOf(q)),
+            DataCell(AmountCell(baht(q.total ?? 0))),
+            if (sell(width))
+              DataCell(
+                _canSell(q)
+                    ? AppButton.secondary(
+                        label: 'ขาย', // agent ร่าง — owner approval
+                        fullWidth: true,
+                        onPressed: isDegraded ? null : () => _handleConvert(qi),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+          ],
+        );
+      },
     );
   }
 }
 
-// ── One quote row ──
-class _QuoteRow extends StatelessWidget {
-  final QuoteWithItems item;
-  final bool expired;
-  final bool converted;
-  final VoidCallback onPreview;
-  final VoidCallback onConvert;
-  final VoidCallback onEdit;
-  final VoidCallback onDuplicate;
-  final VoidCallback onDelete;
-  final bool isDegraded;
+Widget _statusOf(QuoteRow q) {
+  if (q.isConverted) {
+    return const StatusChip('แปลงแล้ว', tone: StatusTone.success);
+  }
+  if (q.isExpired) return const StatusChip('หมดอายุ', tone: StatusTone.danger);
+  final days =
+      (q.validUntil.difference(DateTime.now()).inMilliseconds / 86400000)
+          .round();
+  // Same label; the colour alone warns that the quote is about to lapse.
+  return StatusChip(
+    'ยังใช้ได้ $days วัน',
+    tone: days <= 3 ? StatusTone.warning : StatusTone.neutral,
+  );
+}
 
-  const _QuoteRow({
+/// The quote and all that can be done with it.
+class _QuoteDetail extends StatelessWidget {
+  const _QuoteDetail({
     required this.item,
-    required this.expired,
-    required this.converted,
+    required this.isDegraded,
+    required this.onClose,
     required this.onPreview,
     required this.onConvert,
     required this.onEdit,
     required this.onDuplicate,
     required this.onDelete,
-    this.isDegraded = false,
   });
+
+  final QuoteWithItems item;
+  final bool isDegraded;
+  final VoidCallback onClose;
+  final VoidCallback onPreview;
+  final VoidCallback onConvert;
+  final VoidCallback onEdit;
+  final VoidCallback onDuplicate;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final q = item.quote;
-    final validDays = expired
-        ? 0
-        : (q.validUntil.difference(DateTime.now()).inMilliseconds / 86400000)
-              .round()
-              .clamp(0, 1 << 31);
-    final customer = (q.customerName != null && q.customerName!.isNotEmpty)
-        ? q.customerName!
-        : 'ลูกค้าทั่วไป';
+    Widget button(String label, VoidCallback? onTap, {String? tip}) {
+      final b = AppButton.secondary(
+        label: label,
+        fullWidth: true,
+        onPressed: onTap,
+      );
+      return Expanded(child: tip == null ? b : Tooltip(message: tip, child: b));
+    }
 
-    final info = InkWell(
-      onTap: onPreview,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Flexible(
-                child: Text(
-                  q.quoteNo,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: AppTones.of(context).muted,
-                    fontFamily: 'monospace',
-                  ),
+    return SidePane(
+      title: _customerOf(q),
+      subtitle: '${q.quoteNo} · ${thaiDate(q.date)}',
+      onClose: onClose,
+      child: PaneBody(
+        key: ValueKey(q.id),
+        footer: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if ((q.discount ?? 0) > 0) ...[
+              PaneRow('ยอดรวม', baht(q.subtotal ?? 0)),
+              PaneRow('ส่วนลด', '-${baht(q.discount!)}'),
+            ],
+            PaneTotal('รวมทั้งสิ้น', baht(q.total ?? 0)),
+            const SizedBox(height: 10),
+            if (_canSell(q)) ...[
+              SizedBox(
+                height: MediaQuery.textScalerOf(context).scale(60),
+                child: AppButton(
+                  label: 'แปลงเป็นการขาย',
+                  fullWidth: true,
+                  onPressed: isDegraded ? null : onConvert,
                 ),
               ),
-              const SizedBox(width: 8),
-              _tag(context, converted, expired, validDays),
+              const SizedBox(height: 8),
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            customer,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            '${item.items.length} รายการ · ${thaiDate(q.date)}',
-            style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
-          ),
-        ],
-      ),
-    );
-    final amount = Text(
-      baht(q.total ?? 0),
-      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-    );
-    final actions = Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (!converted && !expired)
-          _actionBtn(
-            'ขาย', // agent ร่าง — owner approval
-            AppTones.of(context).action,
-            isDegraded ? null : onConvert,
-            onFill: AppTones.of(context).onAction,
-            tooltip: 'แปลงเป็นการขาย',
-          ),
-        if (!converted)
-          _iconBtn(
-            Icons.edit,
-            AppTones.of(context).muted,
-            isDegraded ? null : onEdit,
-            'แก้ไข (ลบของเก่า ใส่ตะกร้า)',
-          ),
-        _iconBtn(
-          Icons.copy,
-          AppTones.of(context).muted,
-          isDegraded ? null : onDuplicate,
-          'ทำซ้ำ (ต่ออายุใหม่)',
-        ),
-        _actionBtn('ดู', AppTones.of(context).muted, onPreview),
-        // #27 Q2 (owner, 2026-10-03): a converted quote is the record
-        // a bill was sold from — the server refuses to delete it.
-        if (!converted)
-          _iconBtn(
-            Icons.delete_outline,
-            AppTones.of(context).danger,
-            isDegraded ? null : onDelete,
-            'ลบ',
-          ),
-      ],
-    );
-
-    return AppCard(
-      padding: const EdgeInsets.all(12),
-      child: LayoutBuilder(
-        builder: (context, c) {
-          // Phone / zoomed: a 5-button cluster beside the text starves the
-          // quote number and customer — put the actions on their own row.
-          if (c.maxWidth < 560) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            Row(
+              spacing: 8,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: info),
-                    const SizedBox(width: 12),
-                    amount,
-                  ],
+                button('ดู', onPreview),
+                if (!q.isConverted)
+                  button(
+                    'แก้ไข',
+                    isDegraded ? null : onEdit,
+                    tip: 'แก้ไข (ลบของเก่า ใส่ตะกร้า)',
+                  ),
+                button(
+                  'ทำซ้ำ',
+                  isDegraded ? null : onDuplicate,
+                  tip: 'ทำซ้ำ (ต่ออายุใหม่)',
                 ),
-                const SizedBox(height: 10),
-                Align(alignment: Alignment.centerRight, child: actions),
               ],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: info),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [amount, const SizedBox(height: 6), actions],
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _tag(BuildContext context, bool converted, bool expired, int validDays) {
-    if (converted) {
-      return _pill(
-        'แปลงแล้ว',
-        AppTones.of(context).success,
-        icon: Icons.check,
-      );
-    }
-    if (expired) {
-      return _pill(
-        'หมดอายุ',
-        AppTones.of(context).danger,
-        icon: Icons.timer_off_outlined,
-      );
-    }
-    // Same label; the colour alone warns that the quote is about to lapse.
-    return _pill(
-      'ยังใช้ได้ $validDays วัน',
-      validDays <= 3
-          ? AppTones.of(context).warning
-          : AppTones.of(context).muted,
-      icon: Icons.schedule,
-    );
-  }
-
-  Widget _pill(
-    String label,
-    Color color, {
-    required IconData icon,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 3),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: color,
             ),
-          ),
+            // #27 Q2 (owner, 2026-10-03): a converted quote is the record a bill
+            // was sold from — the server refuses to delete it.
+            if (!q.isConverted)
+              TextButton(
+                onPressed: isDegraded ? null : onDelete,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTones.of(context).danger,
+                  minimumSize: const Size(48, 48),
+                ),
+                child: const Text('ลบใบเสนอราคา'),
+              ),
+          ],
+        ),
+        children: [
+          Align(alignment: Alignment.centerLeft, child: _statusOf(q)),
+          for (final (i, it) in item.items.indexed) ...[
+            if (i > 0) const Divider(),
+            PaneLine(
+              it.name,
+              amount: baht(it.qty * it.price),
+              under: [
+                Text('${it.qty} x ${baht(it.price)}', style: AppType.second),
+              ],
+            ),
+          ],
         ],
-      ),
-    );
-  }
-
-  Widget _actionBtn(
-    String label,
-    Color color,
-    VoidCallback? onTap, {
-    Color? onFill, // set = a filled button
-    String? tooltip,
-  }) {
-    final btn = InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(5),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: onFill != null ? color : color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(5),
-          border: onFill != null
-              ? null
-              : Border.all(color: color.withValues(alpha: 0.45)),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: onFill ?? color,
-          ),
-        ),
-      ),
-    );
-    return tooltip != null ? Tooltip(message: tooltip, child: btn) : btn;
-  }
-
-  Widget _iconBtn(
-    IconData icon,
-    Color color,
-    VoidCallback? onTap,
-    String tooltip,
-  ) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(5),
-        child: Container(
-          width: 48,
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(color: color.withValues(alpha: 0.45)),
-          ),
-          child: Icon(icon, size: 20, color: color),
-        ),
       ),
     );
   }
