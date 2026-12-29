@@ -110,6 +110,7 @@ class TillServer {
   http.Response _do(String what, Map<String, dynamic> body) => switch (what) {
     'sales' || 'sale.create' => _sell(body, pushed: what == 'sale.create'),
     'returns' || 'return.create' => _takeBack(body),
+    'credit_payment.create' => _pay(body['mechanicId'], body),
     'sale.void_offline' => _void(bills[body['saleId']]!),
     _ => switch (what.split('/')) {
       ['products', final id, 'adjust-stock'] => _count(id, body),

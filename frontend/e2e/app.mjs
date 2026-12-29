@@ -132,7 +132,7 @@ export async function tryToPay(page) {
 }
 export const seeSold = (page, timeout) => see(page, /ขายสำเร็จ/, timeout);
 export async function nextBill(page) {
-  await button(page, 'ปิด').click();
+  await button(page, 'บิลต่อไป').click();
   await see(page, /ยังไม่มีสินค้า/);
 }
 export async function discount(page, baht) {
@@ -158,7 +158,7 @@ export async function returnOnePiece(page) {
   const box = await bill.boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await see(page, 'คืนเงินทั้งสิ้น');
-  await page.getByRole('button', { name: '+', exact: true }).first().click();
+  await page.getByRole('button', { name: 'เพิ่มจำนวน' }).first().click();
   await button(page, /^คืน 1 รายการ/).click();
   await button(page, 'ตกลง').click();
 }

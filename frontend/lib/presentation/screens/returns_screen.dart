@@ -1044,6 +1044,8 @@ class _StepBtn extends StatelessWidget {
       onPressed: enabled ? onTap : null,
       icon: Text(
         label,
+        // agent ร่าง — owner approval
+        semanticsLabel: label == '+' ? 'เพิ่มจำนวน' : 'ลดจำนวน',
         style: const TextStyle(fontSize: 22, height: 1, inherit: true),
       ),
     );
@@ -1164,7 +1166,7 @@ class _CreditNoteDialog extends StatelessWidget {
                 child: Container(
                   color: Colors.white,
                   padding: const EdgeInsets.all(20),
-                  child: DefaultTextStyle(
+                  child: DefaultTextStyle.merge(
                     style: const TextStyle(color: Colors.black, fontSize: 12),
                     child: _cnBody(r),
                   ),

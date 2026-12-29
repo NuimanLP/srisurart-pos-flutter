@@ -1247,6 +1247,7 @@ class _PayCreditDialog extends StatefulWidget {
 }
 
 class _PayCreditDialogState extends State<_PayCreditDialog> {
+  final _action = Object();
   late final TextEditingController _amount;
   String _method = 'เงินสด';
   final TextEditingController _note = TextEditingController();
@@ -1321,6 +1322,7 @@ class _PayCreditDialogState extends State<_PayCreditDialog> {
       note: combinedNote,
       paymentMethod: _method,
       allowOverpayment: allow,
+      action: _action,
     );
     try {
       try {

@@ -360,6 +360,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
     required String paymentMethod,
     String? note,
     bool allowOverpayment = false,
+    Object? action,
   }) async {
     if (!writesToServer) {
       return super.addCreditPayment(
@@ -392,7 +393,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
       wireAmt,
       paymentMethod,
       note,
-    ]));
+    ]), action: action);
     // Bodies of attempts that were closed or expired are dropped here, so the
     // map holds at most the payments still parked.
     _parkedPaymentBodies.removeWhere((id, _) => !_pendingPayments.isParked(id));

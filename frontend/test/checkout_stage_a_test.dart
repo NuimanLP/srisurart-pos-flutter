@@ -227,7 +227,7 @@ void main() {
         await confirmPayment(tester);
         await Future<void>.delayed(const Duration(milliseconds: 200));
         await settle(tester);
-        await tester.tap(find.text(api ? 'ไว้ทีหลัง' : 'ปิด'));
+        await tester.tap(find.text(api ? 'ไว้ทีหลัง' : 'บิลต่อไป'));
         await settle(tester);
         expect(tester.takeException(), isNull);
         // Put off, the unclear bill waits behind its banner, not in the cart.
