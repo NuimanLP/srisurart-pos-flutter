@@ -19,6 +19,7 @@ import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/stock_tasks.dart';
 
 /// The add-product form's category Row overflows a few px in the test font
 /// (pre-existing, see ipad_stock_entry_test.dart). Anything else fails.
@@ -303,7 +304,7 @@ void main() {
     await _tap(tester, find.text('ยกเลิก'));
     await tester.enterText(find.byType(TextField).first, 'EDIT-1');
     await _settle(tester);
-    await _tap(tester, find.text('Edit me'));
+    await _tap(tester, find.text('แก้ฉัน'));
     expect(find.text('แก้ไขสินค้า'), findsOneWidget);
   }
 
@@ -356,12 +357,13 @@ void main() {
     expect((await saved(db, 'EDIT-1'))!.brand, 'NGK');
   });
 
-  formTest('the price calculator tab gives no verdict without a cost', (
+  formTest('the price calculator gives no verdict without a cost', (
     tester,
     db,
   ) async {
     await _tap(tester, find.text('ยกเลิก'));
-    await _tap(tester, find.textContaining('คำนวณราคา').first);
+    await tapStockTask(tester, find.text('คำนวณราคา'));
+    await _settle(tester);
     final inputs = find.byType(TextField);
     await tester.enterText(inputs.at(2), '107');
     await _settle(tester);

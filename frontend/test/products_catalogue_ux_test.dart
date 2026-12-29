@@ -22,6 +22,8 @@ import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
+import 'support/stock_tasks.dart';
+
 void main() {
   setUpAll(() {
     SharedPreferences.setMockInitialValues({});
@@ -156,10 +158,7 @@ void main() {
       Object? caught;
       await tester.runAsync(() async {
         await pumpScreen(tester, db, zoom: zoom);
-        final tab = find.text('ซัพพลายเออร์');
-        await tester.ensureVisible(tab);
-        await tester.pumpAndSettle();
-        await tester.tap(tab);
+        await tapStockTask(tester, find.text('ซัพพลายเออร์'));
         for (var i = 0; i < 3; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 50));
           await tester.pumpAndSettle(const Duration(milliseconds: 100));
@@ -181,7 +180,7 @@ void main() {
     await tester.runAsync(() async {
       await pumpScreen(tester, db);
       final total = (await ProductsRepository(db).getAll()).length;
-      await tester.tap(find.text('พิมพ์ป้าย'));
+      await tapStockTask(tester, find.text('พิมพ์ป้าย'));
       await tester.pumpAndSettle();
       expect(find.text('เลือกทั้งหมด'), findsOneWidget);
       await tester.enterText(

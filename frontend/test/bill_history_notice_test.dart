@@ -28,6 +28,7 @@ import 'package:srisurart_pos/presentation/widgets/sales_tax_report_section.dart
 
 import 'support/fake_history_server.dart';
 import 'support/fake_sync_facade.dart';
+import 'support/stock_tasks.dart';
 
 class _BackOffice extends Cubit<AuthState> implements AuthCubit {
   _BackOffice() : super(
@@ -362,7 +363,7 @@ void main() {
 
   testWidgets('stock report tab: warns, then shows the bills', (tester) async {
     await show(tester, const ProductsScreen());
-    await tester.tap(find.text('รายงานสต็อก'));
+    await tapStockTask(tester, find.text('รายงานสต็อก'));
     await settle(tester);
     await settle(tester);
     await tester.tap(find.text('กำไรเดือนนี้'));
