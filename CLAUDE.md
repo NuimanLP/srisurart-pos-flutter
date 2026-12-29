@@ -128,10 +128,10 @@ frontend/
                                  (ADR-0010). Opt-in: --dart-define=USE_API_WRITES=true
     domain/models/aggregates.dart  ← SaleWithItems/… read aggregates + input DTOs (SaleInput…)
     presentation/
-      repositories/repository_providers.dart ← flutter_bloc RepositoryProvider tree (26 entries:
-                                 22 repos incl. AuthRepository, PaymentAccountsRepository and BillsRepository, +
+      repositories/repository_providers.dart ← flutter_bloc RepositoryProvider tree (27 entries:
+                                 23 repos incl. AuthRepository, PaymentAccountsRepository and BillsRepository, +
                                  ApiClient/BootstrapService/DocCounterSeeder/SyncFacade) — recounted
-                                 2026-12-26; `useApi` swaps in the #56 API repos
+                                 2026-12-29; `useApi` swaps in the #56 API repos
       blocs/                    ← Cubits (ThemeMode, FontScale, UiZoom, PendingQuote, Cart, ReviewCount)
       screens/                  ← 15 screen files; the menu groups them into 5 places + ตั้งค่า
                                  (widgets/place_nav.dart, CONTRACT §5)
