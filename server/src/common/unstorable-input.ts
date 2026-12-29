@@ -46,7 +46,7 @@ export function refusedForGood(err: unknown): boolean {
  * note, a queued op) it is dropped: the sale counts, the stray character does not.
  */
 export function withoutNul<T>(value: T): T {
-  if (typeof value === 'string') return value.replaceAll('\0', '') as T;
+  if (typeof value === 'string') return value.replace(/\0/g, '') as T;
   if (Array.isArray(value)) return value.map(withoutNul) as T;
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutNul(v)])) as T;
