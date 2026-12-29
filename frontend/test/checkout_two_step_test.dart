@@ -242,7 +242,7 @@ void main() {
       expect(receipt.cashReceived, p.price.ceil() + 7);
       expect(receipt.change, round2(p.price.ceil() + 7 - p.price));
       expect(e.cart.state, isEmpty);
-      await tester.tap(find.text('ปิด'));
+      await tester.tap(find.text('บิลต่อไป'));
       await settle(tester);
       expect(find.byType(PaymentStep), findsNothing);
       final after = await ProductsRepository(e.db).getAll();
@@ -347,7 +347,7 @@ void main() {
         await tester.enterText(checkoutSearch, 'NOPE-1');
         await tester.testTextInput.receiveAction(TextInputAction.search);
         await settle(tester);
-        expect(find.text('ไม่พบรหัส: NOPE-1'), findsOneWidget);
+        expect(find.textContaining('ไม่พบรหัส: NOPE-1'), findsOneWidget);
       },
     );
   });
@@ -473,7 +473,7 @@ void main() {
         );
 
         await scan(tester, 'NOPE-99');
-        expect(find.text('ไม่พบรหัส: NOPE-99'), findsOneWidget);
+        expect(find.textContaining('ไม่พบรหัส: NOPE-99'), findsOneWidget);
         expect(step(tester).cashText, cash);
         expect(e.sales.inputs, isEmpty);
       });
@@ -692,7 +692,7 @@ void main() {
 
       await scan(tester, c.partNo);
       expect(find.byType(ReceiptView), findsOneWidget); // still open
-      await tester.tap(find.text('ปิด'));
+      await tester.tap(find.text('บิลต่อไป'));
       await settle(tester);
       expect(bill(e), [(b.id, 1), (c.id, 1)]);
       expect(e.sales.inputs.single.items.single.productId, a.id);
@@ -824,8 +824,8 @@ void main() {
         }
         expect(find.byType(PaymentStep), findsNothing);
         await typeKeys(tester, '${b.partNo.substring(cut)}\n', gap: scannerGap);
-        await waitFor(tester, find.text('ปิด'));
-        await tester.tap(find.text('ปิด'));
+        await waitFor(tester, find.text('บิลต่อไป'));
+        await tester.tap(find.text('บิลต่อไป'));
         await settle(tester);
         expect(bill(e), [(b.id, 1)]);
         expect(typed(tester), '');

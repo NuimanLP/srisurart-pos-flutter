@@ -186,20 +186,20 @@ describe('document numbers (e2e)', () => {
         docNumber: `RC07-${period}-0050`,
       });
 
-      // 2. Client records a lower number 0020 -> last_no stays 50 (GREATEST)
-      await issuer.recordClientDocNumber(qr.manager, {
-        tenantId: TENANT,
-        deviceId: fixture.posDeviceId,
-        docType: 'receipt',
-        docNumber: `RC07-${period}-0020`,
-      });
-
-      // 3. Client records a higher number 0085 -> last_no becomes 85
+      // 2. Client records a higher number 0085 -> last_no becomes 85
       await issuer.recordClientDocNumber(qr.manager, {
         tenantId: TENANT,
         deviceId: fixture.posDeviceId,
         docType: 'receipt',
         docNumber: `RC07-${period}-0085`,
+      });
+
+      // 3. Client records a lower number 0020 -> last_no stays 85 (GREATEST)
+      await issuer.recordClientDocNumber(qr.manager, {
+        tenantId: TENANT,
+        deviceId: fixture.posDeviceId,
+        docType: 'receipt',
+        docNumber: `RC07-${period}-0020`,
       });
 
       await qr.commitTransaction();

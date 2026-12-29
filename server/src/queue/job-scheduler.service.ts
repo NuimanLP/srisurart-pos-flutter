@@ -4,8 +4,11 @@ import type { Queue } from 'bullmq';
 import type { Logger } from 'pino';
 import { LOGGER } from '../infra/logger.provider.js';
 import {
+  BOOKS_CHECK_SCHEDULE,
+  BOOKS_CHECK_SCHEDULER_ID,
   IDEM_CLEANUP_INTERVAL_MS,
   IDEM_CLEANUP_SCHEDULER_ID,
+  JOB_BOOKS_CHECK,
   JOB_IDEM_CLEANUP,
   QUEUE_MAINTENANCE,
 } from './queue.constants.js';
@@ -52,5 +55,12 @@ export class JobSchedulerService implements OnApplicationBootstrap {
       { schedulerId: IDEM_CLEANUP_SCHEDULER_ID, everyMs: IDEM_CLEANUP_INTERVAL_MS },
       'idem.cleanup job scheduler registered',
     );
+
+    await this.maintenanceQueue.upsertJobScheduler(BOOKS_CHECK_SCHEDULER_ID, BOOKS_CHECK_SCHEDULE, {
+      name: JOB_BOOKS_CHECK,
+    });
+    // And once now: a release or a restore is when the books are most likely to change, and before
+    // the first night there would be no result to watch.
+    await this.maintenanceQueue.add(JOB_BOOKS_CHECK, {});
   }
 }

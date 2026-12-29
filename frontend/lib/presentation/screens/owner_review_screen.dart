@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
 import '../../core/theme/app_type.dart';
+import '../../core/utils/money.dart';
 import '../../data/repositories/review_items_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../../domain/models/review_item.dart';
@@ -328,6 +329,7 @@ class _RejectedAndStuckTab extends StatelessWidget {
                     const JsonEncoder.withIndent('  ').convert(op.payload),
                     style: const TextStyle(
                       fontFamily: 'monospace',
+                      fontFamilyFallback: ['Sarabun'],
                       fontSize: 14,
                     ),
                   ),
@@ -447,12 +449,31 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
     ReviewItemKind.creditOverride ||
     ReviewItemKind.shiftUncounted ||
     ReviewItemKind.deviceForceRetired ||
+    ReviewItemKind.creditNotDeducted ||
     ReviewItemKind.quoteConflict => StatusTone.warning,
     ReviewItemKind.productCreated => StatusTone.success,
     ReviewItemKind.dateFlag ||
     ReviewItemKind.receiptRenumbered ||
     ReviewItemKind.unknown => StatusTone.neutral,
   };
+
+  /// What is known of [item]; the raw fields where nobody has named them yet.
+  static List<(String, String)> _facts(ReviewItem item) {
+    final d = item.details;
+    if (item.kind != ReviewItemKind.creditNotDeducted) {
+      return [for (final e in d.entries) (e.key, e.value?.toString() ?? '-')];
+    }
+    String money(Object? v) => baht2(double.tryParse('$v') ?? 0);
+    // agent ร่าง — owner approval
+    return [
+      ('บิล', '${d['receiptNo'] ?? '-'}'),
+      d['cnNo'] == null
+          ? ('ยกเลิกบิล', money(d['amount']))
+          : ('ใบลดหนี้', '${d['cnNo']} ${money(d['amount'])}'),
+      ('ช่าง', '${d['mechanicName'] ?? '-'}'),
+      ('หักไม่ได้ ต้องคืนเงินให้ช่าง', money(d['notDeducted'])),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -521,16 +542,17 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
           return _ItemSheet(
             head: [
               StatusChip(item.kind.labelTh, tone: _kindTone(item.kind)),
-              Text('อ้างอิง: ${item.refId}', style: AppType.name),
+              if (item.kind != ReviewItemKind.creditNotDeducted)
+                Text('อ้างอิง: ${item.refId}', style: AppType.name),
               Text(dateFormat.format(item.createdAt), style: muted),
             ],
             body: [
-              for (final entry in item.details.entries)
+              for (final (label, value) in _facts(item))
                 Text.rich(
                   TextSpan(
                     children: [
-                      TextSpan(text: '${entry.key}: ', style: muted),
-                      TextSpan(text: entry.value?.toString() ?? '-'),
+                      TextSpan(text: '$label: ', style: muted),
+                      TextSpan(text: value),
                     ],
                   ),
                 ),

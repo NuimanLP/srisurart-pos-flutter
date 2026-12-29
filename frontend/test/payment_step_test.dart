@@ -500,7 +500,7 @@ void main() {
     await tester.pump();
     expect(find.text('ช่างเต่า'), findsOneWidget);
     expect(find.text('฿705'), findsOneWidget);
-    expect(find.text('⚠ เกินวงเงินเครดิต!'), findsNothing);
+    expect(find.text('เกินวงเงินเครดิต!'), findsNothing);
     expect(label(tester), 'ลงเครดิตช่าง ฿205');
     expect(ready(tester), isTrue);
 
@@ -515,7 +515,7 @@ void main() {
         method: PaymentMethod.credit,
       ),
     );
-    expect(find.text('⚠ เกินวงเงินเครดิต!'), findsOneWidget);
+    expect(find.text('เกินวงเงินเครดิต!'), findsOneWidget);
     await tester.tap(confirm);
     expect(key2.currentState!.confirmed, 1);
   });

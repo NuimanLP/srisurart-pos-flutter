@@ -33,7 +33,9 @@ name: Deploy (demo)
 #   * The workflow reads no secrets: /opt/pos/.env is placed by provision.yml, which a person runs.
 
 on:
-  workflow_run:
+  # The attack behind this rule needs the run to use code or artifacts of an untrusted run. `resolve` takes only
+  # a SHA, from a push run on main of this repository, and every step runs the code of main itself.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     # Both release images must exist for one SHA. Each CI workflow's completion fires this once;
     # the first normally finds only its own image and ends quietly, the second deploys (07 §6.1).
     workflows: ["Server CI", "Flutter CI"]
@@ -54,6 +56,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # A stalled download gives up after a minute and actions/checkout tries again (see server.yml).
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
 jobs:
   resolve:
     name: resolve release
@@ -61,6 +68,9 @@ jobs:
     # going to deploy never reaches the self-hosted runner or the `deploy-demo` concurrency slot.
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # did both CI workflows pass?
     if: >-
       github.repository == 'NuimanLP/srisurart-pos-flutter' && (
         (github.event_name == 'workflow_run'
@@ -73,7 +83,7 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
       images_ready: ${{ steps.images.outputs.images_ready }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -138,7 +148,18 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           SHA: ${{ steps.sha.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Images alone do not say the commit is good: the other workflow may be red, or still running.
+          if [[ "$EVENT" == "workflow_run" ]]; then
+            green=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&branch=main&event=push" \
+              --jq '[.workflow_runs[] | select(.conclusion == "success") | .name | select(. == "Server CI" or . == "Flutter CI")] | unique | length')
+            if [[ "$green" != 2 ]]; then
+              echo "::notice::Not deploying $SHA: Server CI and Flutter CI are not both green for it. The one that turns green last triggers the deploy."
+              echo "images_ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           rc=0
           deploy/scripts/verify-ghcr-tags.sh "$SHA" || rc=$?
           if [[ "$rc" == 0 ]]; then

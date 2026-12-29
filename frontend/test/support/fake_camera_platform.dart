@@ -108,6 +108,12 @@ class FakeCameraPlatform extends CameraPlatform {
   }
 
   @override
+  Future<void> pausePreview(int cameraId) async {}
+
+  @override
+  Future<void> resumePreview(int cameraId) async {}
+
+  @override
   Future<void> dispose(int cameraId) async {
     disposed.add(cameraId);
   }

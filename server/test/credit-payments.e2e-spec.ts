@@ -59,6 +59,13 @@ describe('POST /mechanics/:id/credit-payments (e2e)', () => {
     return rows[0].credit_balance;
   };
 
+  const auditActions = async () =>
+    (
+      (await admin.query(`SELECT action FROM audit_log WHERE tenant_id = $1::uuid ORDER BY id`, [
+        TENANT,
+      ])) as { action: string }[]
+    ).map((r) => r.action);
+
   const paymentRows = async () =>
     (await admin.query(
       `SELECT id, receipt_no, amount, payment_method, note, shift_id
@@ -265,11 +272,7 @@ describe('POST /mechanics/:id/credit-payments (e2e)', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.data.mechanicCreditBalanceAfter).toBe('0.00');
-    const audit = await admin.query(
-      `SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = $1::uuid`,
-      [TENANT],
-    );
-    expect(audit[0].n).toBe(0);
+    expect(await auditActions()).toEqual(['mechanic.credit_payment']);
   });
 
   it('two tills settling the same tab at once cannot both overpay it', async () => {
@@ -442,14 +445,14 @@ describe('POST /mechanics/:id/credit-payments (e2e)', () => {
 
   it('a client id that names a different payment is refused', async () => {
     await pay({ id: testId('cp-client-2'), amount: '500.00', paymentMethod: 'เงินสด' });
-    const clash = await pay({
-      id: testId('cp-client-2'),
-      amount: '700.00',
-      paymentMethod: 'เงินสด',
-    });
-
-    expect(clash.status).toBe(409);
-    expect(clash.body.error.code).toBe('CREDIT_PAYMENT_ID_REUSED');
+    for (const other of [
+      { amount: '700.00', paymentMethod: 'เงินสด' },
+      { amount: '500.00', paymentMethod: 'โอน/QR' },
+    ]) {
+      const clash = await pay({ id: testId('cp-client-2'), ...other });
+      expect(clash.status).toBe(409);
+      expect(clash.body.error.code).toBe('CREDIT_PAYMENT_ID_REUSED');
+    }
     expect(await paymentRows()).toHaveLength(1);
     expect(await balanceOf()).toBe('2500.00');
   });
@@ -479,7 +482,7 @@ describe('POST /mechanics/:id/credit-payments (e2e)', () => {
     expect(other[0].credit_balance).toBe('1000.00');
   });
 
-  it('the flag on a payment under the tab records nothing', async () => {
+  it('the flag on a payment under the tab is not recorded as an overpayment', async () => {
     const res = await pay({
       amount: '100.00',
       paymentMethod: 'เงินสด',
@@ -487,11 +490,7 @@ describe('POST /mechanics/:id/credit-payments (e2e)', () => {
     });
 
     expect(res.status).toBe(201);
-    const audit = await admin.query(
-      `SELECT count(*)::int AS n FROM audit_log WHERE tenant_id = $1::uuid`,
-      [TENANT],
-    );
-    expect(audit[0].n).toBe(0);
+    expect(await auditActions()).toEqual(['mechanic.credit_payment']);
   });
 
   // ── AC5 ──────────────────────────────────────────────────────────────────────

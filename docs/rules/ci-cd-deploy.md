@@ -5,25 +5,84 @@
 
 **CI/CD (`.github/workflows/`, `deploy/`):**
 - Both `flutter.yml` and `server.yml` trigger on every PR (any base) and on push to `main` **and
-  `develop`** (develop added 2026-10-07, so develop's head always has a full CI result); a `changes`
-  job gates each workflow's own jobs internally so a `server/`-only PR still runs (and
+  `develop`** (develop added 2026-10-07); a `changes`
+  job plans each workflow's own jobs internally (`ci-plan.sh`, below) so a `server/`-only PR still runs (and
   can satisfy) the Flutter required check, and vice versa. Each workflow ends in one
   always-reported status job (`flutter-ci-status`/`server-ci-status`) — the only
   required checks on `main`. On `main`/`develop` `concurrency.group` is keyed by ref + commit SHA
   and never cancelled. 🔴 **A push publishes to GHCR only from `main`** (`build-image`/`build-web`
   gated on `refs/heads/main`; the one exception is a manual `workflow_dispatch` of `build-web`, which
   pushes only a web `<sha>` tag and can never deploy — no server image; `deploy.yml` reacts to `main`
-  only) — never let a develop push publish an image.
+  only) — never let a develop push publish an image. 🔴 **The job that publishes an image waits for every other job** of its workflow
+  (checked in `ci-plan-status.test.sh`; a new job goes into its `needs` too), and an automatic deploy is offered only when **both**
+  workflows are green for that commit (`deploy.yml` `resolve`, 2026-12-29).
 - Branch protection on `main` has been set since 2026-09-15: PR required (0 approvals),
   the two status jobs required, no force-push/delete, admins not enforced. **`develop` has the
   identical protection since 2026-10-06.** Ruleset 24564072 "main: merge commit only" (target
   `refs/heads/main`, active, **no bypass actors**) refuses squash/rebase into `main` — so admins
   cannot push directly to `main` either. Verify: `gh api repos/NuimanLP/srisurart-pos-flutter/rules/branches/main`.
 - Base image digests are pinned and bumped by hand, never suppressed with `.trivyignore`.
+- **Images we only run (nginx, postgres, redis, etcd, monitoring) are scanned too (2026-12-29, ADR-0013 addendum):** job
+  `image-scan`, on the way to `main` and weekly. Red: bump the digest in **every** file that names the image
+  (`compose-image-pins.spec.ts` and `grep -rn '<image>:'` find them), or write one line with a reason and a review date in
+  `deploy/image-findings.txt`. Our own images have no such file. nginx: read each advisory against `nginx.conf` first.
 - **Backup before migration (2026-10-13, 30-day retention owner-ratified 2026-10-18; released in `main` `21ad935` via PR #727 — no migration pending at that deploy, so it has never dumped on `mob04`):** `deploy.yml` runs `migrate.js status` with the NEW image and, when migrations are pending
   (or the check fails), a DB-only `backup-db.sh` (`BACKUP_VOLUMES=0`, shipped to the VM with `ansible.builtin.script` because `/opt/pos/scripts`
   is stale until `provision.yml`) into `/opt/pos/backups-pre-migrate/` (sibling of `backups/`, 30 days, no offsite). A failed dump stops the deploy before
   any container/schema change. 🔴 It is the only undo for a migration (no down-migrations); restoring is an owner decision and loses every write after the dump (07 §7).
+- **`main` is the gate for the shop, `develop` is quick (owner, 2026-12-29).** One script decides, `deploy/scripts/ci-plan.sh`:
+  - pull request into `main`, push to `main`: every job. Only docs-only changes are let off. Do not loosen this.
+  - pull request into `develop`: about 5 minutes. Client: analyze + `flutter test`; server: lint, unit, integration; always: gitleaks and
+    Semgrep. Release images, deploy rehearsal, coverage ratchet, browser tests, web build and CVE scans wait for `main`, unless the
+    pull request changes what they cover (workflows, deploy scripts, compose, Dockerfiles, lockfiles, migrations, DB schema).
+  - push to `develop`: nothing again when the pull request passed with this very tree (record: artifact `tested-<workflow>-<tree>`, 7
+    days). Two pull requests merged one after the other give a new tree, and that one is tested.
+  - So a release pull request can find what `develop` did not (coverage below the baseline, an image CVE): open it early. By hand, on any
+    branch: `gh workflow run server.yml --ref <branch>` (or `flutter.yml`) runs every job except the server image legs (the web leg pushes its `<sha>` tag).
+  - A path without a rule runs every job. Add the rule with the folder; `ci-plan-status.test.sh` (in every Server CI run) fails when a
+    test starts to read a file of another folder that has no rule for it.
+- **`flutter test` runs on 4 runners (`frontend/tool/test_shard.sh`, 2026-12-29).** A new test file needs nothing. Job `coverage` compares the
+  files the reporter says ran with the files that exist (missing or twice = red), merges the coverage by line and holds the
+  ratchet. Files marked `@TestOn('browser')` run in Chrome on a fifth runner; before, CI skipped them without a word.
+  A test that hangs is named and stopped after two silent minutes (`tool/watch_tests.sh`); `--timeout` cannot stop an endless loop.
+  `tool/test_shard_seconds.txt` only balances the runners; update it when one is much slower than the others.
+- **The two required checks demand `success` from every job that had to run (`deploy/scripts/ci-status.sh`, 2026-12-29);** `skipped` passes
+  only for a job that `ci-plan.sh` did not plan. A new job needs its name there and in the status job's `needs`, or the check is red.
+- **Hanging downloads (2026-12-29):** 2 of 50 runs hung 10-18 minutes in `git fetch` of `actions/checkout`. `GIT_HTTP_LOW_SPEED_*` in each
+  workflow makes git give up after a minute under 1 kB/s; checkout then retries by itself. Tool downloads retry too (each is
+  sha256-checked after). No test is ever retried. Every job has `timeout-minutes`; give a new one its own.
+- **Post-deploy smoke (2026-12-29):** `deploy.yml` runs `deploy/scripts/post-deploy-smoke.sh` on the host after
+  `/health/ready` and **before** `.current_sha` is written, so a release that is healthy but broken rolls back by itself
+  (before: a crash-looping worker and a login answering 500 were both recorded as good). Read-only: served web files =
+  the web image's, login of an invented user → 401, two lists without a token → 401, `api-1..3`/`worker`/`bull-board` on this
+  image and up for 30 s. The checks that failed are repeated for 3 minutes, so a slow Pi passes. Takes effect with the next
+  release (no reinstall of `/usr/local/bin/pos-deploy`). 🔴 Keep the invented user name random per attempt: the server
+  limits logins per name across all addresses, so a fixed name could be used up from outside and good releases would
+  roll back. Only HTTP 429 to the end = a warning (`UNPROVEN`, log in once by hand), no
+  rollback; a wrong answer (500, a list open without a token) is remembered until the same check passes. Escape hatch when the
+  smoke itself is wrong: a deploy by hand with `-e skip_smoke=true`.
+- **Deploy rehearsal (job `deploy-rehearsal` in `server.yml`, 2026-12-29):** `deploy/scripts/test/deploy-rehearsal.sh` deploys the
+  live release (`:main`, its own playbook) on the runner, upgrades it to the checkout, deploys a healthy-but-broken release
+  that must roll back, then backs up, destroys the host's stack and volumes, redeploys and restores, comparing every table's
+  checksum, the money/stock sums and the stored files, and selling a part after each step. Runs on a PR that touches
+  the deploy, compose, schema or boot-config paths (filter `deploy`) and on every code push; `publish-image` needs it. 🔴 It
+  destroys `/opt/pos` and all `srisurart-pos` volumes of its machine — never run it on a host or a PC with a stack.
+  A new required `.env` key fails it on purpose: the live hosts lack that key too, so add it there first, then to the script.
+- **Restore (`restore-db.sh`, fixed 2026-12-29):** give it the dump, with the photo archives (`pos_images_<ts>.tar.gz`,
+  `pos_sale_photos_<ts>.tar.gz` + `.sha256`) in the same directory: it restores the database, starts the app and unpacks them (adds files,
+  never deletes). 🔴 **Photos are archived once a month** (all of them in the month's first run, only new ones after that): a dump needs
+  **every** archive from the first of its month (UTC) up to its own time. Never delete "old" photo archives by hand. A pre-migrate dump has no archives; it says so.
+  Before the fix it ended with `compose start`, which fails on every deployed host (`missing dependency migrate`: the playbook runs
+  migrate with `run --rm`) and left the shop down after a good restore. 🔴 Hosts keep the old copy in `/opt/pos/scripts` until
+  `provision.yml` runs; with the old copy, start the app by hand: `cd /opt/pos && IMAGE_TAG=$(cat .current_sha) docker compose
+  -f docker-compose.yml -f vm.override.yml up -d --no-deps api-1 api-2 api-3 worker bull-board`.
+  🔴 In no backup: `/opt/pos/.env` and volume `certs-ca` (lost = a new CA and every APK rebuilt) — keep one copy of each off the host.
+- 🔴 **The Pi's data disk hid its write cache (found 2026-12-29).** The USB bridge reports no caching page, so Linux assumed
+  "write through" and sent **no flush at all**: `fsync` came back while the data was only in the disk's RAM, and a power cut could
+  lose bills the till had shown as saved. `pi-durability.sh on flush` fixes it for that one disk (by serial) — a **new or swapped
+  USB disk needs `host-setup.sh` / `on flush` again**. Never put the disk to `write back` without `check` first: a bridge that
+  fails a flush makes ext4 abort its journal. See it work: `pi-durability.sh status`, flush count above 0. `status`, `on STEP`,
+  `off STEP`: tutorial §4.0. Data checksums: `pg-checksums.sh` (new databases have them).
 - **Secret scan = gitleaks** (job `secrets` in `server.yml`, 2026-10-01): never path-gated,
   scans the commits each PR/push adds (`-v --redact`), and `server-ci-status` requires its
   `success`. Allowlists live in `.gitleaks.toml` (placeholder patterns) and
@@ -42,17 +101,36 @@
   gitleaks allowlists, is read from the PR **base**; a `.semgrepignore` anywhere but the root fails the
   job (Semgrep honours nested ones, so a PR could hide its own code); the marker check is
   case-insensitive and also catches the short form Semgrep accepts. Never put `${{ github.ref }}` (or other
-  `github.*` user-controlled context) inside `run:` — use `$GITHUB_REF` / an `env:` entry. Every
-  third-party action is pinned by commit SHA with a `# vX` comment (trivy binary via `version:`);
+  `github.*` user-controlled context) inside `run:` — use `$GITHUB_REF` / an `env:` entry. **Every action, also
+  `actions/*`, is pinned by commit SHA** with a `# vX.Y.Z` comment (trivy binary via `version:`);
   bump = `gh api repos/<o>/<r>/commits/<tag> --jq .sha`, version ≥ 2 weeks old.
+- **zizmor over `.github` (2026-12-29, `ci-guards`, offline)** keeps it that way, and refuses a checkout that leaves its token behind, an
+  expression inside `run:` and dangerous triggers. Wrong finding: `# zizmor: ignore[rule]` in place, with the reason; no config file that
+  switches a rule off. **Who tells us that a pinned action is bad?** Not Dependabot (no alerts for a SHA pin): `weekly.yml` asks
+  the advisories online every Sunday and compares each pin with its tag. Red there = bump by hand, all places at once.
 - In Actions expressions `0` is falsy: `cond && 0 || 1` is always `1` — use strings (`'0'`). This silently disabled the docs-only push skip until it was fixed (2026-10-01).
 - **Quality gates (2026-10-03, PRs #579/#581/#582 — table in `07_CICD_DEPLOY.md §2c`):**
   a UI write that can fail silently gets a surfacing catch — never an `_allowlist` entry
   without a reason; coverage baselines only go **up**, never lowered to go green; a changed
-  client request means regenerating and committing `fixtures/client-requests/`; a shipped
+  client request means regenerating and committing `fixtures/client-requests/`; a changed row of a
+  pulled list means editing `fixtures/server-responses/` (server e2e and Flutter test both read it); a shipped
   migration is never edited — add a new one. 🔴 Two PRs green alone can be red
   together: #579 + #580 merged 29 s apart turned Flutter CI on `main` red (`2411ebf`,
   `a8a8080`) until #582 — after a gate lands, rebase open PRs before merging.
+- **Migrations must be additive: job `schema-rollback` (2026-12-29).** There are no down-migrations, so a rollback runs the old code on the
+  new schema. When migrations differ from the live release, `old-code-new-schema.sh` migrates with this commit and runs the end-to-end tests
+  **of `main`, with `main`'s code**. Red = do it in two releases (add now, remove later). On purpose: move `ROLLBACK_FLOOR` past the live
+  release, reinstall `pos-deploy` on the hosts; the check then stands aside. On `develop` such a pull request needs an admin merge.
+- **Browser tests: job `e2e` (2026-12-29, `frontend/e2e/`, Playwright).** The web build of this commit against the real API, Postgres and
+  nginx: sale, refund, unknown barcode, stopped server, second tab, new release, late or broken answers, a product added by photo (fake camera; `fake-ai.mjs` stands in for the AI, no key, no photo leaves the runner). Runs for `main`, and when `frontend/e2e/`
+  changes. **Everything that finds something on a screen is in `app.mjs`**, by the Thai words a clerk reads: a changed label is changed
+  there. Results are read from Postgres, not from the screen. No retry; a red run leaves trace, screenshot and stack log as an artifact.
+  WebKit (the iPad's engine) reports without blocking until it has 20 clean runs in a row; then delete its `continue-on-error`.
+  On a PC: the commands of the job, with your own `E2E_WEB_DIR`; port 18443, project `e2e`.
+- **`web-shell` (`frontend/web_test/`):** `web/index.html` and `web/sw.js` alone in Chromium and WebKit, about a minute; also on `develop` when
+  one of them changes. Put a test there when it needs no Flutter, in `frontend/e2e/` when it needs the app or the server.
+- **Web size budget (2026-12-29, `frontend/tool/web_budget.mjs`):** first visit, `main.dart.js`, icon font, and every file the service worker
+  precaches must exist. Raise a number in the pull request that needs it, with the reason. No budget on milliseconds: runners differ.
 - **IaC lint + web image scans (2026-10-13, released in `main` `21ad935` via PR #727):** `ci-guards` runs
   **ansible-lint** (`deploy/ansible/.ansible-lint`: profile `production`, offline; hash-pinned
   `deploy/ansible/lint-requirements.txt` on CPython 3.12 pinned by `actions/setup-python` + sha256-checked `ansible.posix`;
@@ -90,9 +168,8 @@
   every Deploy run skipping. Derive RC/CN periods from now in `Asia/Bangkok` (`currentPeriod()`).
 - **Docs-only push to main skips tests/images → no deploy; the VM stays on the last code SHA** (2026-10-01,
   `deploy/scripts/push-changes-kind.sh`, 07 §2 rule 2). Docs = `*.md` or `docs/**` except
-  `docs/Backend_design/fixtures/**`; anything else is code. `deploy.yml` `resolve` applies the same rule to
+  `docs/Backend_design/fixtures/**` and `docs/ai-form-fill/**` (tests read them); anything else is code. `deploy.yml` `resolve` applies the same rule to
   the range run-SHA..main-head, so a docs commit after a code commit does not strand that code deploy.
-  A docs-only push to `develop` skips the same test jobs (develop never builds images or deploys).
 - **Runner offline while its service is `active`** (2026-10-08): `BrokerServer` TLS read errors in the runner log
   ("Operation canceled") leave a Deploy run queued forever. Fix: `sudo systemctl restart
   actions.runner.NuimanLP-srisurart-pos-flutter.mob04-demo.service` as `cloud`. Check
@@ -130,6 +207,16 @@
   first. `pgdata`/`etcd-data`/`nginx-auth` bake their secrets in at first bootstrap only:
   changing those passwords in `.env` does not re-key an existing volume, and re-keying is
   a separate owner decision, never an improvised step.
+- **Rotating the login keys (2026-12-29, ADR-0009 addendum).** When a `JWT_PRIVATE_KEY` was seen by anyone or anything it should
+  not have been: a terminal, a log, a chat. After closing, because everybody has to log in once more; a till that is offline keeps
+  selling and logs in when it is back. Copy `deploy/scripts/rotate-jwt.py` to the host, then there, as the owner of `/opt/pos/.env`:
+  1. `python3 rotate-jwt.py /opt/pos/.env /opt/pos/.env.before`: new pair, both halves at once,
+     no key on the screen. Any `STOP` = nothing was changed.
+  2. Deploy the **running** SHA again (`deploy.yml`, Run workflow). A changed `.env` rolls it out, one api after the other.
+  3. `python3 rotate-jwt.py --running /opt/pos/.env srisurart-pos-api-{1,2,3}-1`, then log in.
+  4. Delete `/opt/pos/.env.before`: it holds the key that leaked. Put the new `.env` in the off-host copy `DEMO_ENV_FILE` is made
+     from, or the next `provision.yml` brings the leaked key back.
+  Until step 2 is done the old key still opens the shop. To look at a `.env`, never `cut` or `grep` around a key: the PEM spans lines.
 - **Dev `server/.env` needs `ALLOW_DEV_SECRETS=true`** (#410/PR #412, 2026-09-25) — without
   it the api/worker/bull-board refuse to boot on a `dev-only-*` placeholder secret or the
   public dummy JWT pair. **Never set it on a real host** — `vm.override.yml` forces it

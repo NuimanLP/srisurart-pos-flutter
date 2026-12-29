@@ -13,8 +13,9 @@ import { DocNumberService } from '../documents/doc-number.service.js';
 import { TenantCache } from '../infra/tenant-cache.service.js';
 import { ShiftsService } from '../shifts/shifts.service.js';
 import { ReviewItemsService } from '../review-items/review-items.service.js';
+import { enqueueAfterCommit } from '../queue/enqueue-after-commit.js';
 import { JOB_SALE_CREATED, QUEUE_SALE_POST } from '../queue/queue.constants.js';
-import type { CreateSale, SaleLine, SaleWrite } from './sales.dto.js';
+import type { CreateSale, GoodsLine, SaleLine, SaleWrite } from './sales.dto.js';
 import { QR_PAYMENT_METHOD } from '../payment-accounts/payment-accounts.rules.js';
 
 /** Who is ringing the bill up — read from the token, never from the body. */
@@ -147,6 +148,7 @@ interface LockedProduct {
   name_th: string;
   cost: string;
   stock: number;
+  deleted: boolean;
 }
 
 /** A customer row as the ledger update and the replay read return it. */
@@ -173,6 +175,9 @@ const UNIQUE_VIOLATION = '23505';
 
 /** Postgres `foreign_key_violation` — an unknown `customer_id` / `mechanic_id`. */
 const FOREIGN_KEY_VIOLATION = '23503';
+
+/** agent ร่าง — owner approval */
+const SOLD_AFTER_DELETE_NOTE = 'ขายตอนออฟไลน์ หลังสินค้าถูกลบ';
 
 /** The one payment method that goes on the mechanic's tab instead of into the drawer. */
 export const MECHANIC_CREDIT = 'เครดิตช่าง';
@@ -264,7 +269,8 @@ export class SalesService {
     const override = await this.lockMechanicAndCheckLimit(manager, tenantId, dto);
 
     const demands = aggregate(dto.items);
-    const locked = await this.lockProducts(manager, tenantId, demands);
+    const locked = await this.lockProducts(manager, tenantId, demands, dto.soldOffline === true);
+    await this.coverDeleted(manager, tenantId, demands, locked);
     this.assertStock(demands, locked);
 
     const stockAfter = await this.deduct(manager, tenantId, demands, locked);
@@ -348,28 +354,14 @@ export class SalesService {
     onTransactionCommit(() => this.metrics.recordDocument('sale'));
 
     if (this.salePostQueue) {
-      const queue = this.salePostQueue;
       const productIds = demands.map((d) => d.productId);
       const saleId = dto.id;
-      onTransactionCommit(async () => {
-        try {
-          await queue.add(
-            JOB_SALE_CREATED,
-            {
-              tenantId,
-              correlationId: saleId,
-              saleId,
-              receiptNo,
-              productIds,
-            },
-            {
-              jobId: `sale-created:${tenantId}:${saleId}`,
-            },
-          );
-        } catch {
-          // Worker/queue failure must not fail an already committed transaction
-        }
-      });
+      enqueueAfterCommit(
+        this.salePostQueue,
+        JOB_SALE_CREATED,
+        { tenantId, correlationId: saleId, saleId, receiptNo, productIds },
+        `sale-created:${tenantId}:${saleId}`,
+      );
     }
 
     return {
@@ -552,20 +544,51 @@ export class SalesService {
    * **The ordering is the deadlock guard, not decoration:** two bills sharing two
    * products, each locking them in its own arrival order, deadlock; locking both in
    * the same order makes the second wait instead.
+   *
+   * A deleted part is not for sale. But a bill from the outbox was sold before the till could
+   * know: the goods and the money have changed hands, so there it counts, and stays deleted.
    */
   private lockProducts(
     manager: EntityManager,
     tenantId: string,
     demands: Demand[],
+    soldOffline: boolean,
   ): Promise<LockedProduct[]> {
     return manager.query(
-      `SELECT id, part_no, name, name_th, cost, stock
+      `SELECT id, part_no, name, name_th, cost, stock, deleted_at IS NOT NULL AS deleted
          FROM products
-        WHERE tenant_id = $1::uuid AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+        WHERE tenant_id = $1::uuid AND id = ANY($2::uuid[]) ${soldOffline ? '' : 'AND deleted_at IS NULL'}
         ORDER BY id
           FOR UPDATE`,
       [tenantId, demands.map((d) => d.productId)],
     ) as Promise<LockedProduct[]>;
+  }
+
+  /**
+   * Gives a deleted part the pieces an offline bill sold beyond its stock, as an adjustment on
+   * record. A part on sale is refused instead, and the owner corrects its stock and sends the
+   * bill again; a deleted one takes no correction, so its bill would be refused for ever.
+   */
+  private async coverDeleted(
+    manager: EntityManager,
+    tenantId: string,
+    demands: Demand[],
+    locked: LockedProduct[],
+  ): Promise<void> {
+    for (const p of locked) {
+      const short = demands.find((d) => d.productId === p.id)!.qty - p.stock;
+      if (!p.deleted || short <= 0) continue;
+      p.stock += short;
+      await manager.query(
+        `UPDATE products SET stock = $3 WHERE tenant_id = $1::uuid AND id = $2`,
+        [tenantId, p.id, p.stock],
+      );
+      await manager.query(
+        `INSERT INTO movements (tenant_id, id, product_id, part_no, name, delta, type, note, stock_after)
+              VALUES ($1::uuid, $2, $3, $4, $5, $6, 'adjustment-in', $7, $8)`,
+        [tenantId, newUuid(), p.id, p.part_no, p.name, short, SOLD_AFTER_DELETE_NOTE, p.stock],
+      );
+    }
   }
 
   /**
@@ -668,14 +691,18 @@ export class SalesService {
    *
    * The push calls it BEFORE parsing the op (08 §8.3 step 2), with no `items`: an
    * already-stored bill must replay even when today's parser would refuse its body.
-   * So only `id`/`totalSatang` come from the caller; the customer, the mechanic and
-   * the lines come from the stored rows. With `items` (the online routes) the reply
+   * So only `id`/`totalSatang` and, when they read, the goods (`sentLines`) come from the
+   * caller; the customer, the mechanic and the lines come from the stored rows. With `items` (the online routes) the reply
    * keeps the request's own line order; without, the stored `line_no` order.
    */
   async existingSale(
     manager: EntityManager,
     tenantId: string,
-    dto: Pick<SaleWrite, 'id' | 'totalSatang' | 'soldOffline'> & { items?: SaleLine[] },
+    dto: Pick<SaleWrite, 'id' | 'totalSatang' | 'soldOffline'> & {
+      items?: SaleLine[];
+      /** The push's lines, when they read (`replayProbeOf`): compared, not used for the reply. */
+      sentLines?: GoodsLine[] | null;
+    },
   ): Promise<CreateSaleResult | null> {
     const rows = (await manager.query(
       `SELECT receipt_no, total, points_granted, date, voided, shift_id, customer_id, mechanic_id,
@@ -699,13 +726,7 @@ export class SalesService {
       // A different bill wearing an id that is already taken. A UUIDv7 makes this
       // essentially impossible, so it means a client bug — and silently answering with
       // the old bill would lose the new one's money.
-      throw new HttpException(
-        {
-          code: 'SALE_ID_REUSED',
-          message: 'A different sale already exists under this id.',
-        },
-        HttpStatus.CONFLICT,
-      );
+      throw saleIdReused();
     }
 
     if (rows[0].voided && !dto.soldOffline) {
@@ -729,11 +750,15 @@ export class SalesService {
     // The lines as stored (#82): `cost_at_sale` is the whole point, and only the row
     // has it — `products.cost` has moved on with every PO receive since.
     const lines = (await manager.query(
-      `SELECT line_no, product_id, cost_at_sale FROM sale_items
+      `SELECT line_no, product_id, qty, price, cost_at_sale FROM sale_items
         WHERE tenant_id = $1::uuid AND sale_id = $2
         ORDER BY line_no`,
       [tenantId, dto.id],
-    )) as { line_no: number; product_id: string; cost_at_sale: string }[];
+    )) as { line_no: number; product_id: string; qty: number; price: string; cost_at_sale: string }[];
+
+    const sent = dto.items ?? dto.sentLines;
+    const stored = lines.map((l) => ({ productId: l.product_id, qty: l.qty, priceSatang: satangOf(l.price) }));
+    if (sent && goodsKey(sent) !== goodsKey(stored)) throw saleIdReused();
 
     // The same collapse the write path does, so every array below comes back in the
     // order the original answer had it. A replay that agrees on the values but not on
@@ -881,13 +906,7 @@ export class SalesService {
             HttpStatus.CONFLICT,
           );
         }
-        throw new HttpException(
-          {
-            code: 'SALE_ID_REUSED',
-            message: 'A different sale already exists under this id.',
-          },
-          HttpStatus.CONFLICT,
-        );
+        throw saleIdReused();
       }
       if (code === FOREIGN_KEY_VIOLATION) {
         throw new HttpException(
@@ -992,6 +1011,16 @@ export class SalesService {
     return out;
   }
 }
+
+const saleIdReused = () =>
+  new HttpException(
+    { code: 'SALE_ID_REUSED', message: 'A different sale already exists under this id.' },
+    HttpStatus.CONFLICT,
+  );
+
+/** What was sold, whatever the order of the lines. */
+const goodsKey = (lines: GoodsLine[]): string =>
+  lines.map((l) => `${l.productId.toLowerCase()} ${l.qty} ${l.priceSatang}`).sort().join();
 
 /**
  * Collapses the bill to one demand per product, keeping the order the lines were

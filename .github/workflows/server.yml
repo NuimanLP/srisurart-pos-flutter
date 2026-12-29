@@ -11,7 +11,8 @@ name: Server CI
 #                                   runner-side test can connect (sec.1, 2026-09-09).
 # Job "audit" (sec.1, 2026-09-09) is the CVE gate for the source tree: `pnpm audit` on the
 # lockfile plus a Trivy filesystem scan (lockfile + Dockerfile misconfiguration). The built
-# *image* is scanned in "build-image" instead, where a finding can still stop a release.
+# *image* is scanned in "build-image" instead, where a finding can still stop a release. The images we
+# only run (nginx, postgres, …) are scanned in "image-scan" (2026-12-29), on the way to main.
 # Job "unit" also runs the coverage ratchet (server/coverage-baseline.json, 2026-10-03).
 # Job "ci-guards" (2026-10-03): migrations are append-only vs the PR base, actionlint over the
 # workflows, shellcheck over deploy/scripts, ansible-lint over deploy/ansible — pinned, gated on the `ci` paths.
@@ -20,6 +21,8 @@ name: Server CI
 # (test/client-request-fixtures.e2e-spec.ts): a 400/401/5xx or a missing route fails it.
 # Job "secrets" (2026-10-01) runs gitleaks over the commits each PR/push adds — repo-wide,
 # never path-gated, so it lives here, feeding the always-required server-ci-status.
+# Job "deploy-rehearsal" (2026-12-29) deploys on the runner the way the shop's hosts are deployed:
+# live release, upgrade, a broken release that must roll back, backup, wipe, restore.
 # Job "sast" (2026-10-13) runs Semgrep (pinned image + pinned rules commit) over the whole repo,
 # also never path-gated; any ERROR-severity result fails it. Third-party actions are pinned by
 # commit SHA (`# vX` comment = the tag it was resolved from).
@@ -33,24 +36,20 @@ name: Server CI
 # `<sha>-<arch>`; job "publish-image" then writes `<sha>` + `main` as a two-arch manifest list
 # (07 §3). On a server PR the two legs build + smoke + sharp-check without pushing.
 #
-# #39: path filtering no longer happens at the trigger level (a frontend-only PR must
-# still produce a green, always-reported server-ci-status, or it can never satisfy a
-# required check — CLAUDE.md "Known trap"). "lint"/"audit"/"unit" are gated per-job on the
-# `changes` job instead: a PR by path, a push to `main` or `develop` runs every job unless it is
-# docs-only (deploy/scripts/push-changes-kind.sh); the GHCR push (build-image's push step +
-# publish-image) stays main-only.
-# "integration" is never gated on server path (see its comment): it carries the cross-tenant
-# isolation tests in test/security.e2e-spec.ts, which run on every PR regardless of what changed.
+# Which jobs run is decided in one place, job `changes` (deploy/scripts/ci-plan.sh, 2026-12-29): all of
+# them for `main` (its pull requests and pushes), the quick ones for `develop`. Never filter at the
+# trigger: server-ci-status must report on every PR (CLAUDE.md "Known trap").
+# "integration" runs on every pull request into main, whatever it touches: it carries the cross-tenant
+# isolation tests in test/security.e2e-spec.ts (07_CICD_DEPLOY.md §2, rule 3).
 
 permissions:
   contents: read
 
 on:
   push:
-    # develop (2026-10-07): every push gets a full CI result too, because two PRs green alone can
-    # be red together. A push publishes to GHCR only from main: build-image's push steps,
-    # publish-image and the status job's image checks are gated on refs/heads/main (a server PR
-    # builds the two image legs without pushing), and deploy.yml only reacts to main.
+    # develop: two PRs green alone can be red together, so a push whose tree no pull request has tested
+    # runs the develop jobs again (ci-plan.sh). Images are published only from main (build-image's push
+    # steps, publish-image); deploy.yml only reacts to main.
     branches: [main, develop]
   pull_request:
   workflow_dispatch:
@@ -63,80 +62,55 @@ concurrency:
   # Never cancel a main run (the only producer of that commit's image) or a develop run.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' }}
 
+env:
+  # A stalled download gives up instead of hanging: under 1 kB/s for a minute = git stops, and
+  # actions/checkout tries again by itself, three times. Two runs in fifty hung there for 10-18 min.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
+
 defaults:
   run:
     working-directory: server
 
 jobs:
   changes:
-    name: detect changed paths (pull_request + push)
+    name: which jobs does this run need?
     runs-on: ubuntu-latest
-    # PR: dorny/paths-filter. Push to main/develop: deploy/scripts/push-changes-kind.sh over
-    # before..sha — a docs-only push skips the test/image jobs (on main: no image, so no Deploy
-    # waiting for approval). workflow_dispatch never filters: this job is skipped and everything runs.
-    if: github.event_name != 'workflow_dispatch'
+    # deploy/scripts/ci-plan.sh: every job for main, the short list for develop. Each job below looks
+    # itself up in `jobs`, and the status job demands success from exactly these.
+    timeout-minutes: 10
     permissions:
       contents: read
-      # dorny/paths-filter on a pull_request event calls the PR-files API, which
-      # needs this beyond the file-level `contents: read`.
-      pull-requests: read
+      # Did this tree already pass in its pull request (push to develop)?
+      actions: read
     outputs:
-      # Exactly one of the two steps runs per event; the other's output is ''.
-      server: ${{ steps.filter.outputs.server || steps.push.outputs.code }}
-      # Job "ci-guards": workflows, deploy scripts, migrations.
-      ci: ${{ steps.filter.outputs.ci || steps.push.outputs.code }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      tree: ${{ steps.plan.outputs.tree }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           # push: the before..sha range must be present.
           # 0 is falsy in expressions (`&& 0 || 1` always gave 1 → classifier saw no `before`, PR #547); use a string.
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
-      - name: classify the pushed commits (docs-only vs code)
-        id: push
-        if: github.event_name == 'push'
+          # PR: the merge commit and its two parents.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+      - name: plan the jobs
+        id: plan
         working-directory: .
         env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
-        run: deploy/scripts/push-changes-kind.sh
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
-        id: filter
-        # PR only — on a push its 'false' string would win the `||` below over the push step.
-        if: github.event_name == 'pull_request'
-        with:
-          filters: |
-            server:
-              - 'server/**'
-              - '.github/workflows/server.yml'
-              # backup-db.sh, measure-container-rss.sh, verify-ghcr-tags.sh + their tests run in the
-              # nginx-check job (deploy-script checks).
-              - 'deploy/scripts/backup-db.sh'
-              - 'deploy/scripts/host-setup.sh'
-              - 'deploy/scripts/measure-container-rss.sh'
-              - 'deploy/scripts/verify-ghcr-tags.sh'
-              - 'deploy/scripts/test/**'
-              # promtool check in the nginx-check job: the VM's Prometheus config + the local overlay's jobs.
-              - 'deploy/prometheus/**'
-              - 'deploy/prometheus-local/**'
-              # monitoring-alerting.test.sh in the nginx-check job boots these from monitoring.yml.
-              - 'deploy/compose/monitoring.yml'
-              - 'deploy/grafana/**'
-              - 'deploy/gatus/**'
-              - 'deploy/gatus-ca/**'
-              # the test checks deploy/gatus-ca/pos-ca.crt is still a copy of this file.
-              - 'frontend/assets/certs/pos-ca.crt'
-              # #185: test/synthetic-snapshot.spec.ts pins this committed sample to the generator.
-              - 'frontend/test/fixtures/synthetic_snapshot_*.json'
-              # test/owner-import*.ts import the file the app's backup button saves.
-              - 'frontend/test/fixtures/app_export_*.json'
-              # Trivy config scan of the web image's Dockerfile in the audit job.
-              - 'deploy/web.Dockerfile'
-            ci:
-              - '.github/workflows/**'
-              - 'deploy/scripts/**'
-              - 'server/src/db/migrations/**'
-              # ansible-lint (deploy.yml, provision.yml, ansible.cfg, .ansible-lint, its requirements).
-              - 'deploy/ansible/**'
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: deploy/scripts/ci-plan.sh server
+      # Here because this job always runs: a test that starts to read a file of another folder must
+      # have a rule in ci-plan.sh, whichever side the pull request is on.
+      - name: tests of the scripts that decide what runs
+        working-directory: .
+        run: deploy/scripts/test/ci-plan-status.test.sh
 
   secrets:
     name: secret scan (gitleaks)
@@ -157,13 +131,14 @@ jobs:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           # Full history: the PR base and the push `before` commit must both be present.
           fetch-depth: 0
       - name: install gitleaks (pinned, sha256-verified)
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" \
+          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/gitleaks.tgz" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
@@ -243,7 +218,7 @@ jobs:
       SEMGREP_IMAGE: semgrep/semgrep:1.178.0@sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b
       SEMGREP_RULES_SHA: a84ff9cc2453ca91d581380de4b8b3f272f6f4be
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: fetch the pinned semgrep-rules commit
@@ -339,15 +314,13 @@ jobs:
     name: lint + typecheck
     runs-on: ubuntu-latest
     needs: [changes]
-    # `needs: [changes]` on its own would implicitly require `changes` to have
-    # *succeeded*; on push/workflow_dispatch it is skipped by its own `if:` above,
-    # which would cascade to skip this job too. `!cancelled()` overrides that
-    # implicit requirement so the second clause (the actual path gate) is what
-    # decides (workflow_dispatch always runs).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.server == 'true') }}
+    if: contains(needs.changes.outputs.jobs, ' lint ')
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
       - run: corepack enable
@@ -359,15 +332,13 @@ jobs:
     name: audit (pnpm audit + Trivy fs)
     runs-on: ubuntu-latest
     needs: [changes]
-    # `needs: [changes]` on its own would implicitly require `changes` to have
-    # *succeeded*; on push/workflow_dispatch it is skipped by its own `if:` above,
-    # which would cascade to skip this job too. `!cancelled()` overrides that
-    # implicit requirement so the second clause (the actual path gate) is what
-    # decides (workflow_dispatch always runs).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.server == 'true') }}
+    if: contains(needs.changes.outputs.jobs, ' audit ')
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
       - run: corepack enable
@@ -401,19 +372,34 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: '1'
 
+  image-scan:
+    name: known holes in the images we did not build (Trivy)
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: contains(needs.changes.outputs.jobs, ' image-scan ')
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # nginx, postgres, redis, … of the compose files. Red: bump the digest, or write down in
+      # deploy/image-findings.txt why it cannot hurt us. Only for main; weekly.yml asks every Sunday.
+      - run: deploy/scripts/scan-images.sh
+
   unit:
     name: unit
     runs-on: ubuntu-latest
     needs: [changes]
-    # `needs: [changes]` on its own would implicitly require `changes` to have
-    # *succeeded*; on push/workflow_dispatch it is skipped by its own `if:` above,
-    # which would cascade to skip this job too. `!cancelled()` overrides that
-    # implicit requirement so the second clause (the actual path gate) is what
-    # decides (workflow_dispatch always runs).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.server == 'true') }}
+    if: contains(needs.changes.outputs.jobs, ' unit ')
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
       - run: corepack enable
@@ -426,8 +412,7 @@ jobs:
     name: ci guards (migrations immutable, actionlint, shellcheck, ansible-lint)
     runs-on: ubuntu-latest
     needs: [changes]
-    # Same gate shape as lint/audit/unit (see the comment there), on the `ci` paths.
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.ci == 'true') }}
+    if: contains(needs.changes.outputs.jobs, ' ci-guards ')
     timeout-minutes: 10
     defaults:
       run:
@@ -438,13 +423,16 @@ jobs:
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
       SHELLCHECK_VERSION: 0.11.0
       SHELLCHECK_SHA256: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+      ZIZMOR_VERSION: 1.33.1
+      ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
       # The one collection the playbooks use (ansible.posix.authorized_key in provision.yml), as
       # Galaxy's own tarball + the sha256 Galaxy publishes for it. ansible-lint runs offline.
       ANSIBLE_POSIX_VERSION: 2.2.2
       ANSIBLE_POSIX_SHA256: 00a58c5d804c9adc99c3c3dc1b9f2246f4bb5f7337941440e0956f0e31c3b82b
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           # The PR's merge base with its base branch must be present for the migration diff.
           fetch-depth: 0
       # CLAUDE.md: "Applied migrations are never edited". A PR may ADD a migration; it may not
@@ -458,18 +446,31 @@ jobs:
         run: deploy/scripts/check-migrations-immutable.sh "$PR_BASE" "$PR_HEAD"
       - name: check-migrations-immutable.sh tests
         run: deploy/scripts/test/check-migrations-immutable.test.sh
-      - name: install actionlint + shellcheck (pinned, sha256-verified)
+      # Here and not in nginx-check: this job runs for any change under deploy/scripts/.
+      - name: restore-db.sh tests (stubbed docker)
+        run: deploy/scripts/test/restore-db.test.sh
+      - name: scan-images.sh tests (made-up findings, no network)
+        run: deploy/scripts/test/scan-images.test.sh
+      - name: post-deploy-smoke.sh tests (stubbed docker + curl)
+        run: deploy/scripts/test/post-deploy-smoke.test.sh
+      - name: rotate-jwt.py tests (made-up .env files)
+        run: deploy/scripts/test/rotate-jwt.test.sh
+      - name: install actionlint + shellcheck + zizmor (pinned, sha256-verified)
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/actionlint.tgz" \
+          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/actionlint.tgz" \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c -
-          curl -sSfL -o "$RUNNER_TEMP/shellcheck.tgz" \
+          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/shellcheck.tgz" \
             "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.gz"
           echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP/bin" actionlint
           tar -xzf "$RUNNER_TEMP/shellcheck.tgz" -C "$RUNNER_TEMP" "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
           mv "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" "$RUNNER_TEMP/bin/"
+          curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/zizmor.tgz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/zizmor.tgz" -C "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       # actionlint also runs the pinned shellcheck over every `run:` block. A finding that is
       # deliberate is silenced inline (`# shellcheck disable=SCxxxx` with a reason), never here.
@@ -479,19 +480,25 @@ jobs:
         run: |
           shopt -s globstar nullglob
           shellcheck deploy/scripts/**/*.sh
+      # Security lint of the workflows: an action by tag instead of commit, a token left behind by
+      # checkout, an event field pasted into a shell script, a dangerous trigger. Offline, so that only
+      # a change to .github can turn it red; weekly.yml asks online for known-bad action versions.
+      # A finding that is wrong is silenced in place: `# zizmor: ignore[rule]` with the reason.
+      - name: zizmor (.github)
+        run: zizmor --offline --no-progress .github
       # ansible-lint, profile `production` (deploy/ansible/.ansible-lint). Every package is pinned by
       # sha256 (deploy/ansible/lint-requirements.txt, `--require-hashes`), wheels only, no resolver.
       # The wheels are compiled for CPython 3.12, so the interpreter is pinned here instead of
       # trusting whatever python3 ubuntu-latest ships next. `cache: pip` keeps the wheels between
       # runs (keyed on lint-requirements.txt) — a cache hit is still hash-checked by pip.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: deploy/ansible/lint-requirements.txt
       # Galaxy's tarball cached by version + sha256; a hit is still verified below.
       - name: cache ansible.posix tarball
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/galaxy/ansible-posix.tgz
           key: ansible-posix-${{ env.ANSIBLE_POSIX_VERSION }}-${{ env.ANSIBLE_POSIX_SHA256 }}
@@ -502,7 +509,7 @@ jobs:
             --only-binary :all: -r deploy/ansible/lint-requirements.txt
           mkdir -p "$RUNNER_TEMP/galaxy"
           if [ ! -f "$RUNNER_TEMP/galaxy/ansible-posix.tgz" ]; then
-            curl -sSfL -o "$RUNNER_TEMP/galaxy/ansible-posix.tgz" \
+            curl -sSfL --retry 3 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/galaxy/ansible-posix.tgz" \
               "https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/ansible-posix-${ANSIBLE_POSIX_VERSION}.tar.gz"
           fi
           cp "$RUNNER_TEMP/galaxy/ansible-posix.tgz" "$RUNNER_TEMP/ansible-posix.tgz"
@@ -522,12 +529,15 @@ jobs:
     name: nginx config check (nginx -t)
     runs-on: ubuntu-latest
     needs: [changes]
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.server == 'true') }}
+    if: contains(needs.changes.outputs.jobs, ' nginx-check ')
     defaults:
       run:
         working-directory: .
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       # The real certgen script (CA + server cert + ca.crt), so both configs below are tested
       # against exactly the file names it writes.
       - name: generate test TLS certs (certgen.sh) and htpasswd for syntax validation
@@ -541,7 +551,7 @@ jobs:
             -v "$PWD/server/docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
             -v "$PWD/.tmp-nginx/certs:/etc/nginx/certs:ro" \
             -v "$PWD/.tmp-nginx/auth:/etc/nginx/auth:ro" \
-            nginx:1.30.6-alpine@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5 nginx -t
+            nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce nginx -t
       # Product images (contract §2/§4): /img/ serves exactly /img/<uuid>/<32 hex>_{t,p}.webp from
       # the volume with the immutable headers and refuses everything else; only the two import
       # locations take a body past 10m. Runs the real nginx image against the real nginx.conf.
@@ -555,22 +565,28 @@ jobs:
             -v "$PWD/server/docker/platform-ui/nginx.conf:/etc/nginx/nginx.conf:ro" \
             -v "$PWD/server/docker/platform-ui/html:/usr/share/nginx/html:ro" \
             -v "$PWD/.tmp-nginx/certs:/etc/nginx/certs:ro" \
-            nginx:1.30.6-alpine@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5 nginx -t
+            nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce nginx -t
       # certgen: fresh volume, idempotent re-run, and the upgrade off the old self-signed cert.
       - name: certgen.sh tests
         run: deploy/scripts/test/certgen.test.sh
       # Deploy-script check: a failed pg_dump must not leave a pos_backup_*.sql.gz behind.
       - name: backup-db.sh tests (stubbed pg_dump)
         run: deploy/scripts/test/backup-db.test.sh
-      # restore-db.sh: ON_ERROR_STOP, app services stopped then restarted only on success.
-      - name: restore-db.sh tests (stubbed docker)
-        run: deploy/scripts/test/restore-db.test.sh
+      # SMART gauges for the "data disk" alerts; a disk that is gone must read as failing.
+      - name: disk-health.sh tests (stubbed smartctl)
+        run: deploy/scripts/test/disk-health.test.sh
       # #380 load-test sampler: docker stats units parse to MiB; no parsed rows = FAIL, never PASS.
       - name: measure-container-rss.sh tests (stubbed docker)
         run: deploy/scripts/test/measure-container-rss.test.sh
       # Host installer: never formats, one fstab line after re-runs, Tailscale /32 without SNAT.
       - name: host-setup.sh tests (fixture root + stubbed lsblk/findmnt/tailscale)
         run: deploy/scripts/test/host-setup.test.sh
+      # Flushes for the USB data disk (only after the bridge accepts one), clock, watchdog, remount-ro.
+      - name: pi-durability.sh tests (fixture root + stubbed sg_sync/udevadm/mount)
+        run: deploy/scripts/test/pi-durability.test.sh
+      # Never stops Postgres without a fresh backup; always starts it again.
+      - name: pg-checksums.sh tests (stubbed docker)
+        run: deploy/scripts/test/pg-checksums.test.sh
       # deploy.yml's release check: 404 = not yet (1), registry error = red (2), and with a platform
       # arg the tag's manifest list must hold that platform (legacy single image = amd64 only).
       - name: verify-ghcr-tags.sh tests (stubbed curl)
@@ -602,20 +618,18 @@ jobs:
     name: integration (Postgres + both Redis, real migrations)
     runs-on: ubuntu-latest
     needs: [changes]
-    # #39: deliberately NOT gated on the *server path filter* — this job's `pnpm test:e2e` run
-    # includes the cross-tenant isolation tests (test/security.e2e-spec.ts,
-    # "denies cross-tenant read access" / "denies cross-tenant void" / "ignores
-    # tenantId in request body"), which the sixth multi-tenant rule requires on
-    # every PR regardless of which paths it touches (07_CICD_DEPLOY.md §2, rule 3).
-    # The only skip is a docs-only push to main/develop (see `changes`): it builds no image either.
-    if: ${{ !cancelled() && (github.event_name != 'push' || needs.changes.outputs.server == 'true') }}
+    # The cross-tenant isolation tests are in here (test/security.e2e-spec.ts): 07_CICD_DEPLOY.md §2, rule 3.
+    if: contains(needs.changes.outputs.jobs, ' integration ')
+    timeout-minutes: 20
     env:
       # Base + dev overlay for every `docker compose` call in this job. The base file
       # publishes no datastore port; only the overlay does, and only on 127.0.0.1.
       COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
       - run: corepack enable
@@ -649,14 +663,95 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  schema-rollback:
+    name: the live release on the new schema
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: contains(needs.changes.outputs.jobs, ' schema-rollback ')
+    timeout-minutes: 15
+    env:
+      # The dev overlay adds the loopback ports, as in "integration".
+      COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # origin/main, and ROLLBACK_FLOOR in its history.
+          fetch-depth: 0
+          persist-credentials: false
+      # What the shop runs: main, or the release before this one when this run is the release.
+      - name: has the schema changed since the live release?
+        id: live
+        run: |
+          live=origin/main
+          [[ "$GITHUB_REF" != refs/heads/main ]] || live=HEAD^1
+          echo "sha=$(git rev-parse "$live")" >> "$GITHUB_OUTPUT"
+          if git diff --quiet "$live" HEAD -- src/db/migrations; then echo "no migration since $live"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.live.outputs.changed
+        with:
+          node-version: 24
+      - name: migrate with this commit, test with the live release
+        if: steps.live.outputs.changed
+        env:
+          LIVE: ${{ steps.live.outputs.sha }}
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+          cp .env.example .env
+          docker compose up -d --wait postgres redis-cache redis-queue
+          ../deploy/scripts/test/old-code-new-schema.sh "$LIVE"
+
+  deploy-rehearsal:
+    name: deploy rehearsal (upgrade, rollback, restore)
+    runs-on: ubuntu-latest
+    needs: [changes]
+    # Nothing else ever ran pos-deploy.sh, deploy.yml, the rollback or a restore before the shop did.
+    # Publishing the release waits for it (publish-image), building the images does not.
+    if: contains(needs.changes.outputs.jobs, ' deploy-rehearsal ')
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # The live release and ROLLBACK_FLOOR must be in the history.
+          fetch-depth: 0
+          # The job runs PR code as root; it gets no token (the images it pulls are public).
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: deploy/ansible/lint-requirements.txt
+      # The same pinned, hash-checked ansible-core that ci-guards lints with. Under /opt: the playbook
+      # runs as the user `deploy`, who cannot read the runner's home.
+      - name: install ansible-core (pinned, hash-checked)
+        run: |
+          sudo "$(command -v python)" -m venv /opt/ansible
+          sudo /opt/ansible/bin/pip install --quiet --require-hashes --no-deps \
+            --only-binary :all: -r deploy/ansible/lint-requirements.txt
+      - name: deploy, upgrade, roll back, back up, wipe, restore
+        run: sudo env "PATH=/opt/ansible/bin:$PATH" REHEARSAL_THROWAWAY_HOST=yes deploy/scripts/test/deploy-rehearsal.sh
+      - name: container logs
+        if: failure()
+        run: |
+          sudo tail -n 60 /srv/rehearsal/deploy.log || true
+          for c in $(docker ps -aq --filter name=srisurart-pos-); do
+            echo "::group::$(docker inspect -f '{{.Name}} {{.State.Status}}' "$c")"
+            docker logs --tail 40 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done
+
   build-image:
     name: server image (${{ matrix.arch }})
     # Two native legs, one per CPU architecture (multi-arch, 2026-10-13): amd64 for mob04, arm64 for
     # a Raspberry Pi 5. Each leg builds, smokes and sharp-checks its own image; on main it also
     # Trivy-scans it and pushes ONLY `<sha>-<arch>`. The deployable `<sha>` and `main` tags are made
     # by publish-image below, from both legs — so a release exists for both CPUs or for neither.
-    # On a pull_request that touches server/ the legs run too, without Trivy/login/push: the PR
-    # itself proves the image still builds and runs on both architectures before it reaches main.
+    # On a pull request into main the legs run too, without Trivy/login/push: the PR itself proves the
+    # image still builds and runs on both architectures before it reaches main.
     strategy:
       fail-fast: false
       matrix:
@@ -666,15 +761,10 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    needs: [secrets, sast, lint, audit, unit, ci-guards, integration, nginx-check]
-    # The explicit results matter: with a bare `if:` GitHub applies an implicit success(), which
-    # also requires every *ancestor* to have succeeded — and `changes` is always skipped on push,
-    # so this job was skipped on every `main` push from #39 until #184 found no image to deploy.
-    # On a PR, lint/audit/unit are skipped unless server paths changed, so a frontend-only PR
-    # builds no image. ci-guards runs on a PR only when workflows/deploy scripts/migrations
-    # changed (`changes.ci`), so a PR touching server/src alone has it `skipped` — accepted on a
-    # PR only, or such a PR would never build the two legs. On main every gate must succeed.
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && needs.secrets.result == 'success' && needs.sast.result == 'success' && needs.lint.result == 'success' && needs.audit.result == 'success' && needs.unit.result == 'success' && (needs.ci-guards.result == 'success' || (github.event_name == 'pull_request' && needs.ci-guards.result == 'skipped')) && needs.integration.result == 'success' && needs.nginx-check.result == 'success' }}
+    needs: [changes, secrets, sast, lint, audit, unit, ci-guards, integration, nginx-check]
+    # No image from a commit with a red job. The jobs the plan left out are `skipped`, which a bare
+    # `if:` would treat like a failure (implicit success(), #184).
+    if: ${{ !cancelled() && contains(needs.changes.outputs.jobs, ' build-image ') && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     # docker build + a scan + a push; the libvips compile dominates. `docker run` of the app must
     # never be allowed to hang for the 6-hour default.
     timeout-minutes: 30
@@ -695,7 +785,7 @@ jobs:
     # #39: this job is a `needs:` of server-ci-status below; it is never itself a required
     # check (07 §4).
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           # This job also runs PR code (the Dockerfile) with packages: write; nothing here needs
           # the token in .git/config.
@@ -803,11 +893,11 @@ jobs:
   publish-image:
     name: server image → GHCR (<sha> + main, amd64 + arm64)
     runs-on: ubuntu-latest
-    needs: [build-image]
+    needs: [changes, build-image, deploy-rehearsal, schema-rollback, image-scan]
     # Main only, exactly like the old single-arch push: no `<sha>` or `main` tag from a PR, a
     # develop push or a branch dispatch. A skipped publish on a main code push is red in
     # server-ci-status (the #184 trap: no `<sha>` tag = every Deploy run skips while green).
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-image.result == 'success' }}
+    if: github.ref == 'refs/heads/main' && contains(needs.changes.outputs.jobs, ' publish-image ')
     timeout-minutes: 10
     permissions:
       contents: read
@@ -854,65 +944,33 @@ jobs:
   server-ci-status:
     name: server-ci-status
     runs-on: ubuntu-latest
-    needs: [changes, secrets, sast, lint, audit, unit, ci-guards, integration, build-image, publish-image, nginx-check]
-    # #39: this is the only server-side required check on `main`. It must report
-    # on every PR — including a frontend-only one, where "lint"/"audit"/"unit"
-    # (and `changes` itself, on push/workflow_dispatch) are legitimately skipped
-    # — so this uses `always()` to run unconditionally rather than `!cancelled()`,
-    # which would let GitHub skip *this* job too when the whole run is cancelled;
-    # a skipped required check is treated as passing, which is the false green
-    # 07_CICD_DEPLOY.md §2 rule 4 warns about. `always()` is safe here only
-    # because the result loop below explicitly fails on "cancelled" (and any
-    # other non-success/non-skipped result) for every job in `needs` — bare
-    # `always()` with no such check would itself be a false green.
+    needs: [changes, secrets, sast, lint, audit, image-scan, unit, ci-guards, integration, build-image, publish-image, nginx-check, deploy-rehearsal, schema-rollback]
+    # #39: this is the only server-side required check. It must report
+    # on every PR, also one that needs none of the jobs above, and a skipped required check counts as
+    # passed (07_CICD_DEPLOY.md §2 rule 4). So: `always()`, and ci-status.sh says no by itself.
     if: always()
-    # No checkout here, so `server/` doesn't exist — override the workflow-level
-    # working-directory or bash can't even start.
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: .
     steps:
-      - name: require every job above to have succeeded or been skipped
-        run: |
-          for result in \
-            "${{ needs.changes.result }}" \
-            "${{ needs.lint.result }}" \
-            "${{ needs.audit.result }}" \
-            "${{ needs.unit.result }}" \
-            "${{ needs.ci-guards.result }}" \
-            "${{ needs.integration.result }}" \
-            "${{ needs.build-image.result }}" \
-            "${{ needs.publish-image.result }}" \
-            "${{ needs.nginx-check.result }}"; do
-            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
-              echo "::error::a required server job did not succeed: $result"
-              exit 1
-            fi
-          done
-          # The secret scan is never path-gated, so `skipped` here is not a pass.
-          if [[ "${{ needs.secrets.result }}" != "success" ]]; then
-            echo "::error::secret scan (gitleaks) did not succeed: ${{ needs.secrets.result }}"
-            exit 1
-          fi
-          # Same for SAST: never path-gated, so only `success` passes.
-          if [[ "${{ needs.sast.result }}" != "success" ]]; then
-            echo "::error::SAST (Semgrep) did not succeed: ${{ needs.sast.result }}"
-            exit 1
-          fi
-          # On a push, `changes` must have classified it (true = code, false = docs only).
-          if [[ "${{ github.event_name }}" == "push" && "${{ needs.changes.outputs.server }}" != "true" && "${{ needs.changes.outputs.server }}" != "false" ]]; then
-            echo "::error::push was not classified by the changes job: '${{ needs.changes.outputs.server }}'"
-            exit 1
-          fi
-          # A skipped release image on a `main` push of CODE is not a pass: that is how #39's skip
-          # went unnoticed for every release (#184). A docs-only push (changes=false) builds none.
-          if [[ "${{ github.event_name }}" == "push" && "$GITHUB_REF" == "refs/heads/main" && "${{ needs.changes.outputs.server }}" == "true" && "${{ needs.build-image.result }}" != "success" ]]; then
-            echo "::error::build-image did not run on a main push: ${{ needs.build-image.result }}"
-            exit 1
-          fi
-          # Same for the multi-arch publish: without it `<sha>` never reaches GHCR, and every Deploy
-          # run skips while reporting success.
-          if [[ "${{ github.event_name }}" == "push" && "$GITHUB_REF" == "refs/heads/main" && "${{ needs.changes.outputs.server }}" == "true" && "${{ needs.publish-image.result }}" != "success" ]]; then
-            echo "::error::publish-image did not run on a main push: ${{ needs.publish-image.result }}"
-            exit 1
-          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: every job that had to run succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          ALWAYS: changes secrets sast
+          JOBS: ${{ needs.changes.outputs.jobs }}
+        run: deploy/scripts/ci-status.sh
+      # The push to develop looks for this name and repeats nothing for the same tree (ci-plan.sh).
+      - name: record that this tree passed
+        if: github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')
+        run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/tested"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')
+        with:
+          name: tested-server-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/tested
+          retention-days: 7
+          overwrite: true

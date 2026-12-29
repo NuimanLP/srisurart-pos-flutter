@@ -42,7 +42,8 @@ void main() {
       .map((w) => (w.key! as ValueKey<String>).value.substring(9))
       .toList();
 
-  const hint = 'แตะ ☆ บนการ์ดสินค้าเพื่อเพิ่มเป็นสินค้าโปรด';
+  // The star is an icon: U+FFFC in the text.
+  const hint = 'แตะ \uFFFC บนการ์ดสินค้าเพื่อเพิ่มเป็นสินค้าโปรด';
   final favChip = find.byKey(const Key('pos-favorites-chip'));
 
   /// Pumps the sell screen on a fresh DB (after [setup]) and runs [body].

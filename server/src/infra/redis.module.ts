@@ -7,9 +7,9 @@ import { LOGGER } from './logger.provider.js';
 /** `redis-cache` (allkeys-lru): cache, rate-limit counters, tenant status. */
 export const REDIS_CACHE = Symbol('REDIS_CACHE');
 /**
- * `redis-queue` (noeviction + AOF). This client only answers `/health/ready`'s PING: BullMQ
- * builds its own connections from `QueueModule`'s options and never receives this one. Never
- * cache here.
+ * `redis-queue` (noeviction + AOF). This client answers `/health/ready`'s PING and keeps the last
+ * nightly books check (`books-check.store.ts`): BullMQ builds its own connections from
+ * `QueueModule`'s options and never receives this one. Never cache here.
  */
 export const REDIS_QUEUE = Symbol('REDIS_QUEUE');
 

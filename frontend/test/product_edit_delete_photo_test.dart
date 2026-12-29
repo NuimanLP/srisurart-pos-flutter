@@ -258,6 +258,15 @@ void main() {
 
       // บันทึก in flight.
       repo.updateGate = Completer<void>();
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(EditableText),
+            )
+            .at(3),
+        'NGK',
+      );
       final save = find.byKey(const Key('product-save'));
       await tester.ensureVisible(save);
       await tester.tap(save);

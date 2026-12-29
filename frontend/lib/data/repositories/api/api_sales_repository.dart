@@ -49,6 +49,7 @@ import '../../sync/sync_service.dart';
 import '../sales_repository.dart';
 import '../shifts_repository.dart';
 import 'api_wire.dart';
+import 'reply_figures.dart';
 import 'unclear_sale_store.dart';
 
 class ApiSalesRepository implements SalesRepository {
@@ -98,6 +99,9 @@ class ApiSalesRepository implements SalesRepository {
   /// from the sending itself, because the entry may be gone by the time somebody
   /// asks (another tab ended it).
   final _unanswered = <String>{};
+
+  /// What was here before each bill was sent for the first time by this page.
+  final _figures = <String, ReplyFigures>{};
 
   /// Whether there is a stored bill that is not on its way right now.
   bool _open = false;
@@ -190,6 +194,13 @@ class ApiSalesRepository implements SalesRepository {
   }
 
   Future<SaleRow> _sendOnce(UnclearSaleEntry attempt, SaleInput input) async {
+    final figures = _figures[attempt.id] ??= await ReplyFigures.before(
+      db,
+      products: input.items.map((i) => i.productId),
+      customer: input.customerId,
+      mechanic: input.mechanicId,
+      again: attempt.again,
+    );
     final Map<String, dynamic> res;
     try {
       res = await _post(attempt.body!, {'Idempotency-Key': attempt.key});
@@ -247,7 +258,10 @@ class ApiSalesRepository implements SalesRepository {
     // 🔴 The entry goes in the transaction that writes the bill. If the patch
     // throws, the bill is committed but the counter still sees a failure, so
     // it is exactly as unresolved as after a lost socket.
-    return _patchFromResponse(attempt.id, input, res);
+    final sale = await _patchFromResponse(attempt.id, input, res, figures);
+    _figures.remove(attempt.id);
+    if (figures.withheld) unawaited(_sync?.pull());
+    return sale;
   }
 
   SyncService? get _sync =>
@@ -579,12 +593,14 @@ class ApiSalesRepository implements SalesRepository {
 
   /// Copies the server's answer into the cache. One Drift transaction so a
   /// half-patched cache is impossible — note this wraps only local writes, the
-  /// network call is already done.
+  /// network call is already done. [figures]: of a reply that has stock and
+  /// ledgers in it.
   Future<SaleRow> _patchFromResponse(
     String saleId,
     SaleInput input,
-    Map<String, dynamic> res,
-  ) async {
+    Map<String, dynamic> res, [
+    ReplyFigures? figures,
+  ]) async {
     final sale = SaleRow(
       id: res['id'] as String? ?? saleId,
       // Server's, always (ADR-0007). `checkout_screen.dart` prints this.
@@ -644,6 +660,7 @@ class ApiSalesRepository implements SalesRepository {
         db.sales,
       )..where((t) => t.id.equals(sale.id))).getSingleOrNull();
       if (there != null) return;
+      if (figures != null) res = await figures.newestOf(res);
       await db.into(db.sales).insert(sale);
 
       // Lines after the header: `SaleItems.saleId` is a real FK.
@@ -858,6 +875,15 @@ class ApiSalesRepository implements SalesRepository {
       );
 
       if (!await _store.end(saleId) && stored) throw _settledElsewhere;
+      if (stored) {
+        final sent = _figures[saleId] ??
+            await ReplyFigures.before(
+              db,
+              products: input.items.map((i) => i.productId),
+              again: true,
+            );
+        await sent.readAgain();
+      }
       await db.into(db.sales).insert(sale);
 
       await db.batch((b) {

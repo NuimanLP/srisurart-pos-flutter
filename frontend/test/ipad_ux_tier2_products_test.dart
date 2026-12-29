@@ -406,7 +406,8 @@ void main() {
           await _settle(tester);
           expect(find.byType(Dialog), findsNothing);
           expect(
-            find.text(
+            find.widgetWithText(
+              SnackBar,
               'ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้',
             ),
             findsOneWidget,

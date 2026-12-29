@@ -17,7 +17,10 @@ describe('AI product suggestions (e2e)', () => {
   let admin: DataSource;
   let fixture: TenantFixture;
   let ollama: Server;
-  let lastRequest: { format: { properties: { category: { enum: string[] } } } } | null = null;
+  let lastRequest: {
+    format: { properties: { category: { enum: string[] } } };
+    messages: { images?: string[] }[];
+  } | null = null;
   let photo: Buffer;
   let hold = false;
   let held = 0;
@@ -108,8 +111,8 @@ describe('AI product suggestions (e2e)', () => {
     const res = await send(photo, token('cashier'));
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({
-      name: 'Brake Fluid', nameTH: 'น้ำมันเบรก', brand: 'Bardahl', category: null,
-      unsure: ['name', 'nameTH', 'category'],
+      name: 'Brake Fluid', nameTH: 'น้ำมันเบรก', brand: 'Bardahl', category: null, compat: null,
+      unsure: ['name', 'nameTH', 'category', 'compat'],
     });
     expect(lastRequest!.format.properties.category.enum).toEqual(['หมวดร้านนี้', 'unknown']);
     expect(await rows()).toBe(before);
@@ -126,6 +129,25 @@ describe('AI product suggestions (e2e)', () => {
     expect(await code(send(Buffer.from('not an image')))).toBe('400 PRODUCT_IMAGE_INVALID');
     expect(await code(send(photo, token(), 'image/heic'))).toBe('400 PRODUCT_IMAGE_INVALID');
     expect(await code(send(Buffer.alloc(3 * 1024 * 1024 + 1)))).toBe('413 PRODUCT_IMAGE_TOO_LARGE');
+  });
+
+  it('takes several photos as JSON in one model call, behind the same guards', async () => {
+    const post = (body: object, t?: string, target = app) => {
+      const r = request(target.getHttpServer()).post(PATH);
+      return (t ? r.set('Authorization', `Bearer ${t}`) : r).send(body);
+    };
+    const code = async (r: request.Test) => { const x = await r; return `${x.status} ${x.body.error.code}`; };
+    const b64 = photo.toString('base64');
+    const res = await post({ photos: [b64, b64, b64, b64] }, token());
+    expect([res.status, res.body.data.brand]).toEqual([200, 'Bardahl']);
+    expect(lastRequest!.messages[1].images).toHaveLength(4);
+    expect(await code(post({ photos: [] }, token()))).toBe('400 PRODUCT_IMAGE_INVALID');
+    expect(await code(post({ photos: [b64, 'bm90IGFuIGltYWdl'] }, token()))).toBe('400 PRODUCT_IMAGE_INVALID');
+    // Over Nest's own 100 KB: still the guard's and the handler's answer, not a 413.
+    const big = { photos: ['A'.repeat(1024 * 1024)] };
+    expect((await post(big)).status).toBe(401);
+    expect(await code(post(big, token('owner', false)))).toBe('403 DEVICE_REQUIRED');
+    expect(await code(post(big, token(), off))).toBe('503 AI_DISABLED');
   });
 
   it('answers 503 AI_DISABLED when it is off', async () => {

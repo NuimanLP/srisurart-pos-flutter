@@ -42,11 +42,13 @@
 //     would only replay a stale stored reply (08 §5, owner 2026-10-07).
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/server_error_resolver.dart';
 import '../../../core/utils/ids.dart';
 import '../../db/database.dart';
+import 'reply_figures.dart';
 
 /// Parses a `NUMERIC` as the API hands it back (`"1234.50"`, or a JSON number
 /// from a handler that skipped the string form). `null` → 0.
@@ -227,7 +229,7 @@ MovementRow movementRowFromWire(Map<String, dynamic> mv) => MovementRow(
 /// One attempt at a money/stock write: the id the endpoint is to record it
 /// under and the `Idempotency-Key` it is sent with.
 class PendingWrite {
-  const PendingWrite._({
+  PendingWrite._({
     required this.fingerprint,
     required this.id,
     required this.headers,
@@ -244,6 +246,9 @@ class PendingWrite {
 
   /// The `Idempotency-Key` header, minted once and reused on every retry.
   final Map<String, String> headers;
+
+  /// What was here before it was sent for the first time.
+  ReplyFigures? figures;
 }
 
 /// The money/stock writes this device has sent and never got a verdict for.
@@ -263,26 +268,56 @@ class PendingWrite {
 /// first one's bill hours later. Ten minutes is far longer than a counter takes
 /// to press again and far shorter than the gap between two coincidentally
 /// identical carts.
+///
+/// 🔴 A page that was left open with its ลองอีกครั้ง asks later than that, and a new
+/// pair then writes it twice. So a caller that can say so names the `action`: one
+/// `Object()` for as long as the page or dialog is open. Sent again by the same
+/// one it is the same write, however late. With `expires: false` every one is.
 class PendingWrites {
-  PendingWrites();
+  PendingWrites({this.expires = true});
+
+  /// False where the server tells two writes apart by more than the key.
+  final bool expires;
 
   final Map<String, _Parked> _open = {};
 
   static const Duration _ttl = Duration(minutes: 10);
 
+  /// The server forgets a key after 24 hours (`IDEMPOTENCY_TTL_SECONDS`), and
+  /// then does the same write once more.
+  static const Duration _serverKnows = Duration(hours: 23);
+
+  /// Tests move it.
+  @visibleForTesting
+  static DateTime Function() now = DateTime.now;
+
+  bool _fresh(_Parked p) => !expires || now().difference(p.at) < _ttl;
+
   /// The id + `Idempotency-Key` [fingerprint] should be sent under: a new pair
   /// the first time, the SAME pair while the first attempt's fate is unknown.
-  PendingWrite of(String fingerprint) {
+  PendingWrite of(String fingerprint, {Object? action}) {
     final parked = _open[fingerprint];
-    if (parked != null && DateTime.now().difference(parked.at) < _ttl) {
-      return parked.write;
+    if (parked != null) {
+      final same = action != null && identical(parked.action, action);
+      if (same && now().difference(parked.at) >= _serverKnows) {
+        throw const PosException(
+          'RETRY_TOO_LATE',
+          // agent ร่าง — owner approval
+          'ผ่านมานานเกินไป จึงไม่รู้ว่าครั้งก่อนบันทึกแล้วหรือยัง '
+              'กรุณาปิดหน้านี้ ตรวจยอดล่าสุด แล้วทำใหม่',
+        );
+      }
+      if (same || _fresh(parked)) {
+        parked.action = action ?? parked.action;
+        return parked.write;
+      }
     }
     final write = PendingWrite._(
       fingerprint: fingerprint,
       id: newUuid(),
       headers: idempotencyKey(),
     );
-    _open[fingerprint] = _Parked(write, DateTime.now());
+    _open[fingerprint] = _Parked(write, now(), action);
     return write;
   }
 
@@ -294,22 +329,22 @@ class PendingWrites {
   void closeWhere(bool Function(String fingerprint) test) =>
       _open.removeWhere((fingerprint, _) => test(fingerprint));
 
-  /// Whether the attempt with [id] is still parked — neither closed nor past
-  /// its TTL. For a caller that keeps something per attempt beside this class
-  /// and must drop it once the attempt is gone.
+  /// Whether the attempt with [id] may still be sent again. For a caller that
+  /// keeps something per attempt beside this class and must drop it once the
+  /// attempt is gone.
   bool isParked(String id) => _open.values.any(
-        (p) => p.write.id == id && DateTime.now().difference(p.at) < _ttl,
+        (p) => p.write.id == id && (p.action != null || _fresh(p)),
       );
 
   /// Whether any attempt is still parked (neither closed nor past its TTL).
   bool get anyParked =>
-      _open.values.any((p) => DateTime.now().difference(p.at) < _ttl);
+      _open.values.any(_fresh);
 
   /// When the last live attempt stops counting as parked (its TTL runs out),
   /// or `null` when none is parked — for a caller that shows [anyParked] and
   /// must refresh it when it turns false on its own.
   DateTime? get parkedUntil {
-    final now = DateTime.now();
+    final now = PendingWrites.now();
     DateTime? until;
     for (final p in _open.values) {
       final end = p.at.add(_ttl);
@@ -326,7 +361,10 @@ class PendingWrites {
 }
 
 class _Parked {
-  const _Parked(this.write, this.at);
+  _Parked(this.write, this.at, this.action);
   final PendingWrite write;
   final DateTime at;
+
+  /// The page or dialog that sent it last.
+  Object? action;
 }

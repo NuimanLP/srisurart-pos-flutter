@@ -184,7 +184,7 @@ stateDiagram-v2
 | `type` | endpoint ออนไลน์ | client id (B2) | ฟิลด์ที่เทียบตอน replay by id | aggregate (C14) |
 |---|---|---|---|---|
 | `shift.open` | `POST /shifts/open` | `shifts.id` — **เพิ่ม** (`shifts.service.ts:191`) | `startingCash` | `shift:<id>` |
-| `sale.create` | `POST /sales` | `sales.id` ✅ | `total` ✅ (`sales.service.ts:634`) · บิลถูก void แล้ว → **`applied`** บน push (ออนไลน์ยังเป็น `409 SALE_VOIDED`) | `sale:<id>` · รอ `shift`, `customer` |
+| `sale.create` | `POST /sales` | `sales.id` ✅ | `total` ✅ + รายการ (`productId`, `qty`, `price`, ไม่สนลำดับ — 2026-12-29; บน push รายการที่อ่านไม่ออกเทียบแค่ `total`) · บิลถูก void แล้ว → **`applied`** บน push (ออนไลน์ยังเป็น `409 SALE_VOIDED`) | `sale:<id>` · รอ `shift`, `customer` |
 | `return.create` | `POST /returns` | `returns.id` — **เพิ่ม** (`returns.service.ts:264`) | `saleId` + รายการ (`productId`, `qty`, `price`) | `return:<id>` · รอ `sale:<saleId>`, `shift` |
 | `drawer.entry` | `POST /shifts/current/entries` | `drawer_entries.id` — **เพิ่ม** (`shifts.service.ts:370`) | `type` + `amount` | `drawer:<id>` · รอ `shift` |
 | `credit_payment.create` | `POST /mechanics/:id/credit-payments` | ✅ (#24) | ช่าง + ยอด + วิธีจ่าย ✅ | `cp:<id>` · รอ `shift` |
@@ -295,6 +295,8 @@ stateDiagram-v2
 
 - `runTx` ของตัวเองต่อ op ต่อกันทีละตัว — ห้าม `Promise.all` (#162), ห้ามรวมทั้ง batch
 - `IN_FLIGHT`, `CommitCeilingExceededError`, 5xx → `retry` แล้ว**หยุด**
+- ค่าที่ Postgres ไม่มีวันรับ (SQLSTATE class 22/23 ยกเว้น 23505) → `rejected` `BAD_REQUEST` แล้ว**ไปต่อ** ·
+  deadlock / timeout / connection หลุด ยังเป็น `retry` (`refusedForGood`, 2026-12-29)
 - guard 25 วินาทีของ #213 ตรวจก่อน `COMMIT` — fsync ที่ค้างตอน COMMIT ไม่อยู่ในนั้น
 
 ### 8.4 ฝั่ง client — ส่งทีละคำขอ + ทางออกของหัวคิวที่ติด (F2)
@@ -452,7 +454,7 @@ stateDiagram-v2
 | แท็บ (placeholder) | แหล่ง | ปุ่ม (placeholder) |
 |---|---|---|
 | ถูกปฏิเสธ/ค้าง | `outbox_ops` `rejected` + `stuck` (ในเครื่อง) — code, ข้อความ, payload, เลขที่พิมพ์ | ส่งใหม่ (key เดิม · ห้ามเปลี่ยนเลข) · ทิ้ง |
-| รอตรวจ | `GET /review-items?status=pending` — `void_offline` · `credit_override` · `shift_uncounted` · `date_flag` · `device_force_retired` · `receipt_renumbered` (owner 2026-09-25, §10) · `quote_conflict` (owner 2026-10-03, §6.1 — ป้าย `บิลออฟไลน์จากใบเสนอราคาที่ใช้ไม่ได้แล้ว` รับรอง 2026-10-03 #575) · `drawer_overdrawn_offline` (owner 2026-10-03, ต่อจาก PR #580 — `drawer.entry` ออฟไลน์ที่เงินออกเกินยอดที่ควรมี ถูกรับเสมอแต่เจ้าของต้องตรวจ · ป้าย `เงินออกจากลิ้นชักเกินยอดตอนออฟไลน์` รับรอง 2026-10-03 PR #585) · `product_created` (2026-12-25, 02 §3.2.1 ค) | ตรวจแล้ว `POST /review-items/:id/reviewed` (idempotent, `audit_log`, ไม่แตะเงิน/สต็อก) |
+| รอตรวจ | `GET /review-items?status=pending` — `void_offline` · `credit_override` · `shift_uncounted` · `date_flag` · `device_force_retired` · `receipt_renumbered` (owner 2026-09-25, §10) · `quote_conflict` (owner 2026-10-03, §6.1 — ป้าย `บิลออฟไลน์จากใบเสนอราคาที่ใช้ไม่ได้แล้ว` รับรอง 2026-10-03 #575) · `drawer_overdrawn_offline` (owner 2026-10-03, ต่อจาก PR #580 — `drawer.entry` ออฟไลน์ที่เงินออกเกินยอดที่ควรมี ถูกรับเสมอแต่เจ้าของต้องตรวจ · ป้าย `เงินออกจากลิ้นชักเกินยอดตอนออฟไลน์` รับรอง 2026-10-03 PR #585) · `product_created` (2026-12-25, 02 §3.2.1 ค) · `credit_not_deducted` (2026-12-29, 01 §7.3) | ตรวจแล้ว `POST /review-items/:id/reviewed` (idempotent, `audit_log`, ไม่แตะเงิน/สต็อก) |
 
 **ส่งใหม่ลงกะปัจจุบัน:** payload ไม่มี `shiftId` → บิลที่ถูกปฏิเสธในกะ A แล้วส่งใหม่ระหว่างกะ B จะลงกะ B, วันที่ถูก clamp + `date_flag` — ยอมรับ
 

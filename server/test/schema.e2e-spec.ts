@@ -5,6 +5,7 @@ import {
 } from '../src/db/data-source.js';
 import {
   ALL_TABLES as INITIAL_ALL_TABLES,
+  GLOBAL_TABLES,
   APP_ROLE,
   TENANT_SCOPED_TABLES as INITIAL_TENANT_SCOPED_TABLES,
 } from '../src/db/migrations/1788652800001-RowLevelSecurity.js';
@@ -154,30 +155,40 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
     expect(pk.get('platform_admins')).toEqual(['id']);
   });
 
-  it('RLS is enabled and forced on every tenant-scoped table, with one policy each — import_jobs gets none', async () => {
+  // The tables come from the catalogue, not from the lists above: a migration that adds one
+  // without RLS, or with a policy that does not compare the tenant, fails here by itself.
+  it('every table but the global ones and import_jobs has forced RLS and one policy on app.tenant_id', async () => {
     const r = await owner.query<{
-      relname: string;
+      name: string;
       rls: boolean;
       forced: boolean;
-      policies: number;
+      policies: { command: string; using: string | null; check: string | null }[] | null;
     }>(
-      `SELECT c.relname, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
-              (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid)::int AS policies
+      `SELECT c.relname AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+              (SELECT json_agg(json_build_object(
+                        'command', p.polcmd,
+                        'using', pg_get_expr(p.polqual, p.polrelid),
+                        'check', pg_get_expr(p.polwithcheck, p.polrelid)))
+                 FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
          FROM pg_class c
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`,
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'm', 'v')`,
     );
-    const byName = new Map(r.rows.map((x) => [x.relname, x]));
-    for (const t of TENANT_SCOPED_TABLES) {
-      expect(byName.get(t), t).toMatchObject({
+    // No tenant_id column, or (#239) only ever touched through ADMIN_DATA_SOURCE.
+    const without = ['migrations', 'platform_admins', 'tenants', IMPORT_JOBS_TABLE];
+    const open = r.rows.filter((t) => !t.rls && !t.forced && t.policies === null);
+    expect(open.map((t) => t.name).sort()).toEqual(without.sort());
+
+    const tenantOnly = /^\(tenant_id = \(?(NULLIF\()?current_setting\('app\.tenant_id'::text, true\)(, ''::text\)\))?::uuid\)$/;
+    for (const t of r.rows.filter((row) => !without.includes(row.name))) {
+      expect(t, t.name).toEqual({
+        name: t.name,
         rls: true,
         forced: true,
-        policies: 1,
+        policies: [
+          { command: '*', using: expect.stringMatching(tenantOnly), check: expect.stringMatching(tenantOnly) },
+        ],
       });
     }
-    expect(byName.get('tenants')).toMatchObject({ rls: false, policies: 0 });
-    // #239: no RLS at all — only ADMIN_DATA_SOURCE (which bypasses RLS regardless) ever
-    // touches this table, so a policy would guard nothing real.
-    expect(byName.get(IMPORT_JOBS_TABLE)).toMatchObject({ rls: false, forced: false, policies: 0 });
   });
 
   it(`${APP_ROLE} is neither superuser, BYPASSRLS, nor the owner of any table`, async () => {
@@ -310,6 +321,28 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
       `UPDATE audit_log SET action = 'system.tampered' WHERE action = 'system.test-399'`,
       `DELETE FROM audit_log WHERE action = 'system.test-399'`,
       `TRUNCATE audit_log`,
+    ]) {
+      await app.query('SAVEPOINT denied');
+      await expect(app.query(sql), sql).rejects.toMatchObject({ code: '42501' });
+      await app.query('ROLLBACK TO SAVEPOINT denied');
+    }
+    await app.query('ROLLBACK');
+  });
+
+  it('pos_app reads tenants and nothing more, and platform_admins not at all', async () => {
+    await app.query('BEGIN');
+    // The guard's own read, and a foreign key to `tenants` (checked as the owner), still work.
+    expect((await app.query(`SELECT status FROM tenants WHERE id = $1`, [TENANT_A])).rows).toHaveLength(1);
+    await app.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT_A]);
+    await app.query(`INSERT INTO categories (tenant_id, name, position) VALUES ($1, 'fk-check', 99)`, [TENANT_A]);
+    for (const sql of [
+      `INSERT INTO tenants (code, shop_name) VALUES ('evil', 'x')`,
+      `UPDATE tenants SET status = 'suspended'`,
+      `DELETE FROM tenants`,
+      `SELECT password_hash FROM platform_admins`,
+      `INSERT INTO platform_admins (username, password_hash, display_name) VALUES ('evil', 'x', 'x')`,
+      `UPDATE platform_admins SET password_hash = 'x'`,
+      `DELETE FROM platform_admins`,
     ]) {
       await app.query('SAVEPOINT denied');
       await expect(app.query(sql), sql).rejects.toMatchObject({ code: '42501' });
@@ -624,7 +657,7 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
     app = await connect(APP_URL);
   });
 
-  it(`${APP_ROLE} has DML on every table (movements, audit_log and sale_photos insert-only) and none on the migrations table`, async () => {
+  it(`${APP_ROLE} has DML on every table (movements, audit_log and sale_photos insert-only), but only reads tenants, and has none on platform_admins or the migrations table`, async () => {
     const APPEND_ONLY: readonly string[] = ['movements', 'audit_log', SALE_PHOTOS_TABLE];
     for (const t of ALL_TABLES) {
       const r = await owner.query(
@@ -632,9 +665,11 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
                 has_table_privilege($1, $2, 'UPDATE') AS u, has_table_privilege($1, $2, 'DELETE') AS d`,
         [APP_ROLE, t],
       );
-      const expected = APPEND_ONLY.includes(t)
-        ? { s: true, i: true, u: false, d: false }
-        : { s: true, i: true, u: true, d: true };
+      const expected = (GLOBAL_TABLES as readonly string[]).includes(t)
+        ? { s: t === 'tenants', i: false, u: false, d: false } // …5500
+        : APPEND_ONLY.includes(t)
+          ? { s: true, i: true, u: false, d: false }
+          : { s: true, i: true, u: true, d: true };
       expect(r.rows[0], t).toEqual(expected);
     }
     const mig = await owner.query(

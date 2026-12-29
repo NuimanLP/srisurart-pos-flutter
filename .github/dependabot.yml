@@ -16,12 +16,21 @@
 #
 # ⚠️ A drift/sqlite3 bump also requires re-downloading web/sqlite3.wasm and
 # web/drift_worker.js (CLAUDE.md "Web DB"), so those are reviewed by hand regardless.
+#
+# `cooldown` matters only if somebody turns version updates on: nothing younger than two weeks, the
+# rule this repository uses for its pinned tools. Security updates ignore it.
+#
+# The actions in .github/workflows are pinned by commit, and GitHub raises no Dependabot alert for an
+# action pinned that way. .github/workflows/weekly.yml (zizmor, online) reports known-bad versions
+# instead; docs/rules/ci-cd-deploy.md says how to bump one.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /server
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 14
     open-pull-requests-limit: 0
     labels: [dependencies, server]
 
@@ -29,6 +38,8 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 14
     open-pull-requests-limit: 0
     labels: [dependencies, frontend]
 
@@ -36,6 +47,8 @@ updates:
     directory: /server
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 14
     open-pull-requests-limit: 0
     labels: [dependencies, server]
 
@@ -43,5 +56,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 14
     open-pull-requests-limit: 0
     labels: [dependencies, ci]

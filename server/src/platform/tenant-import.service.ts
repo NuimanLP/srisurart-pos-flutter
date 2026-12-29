@@ -33,7 +33,7 @@ import {
 } from '../backup/snapshot-zip.js';
 import { LOGGER } from '../infra/logger.provider.js';
 import { processProductImage } from '../product-images/image-pipeline.js';
-import { productImages } from '../product-images/image-store.js';
+import { flushImageFiles, productImages } from '../product-images/image-store.js';
 import { DOC_NUMBER_REGEX, DOC_PREFIX, type DocType } from '../documents/doc-number.service.js';
 import { snapshotProductCategory } from './snapshot-category.js';
 import { QR_PAYMENT_METHOD } from '../payment-accounts/payment-accounts.rules.js';
@@ -48,6 +48,9 @@ import {
   planDuplicateDocNumbers,
   planPaymentAccountViolations,
   planUnparseableDates,
+  returnMoney,
+  round2,
+  saleMoney,
 } from './snapshot-preflight.js';
 import { countTombstones, fieldId, planTombstones, TombstonePlan, TOMBSTONE_MARK } from './snapshot-tombstones.js';
 
@@ -195,23 +198,6 @@ interface Preflight {
   droppedSuppliers: number;
 }
 
-/**
- * Only ever reached on a value pre-flight (`planClampViolations`'s `finite`/`nonNegMoney`/
- * `positiveMoney` checks) has already accepted — `null`/`undefined` still default to 0 (the
- * same "absent" semantics pre-flight itself uses), but a *present* value that does not parse
- * now throws instead of silently becoming 0 (#239 review). This is defence in depth: getting
- * here on bad data means pre-flight's money coverage missed a field, and #22's lesson is that
- * a clamp on unvalidated input is exactly how that kind of gap stays invisible.
- */
-function round2(v: unknown): number {
-  if (v == null) return 0;
-  const num = typeof v === 'number' ? v : parseFloat(String(v));
-  if (isNaN(num)) {
-    throw new Error(`round2: unparseable money value ${JSON.stringify(v)} reached the write path — pre-flight should have refused it`);
-  }
-  return Math.round(num * 100) / 100;
-}
-
 /** Only reached once pre-flight has already refused an unparseable value — never a fallback. */
 function parseDate(v: unknown): Date {
   if (!v) return new Date();
@@ -283,13 +269,14 @@ export class TenantImportService {
         throw new BadRequestException(`Pre-flight failed: product '${p.name || p.id}' has negative stock (${stock})`);
       }
     }
-    // Every imported product is written live, and `uq_products_partno_ci` (#16) refuses
-    // two live part numbers that differ only by case. Drift has no such constraint, so a
+    // `uq_products_partno_ci` (#16) refuses two live part numbers that differ only by case; a
+    // deleted part may share its number with the one entered again. Drift has no such constraint, so a
     // real backup can hold them; without this the import dies mid-transaction as a 500.
     // The part number is derived exactly as the insert below derives it, and a repeated
     // id is not a clash (the insert keeps the first and skips the rest).
     const idsByPartNo = new Map<string, Set<string>>();
     for (const p of products) {
+      if ((p.deletedAt ?? p.deleted_at) != null) continue;
       const id = String(p.id);
       const key = String(p.partNo || p.part_no || id).toLowerCase();
       idsByPartNo.set(key, (idsByPartNo.get(key) ?? new Set()).add(id));
@@ -496,9 +483,8 @@ export class TenantImportService {
         const stock = Math.floor(Number(p.stock ?? 0));
         const minStock = Math.floor(Number(p.minStock ?? p.min_stock ?? 0));
         const compat = p.compat ? String(p.compat) : null;
-        // #239 item 4: honoured defensively — no real export carries this field today (products
-        // have no `deletedAt` client-side, #55), but a file that ever does must import
-        // soft-deleted, not live. Pre-flight already refused an unparseable value.
+        // #239 item 4: a deleted part comes back deleted. Pre-flight already refused an
+        // unparseable value.
         const deletedAtRaw = p.deletedAt ?? p.deleted_at;
         const deletedAt = deletedAtRaw != null ? parseDate(deletedAtRaw) : null;
         // Contract §4: only an image this job wrote from the ZIP — re-encoded, so under its
@@ -669,15 +655,31 @@ export class TenantImportService {
         }
       }
 
+      // Who and where a bill, a shift or a drawer entry was made, and the shift its money is in.
+      // An id this shop (or this file) does not have is left out: the file may be another shop's.
+      const drawer = snapshot.sa_cash_drawer;
+      const shifts: Array<{ sh: Record<string, unknown>; fromDrawer: boolean }> = [
+        ...(drawer && typeof drawer === 'object' ? [{ sh: drawer, fromDrawer: true }] : []),
+        ...(snapshot.sa_shift_history || []).map((sh) => ({ sh, fromDrawer: false })),
+      ];
+      const shiftIds = new Set(shifts.map(({ sh }) => String(sh.id)));
+      const idsOf = async (table: 'users' | 'devices') =>
+        new Set(
+          ((await manager.query(`SELECT id FROM ${table} WHERE tenant_id = $1`, [tenantId])) as { id: string }[]).map((r) => r.id),
+        );
+      const [userIds, deviceIds] = [await idsOf('users'), await idsOf('devices')];
+      const known = (ids: Set<string>, row: Record<string, unknown>, camelKey: string, snakeKey: string): string | null => {
+        const ref = fieldId(row, camelKey, snakeKey);
+        return ref !== null && ids.has(ref) ? ref : null;
+      };
+
       // 3.6 Sales & SaleItems. Pre-flight already refused a negative `pointsGranted` and any
       // line `qty` that was not a positive whole number (#239 item 3).
       const sales = snapshot.sa_sales || [];
       for (const s of sales) {
         const id = String(s.id);
         const receiptNo = String(s.receiptNo || s.receipt_no || `RC-${id}`);
-        const subtotal = round2(s.subtotal);
-        const discount = round2(s.discount);
-        const total = round2(s.total);
+        const { subtotal, discount, total } = saleMoney(s);
         const paymentMethod = String(s.paymentMethod || s.payment_method || 'เงินสด');
         const customerId = fieldId(s, 'customerId', 'customer_id');
         const customerName = s.customerName || s.customer_name ? String(s.customerName || s.customer_name) : null;
@@ -698,13 +700,16 @@ export class TenantImportService {
             : null;
 
         await manager.query(
-          `INSERT INTO sales (tenant_id, id, receipt_no, subtotal, discount, total, payment_method, customer_id, customer_name, mechanic_id, mechanic_name, mechanic_delta, points_granted, date, voided, voided_at, payment_account_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+          `INSERT INTO sales (tenant_id, id, receipt_no, subtotal, discount, total, payment_method, customer_id, customer_name, mechanic_id, mechanic_name, mechanic_delta, points_granted, date, voided, voided_at, payment_account_id, shift_id, user_id, device_id, sold_offline, void_reason)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
            ON CONFLICT (tenant_id, id) DO NOTHING`,
           [
             tenantId, id, receiptNo, subtotal, discount, total, paymentMethod,
             customerId, customerName, mechanicId, mechanicName, mechanicDelta,
             pointsGranted, date, voided, voidedAt, paymentAccountId,
+            known(shiftIds, s, 'shiftId', 'shift_id'), known(userIds, s, 'userId', 'user_id'),
+            known(deviceIds, s, 'deviceId', 'device_id'), (s.soldOffline ?? s.sold_offline) === true,
+            s.voidReason || s.void_reason ? String(s.voidReason || s.void_reason) : null,
           ],
         );
 
@@ -740,9 +745,7 @@ export class TenantImportService {
         // refused in pre-flight above.
         const saleId = fieldId(r, 'saleId', 'sale_id')!;
         const receiptNo = String(r.receiptNo || r.receipt_no || '');
-        const refundSubtotal = round2(r.refundSubtotal || r.refund_subtotal);
-        const refundDiscount = round2(r.refundDiscount || r.refund_discount);
-        const refundTotal = round2(r.refundTotal || r.refund_total);
+        const { subtotal: refundSubtotal, discount: refundDiscount, total: refundTotal } = returnMoney(r);
         const refundMethod = String(r.refundMethod || r.refund_method || 'เงินสด');
         const reason = String(r.reason || '');
         const customerId = fieldId(r, 'customerId', 'customer_id');
@@ -751,12 +754,13 @@ export class TenantImportService {
         const date = parseDate(r.date);
 
         await manager.query(
-          `INSERT INTO returns (tenant_id, id, cn_no, sale_id, receipt_no, refund_subtotal, refund_discount, refund_total, refund_method, reason, customer_id, mechanic_id, mechanic_name, date)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+          `INSERT INTO returns (tenant_id, id, cn_no, sale_id, receipt_no, refund_subtotal, refund_discount, refund_total, refund_method, reason, customer_id, mechanic_id, mechanic_name, date, shift_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
            ON CONFLICT (tenant_id, id) DO NOTHING`,
           [
             tenantId, id, cnNo, saleId, receiptNo, refundSubtotal, refundDiscount,
             refundTotal, refundMethod, reason, customerId, mechanicId, mechanicName, date,
+            known(shiftIds, r, 'shiftId', 'shift_id'),
           ],
         );
 
@@ -769,12 +773,13 @@ export class TenantImportService {
           const qty = Math.floor(Number(item.qty));
           const price = round2(item.price);
           const originalQty = item.originalQty != null ? Number(item.originalQty) : null;
+          const costRaw = item.costAtSale ?? item.cost;
 
           await manager.query(
-            `INSERT INTO return_items (tenant_id, return_id, line_no, product_id, name, qty, price, original_qty)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            `INSERT INTO return_items (tenant_id, return_id, line_no, product_id, name, qty, price, original_qty, cost_at_sale)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (tenant_id, return_id, line_no) DO NOTHING`,
-            [tenantId, id, lineNo, productId, name, qty, price, originalQty],
+            [tenantId, id, lineNo, productId, name, qty, price, originalQty, costRaw != null ? round2(costRaw) : null],
           );
         }
       }
@@ -796,10 +801,10 @@ export class TenantImportService {
         const paymentMethod = cp.method ? String(cp.method) : null;
 
         await manager.query(
-          `INSERT INTO credit_payments (tenant_id, id, receipt_no, mechanic_id, amount, payment_method, note, date)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          `INSERT INTO credit_payments (tenant_id, id, receipt_no, mechanic_id, amount, payment_method, note, date, shift_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (tenant_id, id) DO NOTHING`,
-          [tenantId, id, receiptNo, mechanicId, amount, paymentMethod, note, date],
+          [tenantId, id, receiptNo, mechanicId, amount, paymentMethod, note, date, known(shiftIds, cp, 'shiftId', 'shift_id')],
         );
       }
 
@@ -914,16 +919,11 @@ export class TenantImportService {
       //
       // 🔴 Every imported shift is archived (`is_active = false`), the file's drawer included.
       // An active drawer belongs to a device (`device_id`), and every close/entry/archive path
-      // filters by it, so an imported `is_active = true, device_id = NULL` row could never be
+      // filters by it, so an active row whose device this shop does not have could never be
       // closed: `GET /shifts/current` (tenant-wide) showed it until a device opened a drawer,
       // then it and that day's entries fell out of both current and history for good. The
       // file's drawer is archived the way `openShift` archives yesterday's: auto-archived when
       // it was never closed, stamped now.
-      const drawer = snapshot.sa_cash_drawer;
-      const shifts: Array<{ sh: Record<string, unknown>; fromDrawer: boolean }> = [
-        ...(drawer && typeof drawer === 'object' ? [{ sh: drawer, fromDrawer: true }] : []),
-        ...(snapshot.sa_shift_history || []).map((sh) => ({ sh, fromDrawer: false })),
-      ];
       for (const { sh, fromDrawer } of shifts) {
         const openedAt = parseDate(sh.openedAt || sh.opened_at);
         const dateStr = String(sh.date || sh.dateStr || sh.date_str || openedAt.toISOString().slice(0, 10));
@@ -935,10 +935,13 @@ export class TenantImportService {
         const archivedAt = sh.archivedAt || sh.archived_at ? parseDate(sh.archivedAt || sh.archived_at) : null;
 
         await manager.query(
-          `INSERT INTO shifts (tenant_id, id, date_str, starting_cash, opened_at, closed_at, physical_cash, is_active, auto_archived, archived_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, $8, CASE WHEN $9 THEN clock_timestamp() ELSE $10::timestamptz END)
+          `INSERT INTO shifts (tenant_id, id, date_str, starting_cash, opened_at, closed_at, physical_cash, is_active, auto_archived, archived_at, opened_by, device_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, $8, CASE WHEN $9 THEN clock_timestamp() ELSE $10::timestamptz END, $11, $12)
            ON CONFLICT (tenant_id, id) DO NOTHING`,
-          [tenantId, shiftId, dateStr, startingCash, openedAt, closedAt, physicalCash, autoArchived, fromDrawer, archivedAt],
+          [
+            tenantId, shiftId, dateStr, startingCash, openedAt, closedAt, physicalCash, autoArchived, fromDrawer, archivedAt,
+            known(userIds, sh, 'openedBy', 'opened_by'), known(deviceIds, sh, 'deviceId', 'device_id'),
+          ],
         );
 
         const entries = (sh.entries as Array<Record<string, unknown>>) || [];
@@ -952,10 +955,10 @@ export class TenantImportService {
           const createdAt = parseDate(entry.createdAt || entry.created_at);
 
           await manager.query(
-            `INSERT INTO drawer_entries (tenant_id, id, shift_id, type, amount, note, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+            `INSERT INTO drawer_entries (tenant_id, id, shift_id, type, amount, note, created_at, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (tenant_id, id) DO NOTHING`,
-            [tenantId, entryId, shiftId, type, amount, note, createdAt],
+            [tenantId, entryId, shiftId, type, amount, note, createdAt, known(userIds, entry, 'createdBy', 'created_by')],
           );
         }
       }
@@ -1429,9 +1432,11 @@ export class TenantImportService {
         }
         throw err;
       }
-      await productImages.writeImageFiles(tenantId, image.key, image);
+      await productImages.writeImageFiles(tenantId, image.key, image, false);
       keys.set(fileKey, image.key);
     });
+    // Before the transaction that names them commits.
+    if (keys.size > 0) await flushImageFiles();
     return { keys, counts: { imported: keys.size, missing: wanted.length - keys.size - rejected, rejected } };
   }
 

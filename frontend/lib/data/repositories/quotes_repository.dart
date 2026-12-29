@@ -27,6 +27,9 @@ class QuotesRepository {
   final AppDatabase db;
   QuotesRepository(this.db);
 
+  /// Whether the last [getQuotes] had the server's answer.
+  bool get upToDate => true;
+
   static const int _dayMs = 86400000;
 
   /// All quotes newest-first (db.js prepends new quotes → order by date desc),
