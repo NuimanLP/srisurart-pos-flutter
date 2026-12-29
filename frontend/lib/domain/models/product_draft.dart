@@ -35,6 +35,9 @@ class ProductDraft {
   bool isUnsure(ProductField field) =>
       _unsure.contains(field) && this[field].isNotEmpty;
 
+  /// A person has put something in.
+  bool get touched => _byPerson.isNotEmpty || price != null || stock != null;
+
   /// The shown name: Thai first, as in the list.
   String get shownName => this[ProductField.nameTH].isNotEmpty
       ? this[ProductField.nameTH]

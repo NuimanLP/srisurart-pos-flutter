@@ -57,6 +57,7 @@ class PhotoCameraSession extends ChangeNotifier with WidgetsBindingObserver {
   int _gen = 0;
   bool _ready = false;
   bool _pausedByLifecycle = false;
+  bool _stopped = false;
   bool _shooting = false;
   bool _disposed = false;
   PhotoCameraError? _error;
@@ -102,7 +103,7 @@ class PhotoCameraSession extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       // Also while still opening: the late initialize then disposes itself.
-      if (!_pausedByLifecycle && _error == null) {
+      if (!_pausedByLifecycle && !_stopped && _error == null) {
         _pausedByLifecycle = true;
         _gen++;
         unawaited(_release());
@@ -114,8 +115,26 @@ class PhotoCameraSession extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Off until [start] is called again: another page needs the camera.
+  void stop() {
+    _stopped = true;
+    _gen++;
+    unawaited(_release());
+    _set(() => _ready = false);
+  }
+
+  /// True: the picture is covered and need not move. The camera stays open.
+  set quiet(bool quiet) {
+    final c = live;
+    if (c == null || c.value.isPreviewPaused == quiet) return;
+    unawaited(
+      (quiet ? c.pausePreview() : c.resumePreview()).catchError((_) {}),
+    );
+  }
+
   /// Opens the camera (the back one at first); also ลองอีกครั้ง after an error.
   Future<void> start() async {
+    _stopped = false;
     final gen = ++_gen;
     final blocked = cameraBlockedReason();
     _set(() {
