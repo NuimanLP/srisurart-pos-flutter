@@ -36,6 +36,10 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.44.3'   # keep in sync with frontend/.fvmrc
   WEB_IMAGE: ghcr.io/nuimanlp/srisurart-pos-web
+  # A stalled download gives up instead of hanging: under 1 kB/s for a minute = git stops, and
+  # actions/checkout tries again by itself, three times. Two runs in fifty hung there for 10-18 min.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
 
 defaults:
   run:
@@ -45,24 +49,27 @@ jobs:
   changes:
     name: detect changed paths (pull_request + push)
     runs-on: ubuntu-latest
-    # PR: dorny/paths-filter. Push to main/develop: deploy/scripts/push-changes-kind.sh over
+    # PR: deploy/scripts/pr-changes-kind.sh over the files it changes (an unknown path runs
+    # everything). Push to main/develop: deploy/scripts/push-changes-kind.sh over
     # before..sha — a docs-only push skips the test/image jobs (on main: no image, so no Deploy
     # waiting for approval). workflow_dispatch never filters: this job is skipped and everything runs.
     if: github.event_name != 'workflow_dispatch'
+    timeout-minutes: 10
     permissions:
       contents: read
-      # dorny/paths-filter on a pull_request event calls the PR-files API, which
-      # needs this beyond the file-level `contents: read`.
-      pull-requests: read
+      # ci-reuse.sh asks whether this tree already passed on develop.
+      actions: read
     outputs:
       # Exactly one of the two steps runs per event; the other's output is ''.
-      frontend: ${{ steps.filter.outputs.frontend || steps.push.outputs.code }}
+      frontend: ${{ steps.pr.outputs.frontend || steps.push.outputs.code }}
+      reuse: ${{ steps.reuse.outputs.reuse }}
     steps:
       - uses: actions/checkout@v5
         with:
           # push: the before..sha range must be present.
           # 0 is falsy in expressions (`&& 0 || 1` always gave 1 → classifier saw no `before`, PR #547); use a string.
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          # PR: the merge commit and its two parents.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
       - name: classify the pushed commits (docs-only vs code)
         id: push
         if: github.event_name == 'push'
@@ -71,22 +78,28 @@ jobs:
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
         run: deploy/scripts/push-changes-kind.sh
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
-        id: filter
-        # PR only — on a push its 'false' string would win the `||` below over the push step.
+      - name: classify the files of the pull request
+        id: pr
         if: github.event_name == 'pull_request'
-        with:
-          filters: |
-            frontend:
-              - 'frontend/**'
-              - '.github/workflows/flutter.yml'
-              # Client-request fixtures the Flutter tests read (PR #581).
-              - 'docs/Backend_design/fixtures/client-requests/**'
-              # build-web builds + Trivy-scans the web image on a PR too.
-              - 'deploy/web.Dockerfile'
+        working-directory: .
+        run: |
+          git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+          deploy/scripts/pr-changes-kind.sh < "$RUNNER_TEMP/changed"
+      - name: has this exact tree already passed on develop?
+        id: reuse
+        working-directory: .
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          REPO: ${{ github.repository }}
+          WORKFLOW: flutter.yml
+          MAY_SKIP: '^build web artifact'
+          GH_TOKEN: ${{ github.token }}
+        run: deploy/scripts/ci-reuse.sh
 
-  analyze-and-test:
-    name: analyze + test
+  analyze:
+    name: analyze
     runs-on: ubuntu-latest
     needs: [changes]
     # `needs: [changes]` on its own would implicitly require `changes` to have
@@ -94,7 +107,8 @@ jobs:
     # which would cascade to skip this job too. `!cancelled()` overrides that
     # implicit requirement so the second clause (the actual path gate) is what
     # decides (workflow_dispatch always runs).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.changes.outputs.frontend == 'true' && needs.changes.outputs.reuse != 'true')) }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
@@ -141,15 +155,92 @@ jobs:
       - name: dart analyze
         run: dart analyze --fatal-infos
 
+  test:
+    name: test (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.changes.outputs.frontend == 'true' && needs.changes.outputs.reuse != 'true')) }}
+    # `flutter test` was 10.5 of the 12 minutes of this workflow, so its files are split over runners
+    # (tool/test_shard.sh). A hung flutter_tester is stopped here, not after GitHub's 6 hours.
+    timeout-minutes: 15
+    strategy:
+      # One red shard must not hide what the others find.
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      SHARDS: 4
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
       - name: flutter test (with coverage)
         # Includes test/silent_failure_guard_test.dart (an awaited repository
         # write with no surfacing catch fails the build).
-        run: flutter test --reporter expanded --coverage
+        run: |
+          tool/test_shard.sh "${{ matrix.shard }}" "$SHARDS" > "$RUNNER_TEMP/files"
+          mapfile -t files < "$RUNNER_TEMP/files"
+          [[ ${#files[@]} -gt 0 ]] || { echo "::error::shard ${{ matrix.shard }} has no test files"; exit 1; }
+          mkdir -p coverage
+          flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" --coverage "${files[@]}"
+
+      - name: list the files that ran
+        # From the reporter, not from the shard's list: the job `coverage` compares it with the
+        # files that exist, so no test file can fall between the shards.
+        run: |
+          jq -rs '
+            (map(select(.type == "suite") | {key: "\(.suite.id)", value: .suite.path}) | from_entries) as $path
+            | (map(select(.type == "testStart") | {key: "\(.test.id)", value: "\(.test.suiteID)"}) | from_entries) as $suite
+            | map(select(.type == "testDone" and (.hidden | not)) | $path[$suite["\(.testID)"]]) | unique[]
+          ' "$RUNNER_TEMP/tests.json" | sed "s#^$PWD/##" > coverage/ran.txt
+          wc -l coverage/ran.txt
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: flutter-shard-${{ matrix.shard }}-${{ github.run_id }}
+          path: |
+            frontend/coverage/lcov.info
+            frontend/coverage/ran.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    name: coverage (all test files ran, ratchet)
+    runs-on: ubuntu-latest
+    needs: [changes, test]
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: flutter-shard-*-${{ github.run_id }}
+          path: frontend/coverage/shards
+
+      - name: every test file ran, once
+        run: |
+          find test -name '*_test.dart' | LC_ALL=C sort > "$RUNNER_TEMP/exist"
+          cat coverage/shards/*/ran.txt | LC_ALL=C sort > "$RUNNER_TEMP/ran"
+          if ! diff "$RUNNER_TEMP/exist" "$RUNNER_TEMP/ran"; then
+            echo "::error::Test files that did not run (<) or ran twice (>). See tool/test_shard.sh."
+            exit 1
+          fi
+          echo "$(wc -l < "$RUNNER_TEMP/ran") test files ran"
 
       - name: coverage ratchet
         # Fails below the integer baseline in frontend/coverage_baseline.txt;
         # prints the percentage to the job summary. *.g.dart is excluded.
-        run: bash tool/coverage_check.sh coverage/lcov.info coverage_baseline.txt
+        run: |
+          tool/lcov_merge.sh coverage/shards/*/lcov.info > coverage/lcov.info
+          bash tool/coverage_check.sh coverage/lcov.info coverage_baseline.txt
 
       - name: upload lcov.info
         if: ${{ !cancelled() && hashFiles('frontend/coverage/lcov.info') != '' }}
@@ -169,6 +260,7 @@ jobs:
     # implicit requirement so the second clause (the actual path gate) is what
     # decides (workflow_dispatch always runs).
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true') }}
+    timeout-minutes: 10
     # sec.1 (2026-09-09): `pub` has no `audit` command, so the lockfile is checked
     # against OSV. Fails on any known vulnerability in a locked dependency.
     steps:
@@ -187,7 +279,8 @@ jobs:
     # which would cascade to skip this job too. `!cancelled()` overrides that
     # implicit requirement so the second clause (the actual path gate) is what
     # decides (workflow_dispatch always runs).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.changes.outputs.frontend == 'true' && needs.changes.outputs.reuse != 'true')) }}
+    timeout-minutes: 10
     # The committed *.g.dart files are the build on the shop's Thai path, where
     # build_runner cannot run (CLAUDE.md). CI runners are ASCII, so this is the
     # only place the generated code is ever verified against the schema.
@@ -216,7 +309,9 @@ jobs:
   build-web:
     name: build web artifact
     runs-on: ubuntu-latest
-    needs: [analyze-and-test, codegen-check, deps-audit]
+    needs: [changes, analyze, coverage, codegen-check, deps-audit]
+    # `reuse`: the identical tree passed the test jobs on develop, so they are skipped here and the
+    # image is still built only from a tested tree (deploy/scripts/ci-reuse.sh).
     # The explicit results matter: with a bare `if:` GitHub applies an implicit success(), which
     # also requires every *ancestor* to have succeeded — and `changes` is always skipped on push,
     # so this job was skipped on every `main` push from #39 until #184 found no image to deploy.
@@ -225,7 +320,8 @@ jobs:
     # On a pull_request (that touched frontend/ or web.Dockerfile) it runs too, build-only: the web
     # build, the image, its smoke test and the Trivy image scan gate the PR; the artefact upload,
     # GHCR login and push are skipped (same shape as server.yml's build-image legs).
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && needs.analyze-and-test.result == 'success' && needs.codegen-check.result == 'success' && needs.deps-audit.result == 'success' }}
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') && needs.deps-audit.result == 'success' && ((needs.analyze.result == 'success' && needs.coverage.result == 'success' && needs.codegen-check.result == 'success') || (needs.changes.outputs.frontend == 'true' && needs.changes.outputs.reuse == 'true')) }}
+    timeout-minutes: 20
     # Level 3 (CLAUDE.md): the artifact is produced on every green build, and
     # ci.5 (#62) adds the web image — static files only, same <sha>/main tag
     # discipline as the server image (07_CICD_DEPLOY.md §3). The downloadable
@@ -372,7 +468,7 @@ jobs:
   flutter-ci-status:
     name: flutter-ci-status
     runs-on: ubuntu-latest
-    needs: [changes, analyze-and-test, deps-audit, codegen-check, build-web]
+    needs: [changes, analyze, test, coverage, deps-audit, codegen-check, build-web]
     # #39: this is the only Flutter-side required check on `main`. It must report
     # on every PR — including a server-only one, where every job above (and
     # `changes` itself, on push/workflow_dispatch) is legitimately skipped — so
@@ -384,33 +480,30 @@ jobs:
     # other non-success/non-skipped result) for every job in `needs` — bare
     # `always()` with no such check would itself be a false green.
     if: always()
-    # No checkout here, so `frontend/` doesn't exist — override the workflow-level
-    # working-directory or bash can't even start.
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: .
+    env:
+      ALL: ${{ github.event_name == 'workflow_dispatch' }}
+      CODE: ${{ needs.changes.outputs.frontend }}
+      REUSE: ${{ needs.changes.outputs.reuse }}
     steps:
-      - name: require every job above to have succeeded or been skipped
+      - uses: actions/checkout@v5
+      - name: every job that had to run succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          for result in \
-            "${{ needs.changes.result }}" \
-            "${{ needs.analyze-and-test.result }}" \
-            "${{ needs.deps-audit.result }}" \
-            "${{ needs.codegen-check.result }}" \
-            "${{ needs.build-web.result }}"; do
-            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
-              echo "::error::a required Flutter job did not succeed: $result"
-              exit 1
-            fi
-          done
-          # On a push, `changes` must have classified it (true = code, false = docs only).
-          if [[ "${{ github.event_name }}" == "push" && "${{ needs.changes.outputs.frontend }}" != "true" && "${{ needs.changes.outputs.frontend }}" != "false" ]]; then
-            echo "::error::push was not classified by the changes job: '${{ needs.changes.outputs.frontend }}'"
-            exit 1
-          fi
-          # A skipped release image on a `main` push of CODE is not a pass: that is how #39's skip
-          # went unnoticed for every release (#184). A docs-only push (changes=false) builds none.
-          if [[ "${{ github.event_name }}" == "push" && "$GITHUB_REF" == "refs/heads/main" && "${{ needs.changes.outputs.frontend }}" == "true" && "${{ needs.build-web.result }}" != "success" ]]; then
-            echo "::error::build-web did not run on a main push: ${{ needs.build-web.result }}"
-            exit 1
-          fi
+          # code / tests: the jobs' own conditions. An empty CODE (never classified) stays empty and
+          # ci-status.sh refuses it. build-web never runs on a develop push, always for code on main:
+          # a skipped image there went unnoticed for every release once (#184).
+          if [[ "$ALL" == true ]]; then code=true; else code="$CODE"; fi
+          if [[ "$code" == true && "$REUSE" == true ]]; then tests=false; else tests="$code"; fi
+          if [[ "$GITHUB_REF" == refs/heads/develop && "$ALL" != true ]]; then image=false; else image="$code"; fi
+          EXPECTED="changes $([[ "$ALL" == true ]] && echo false || echo true)
+          analyze $tests
+          test $tests
+          coverage $tests
+          codegen-check $tests
+          deps-audit $code
+          build-web $image" deploy/scripts/ci-status.sh

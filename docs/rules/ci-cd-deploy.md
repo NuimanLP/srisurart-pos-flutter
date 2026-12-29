@@ -24,6 +24,22 @@
   (or the check fails), a DB-only `backup-db.sh` (`BACKUP_VOLUMES=0`, shipped to the VM with `ansible.builtin.script` because `/opt/pos/scripts`
   is stale until `provision.yml`) into `/opt/pos/backups-pre-migrate/` (sibling of `backups/`, 30 days, no offsite). A failed dump stops the deploy before
   any container/schema change. 🔴 It is the only undo for a migration (no down-migrations); restoring is an owner decision and loses every write after the dump (07 §7).
+- **What a PR runs = `deploy/scripts/pr-changes-kind.sh` (2026-12-29, replaces the path filters in the workflows).** One rule
+  per folder; a path without a rule runs everything. Add the rule when you add a folder. `pr-changes-kind.test.sh` (in every
+  Server CI run) fails when a test starts to read a file of the other side that has no rule for it.
+- **A release does not repeat its tests (`deploy/scripts/ci-reuse.sh`, 2026-12-29):** on the release PR and on `main`, the test jobs are
+  skipped when the merge has byte for byte the tree of the `develop` commit it merges **and** that commit's push run on
+  `develop` finished within 7 days with every job green. Anything unclear (run still going, a docs-only push that skipped its
+  tests, an API error) runs everything. CVE scans, gitleaks, Semgrep, `ci-guards` and the image build with its own smoke run always run.
+  Merge the release PR after the `develop` run is green, or it runs in full. To force a full run on `main`: `workflow_dispatch`.
+- **`flutter test` runs on 4 runners (`frontend/tool/test_shard.sh`, 2026-12-29).** A new test file needs nothing. Job `coverage` compares the
+  files the reporter says ran with the files that exist (missing or twice = red), merges the coverage by line and holds the
+  ratchet. `tool/test_shard_seconds.txt` only balances the runners; update it when one is much slower than the others.
+- **The two required checks demand `success` from every job that had to run (`deploy/scripts/ci-status.sh`, 2026-12-29);** `skipped` passes
+  only for a job that did not have to. A new job needs a line in the status job's `EXPECTED`, or the check is red.
+- **Hanging downloads (2026-12-29):** 2 of 50 runs hung 10-18 minutes in `git fetch` of `actions/checkout`. `GIT_HTTP_LOW_SPEED_*` in each
+  workflow makes git give up after a minute under 1 kB/s; checkout then retries by itself. Tool downloads retry too (each is
+  sha256-checked after). No test is ever retried. Every job has `timeout-minutes`; give a new one its own.
 - **Post-deploy smoke (2026-12-29):** `deploy.yml` runs `deploy/scripts/post-deploy-smoke.sh` on the host after
   `/health/ready` and **before** `.current_sha` is written, so a release that is healthy but broken rolls back by itself
   (before: a crash-looping worker and a login answering 500 were both recorded as good). Read-only: served web files =
@@ -115,7 +131,7 @@
   every Deploy run skipping. Derive RC/CN periods from now in `Asia/Bangkok` (`currentPeriod()`).
 - **Docs-only push to main skips tests/images → no deploy; the VM stays on the last code SHA** (2026-10-01,
   `deploy/scripts/push-changes-kind.sh`, 07 §2 rule 2). Docs = `*.md` or `docs/**` except
-  `docs/Backend_design/fixtures/**`; anything else is code. `deploy.yml` `resolve` applies the same rule to
+  `docs/Backend_design/fixtures/**` and `docs/ai-form-fill/**` (tests read them); anything else is code. `deploy.yml` `resolve` applies the same rule to
   the range run-SHA..main-head, so a docs commit after a code commit does not strand that code deploy.
   A docs-only push to `develop` skips the same test jobs (develop never builds images or deploys).
 - **Runner offline while its service is `active`** (2026-10-08): `BrokerServer` TLS read errors in the runner log
