@@ -188,6 +188,25 @@ How it runs:
 - CI: the deploy rehearsal sometimes finds port 443 taken by a process of GitHub's own runner (`outbound-proxy`), not by us; fix goes into #900. Until then rerun it.
 - Deleted customer photos now stay up to 62 days in the Drive backups (30 before), plus 30 in its trash.
 
+### 21:24 The rest of the second release goes into `develop` (nothing of it on the Pi yet)
+
+`develop` = `bcf833f8`. The Pi is still on `329eb2ed`.
+
+| PR | What | State |
+|---|---|---|
+| #916 | A count, delivery, payment or edit that is sent again shows the newest figure at once | merged |
+| #900 | Eleven till tests in a real browser against the real server and database; Chromium blocks, WebKit reports only | merged |
+| #917 | Nightly books check at 04:30 (29 rules), four CHECKs (migration `1788652806500`), a tab that stopped at 0 is told to the owner, first stock of a new part is in the ledger | merged |
+| #922 | Design review, first set: "did not load" is not "not found", car search, Thai name first | merged |
+| #923 | A sale or refund whose answer was lost is not counted twice for good on the till | approved, waiting for CI |
+| #925 | Receipt, credit note, closing report, low stock list and quote read back from the real PDF | approved, waiting for CI |
+| #919 | Browser test: add a product by photo | draft; #918, #920, #921, #924 are its probes, red on purpose, to be closed |
+
+Still running: the design review's second set (`ux/steve-second`), and an outside review of the whole release with known faults put back.
+
+Before the release, on the Pi: run the read-only query of #917 once more; all four numbers must be 0.
+Found in review of #917 and fixed there: one old bill without a subtotal would have failed a whole owner import.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
