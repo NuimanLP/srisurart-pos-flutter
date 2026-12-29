@@ -34,7 +34,7 @@ class TillServer {
     row['updatedAt'] = _now;
   }
 
-  void addProduct(String id, {required int stock}) => _changed(
+  void addProduct(String id, {int stock = 0}) => _changed(
     products[id] = {
       'id': id, 'partNo': 'PN-$id', 'name': id, 'nameTH': id, 'category': 'c',
       'brand': '', 'price': '100.00', 'cost': '60.00', 'stock': stock,
@@ -110,8 +110,94 @@ class TillServer {
   http.Response _do(String what, Map<String, dynamic> body) => switch (what) {
     'sales' || 'sale.create' => _sell(body, pushed: what == 'sale.create'),
     'returns' || 'return.create' => _takeBack(body),
-    _ => error(404, 'NOT_FOUND'),
+    'sale.void_offline' => _void(bills[body['saleId']]!),
+    _ => switch (what.split('/')) {
+      ['products', final id, 'adjust-stock'] => _count(id, body),
+      ['products'] => _create(body, 'p', products, addProduct),
+      ['customers'] => _create(body, 'c', customers, addCustomer),
+      ['mechanics'] => _create(body, 'm', mechanics, addMechanic),
+      ['products', final id] => _edit(products[id]!, body),
+      ['customers', final id] => _edit(customers[id]!, body),
+      ['mechanics', final id] => _edit(mechanics[id]!, body),
+      ['purchase-orders', _, 'receive'] => _receive(),
+      ['mechanics', final id, 'credit-payments'] => _pay(id, body),
+      _ => error(404, 'NOT_FOUND'),
+    },
   };
+
+  http.Response _count(String id, Map<String, dynamic> body) {
+    setStock(id, products[id]!['stock'] + body['delta']);
+    return _ok({'stockAfter': products[id]!['stock']});
+  }
+
+  http.Response _create(
+    Map<String, dynamic> body,
+    String kind,
+    Map<String, Map<String, dynamic>> list,
+    void Function(String id) add,
+  ) {
+    final id = body['id'] as String? ?? '$kind${list.length + 1}';
+    add(id);
+    return _ok(list[id]!..addAll(body), 201);
+  }
+
+  http.Response _edit(Map<String, dynamic> row, Map<String, dynamic> body) {
+    _changed(row..addAll(body));
+    return _ok(row);
+  }
+
+  /// The one order there is: five of p1, which now cost 80.
+  http.Response _receive() {
+    final p = products['p1']!..['cost'] = '80.00';
+    setStock('p1', p['stock'] + 5);
+    return _ok({
+      'receivedAt': _now,
+      'updated': [
+        {
+          'productId': 'p1', 'partNo': p['partNo'], 'stockAfter': p['stock'],
+          'costAfter': p['cost'],
+        },
+      ],
+      'unmatched': <Object>[],
+    });
+  }
+
+  http.Response _pay(String id, Map<String, dynamic> body) {
+    final m = mechanics[id]!;
+    _add(m, 'creditBalance', -_satang(body['amount']));
+    _changed(m);
+    return _ok({
+      ...body, 'receiptNo': 'CP-1',
+      'mechanicCreditBalanceAfter': m['creditBalance'],
+    }, 201);
+  }
+
+  http.Response _void(Map<String, dynamic> bill) {
+    bill['voided'] = true;
+    final items = (bill['items'] as List).cast<Map<String, dynamic>>();
+    for (final i in items) {
+      final p = i['productId'] as String;
+      setStock(p, products[p]!['stock'] + i['qty']);
+    }
+    final total = -_satang(bill['total']);
+    final c = customers[bill['customerId']]!, m = mechanics[bill['mechanicId']]!;
+    c['points'] -= bill['pointsGranted'];
+    _add(c, 'totalSpend', total);
+    _add(m, 'totalSales', total);
+    _add(m, 'creditBalance', total);
+    _changed(c);
+    _changed(m);
+    return _ok({
+      'saleId': bill['id'], 'status': 'voided',
+      'stockRestored': [
+        for (final i in items)
+          {
+            'productId': i['productId'],
+            'stock': products[i['productId']]!['stock'],
+          },
+      ],
+    });
+  }
 
   http.Response _settle(String id, String key) {
     final bill = bills[id];
