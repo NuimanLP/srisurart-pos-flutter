@@ -355,7 +355,7 @@ export REPO="$(cd "$WT" && pwd -W)"
 **1. ส่งสคริปต์ขึ้น Pi จาก worktree §3.5:**
 
 ```bash
-scp "$WT/deploy/scripts/host-setup.sh" pi5:/tmp/host-setup.sh
+scp "$WT/deploy/scripts/host-setup.sh" "$WT/deploy/scripts/pi-durability.sh" pi5:/tmp/
 ```
 
 ```bash
@@ -436,6 +436,22 @@ ssh pi5 'sudo docker info --format "{{.DockerRootDir}} {{.Driver}}"; systemctl c
 
 **6. (ทางเลือก) ซ้อมถอดดิสก์ — ยังไม่เคยมีใครทำ:** ปิดเครื่อง → ถอดดิสก์ข้อมูล → boot (รอได้ถึง ~90 วิ) → `systemctl status docker` ต้อง **ไม่ active**
 (ตั้งใจ — §12) → ปิด เสียบกลับ boot → `docker` active · ทำก่อนมีข้อมูลจริง
+
+### 4.0 ไฟดับแล้วบิลต้องไม่หาย — `pi-durability.sh` (2026-12-29)
+
+`host-setup.sh` เรียกให้เองบน Pi เครื่องใหม่ · Pi ที่ใช้งานอยู่แล้วทำทีละข้อ **นอกเวลาขาย หลัง backup** · ทุกข้อรันซ้ำได้ · ย้อน = `off` ข้อเดียวกัน
+
+| คำสั่ง (`sudo bash /tmp/pi-durability.sh …`) | ทำอะไร | ดีเป็นอย่างไร |
+|---|---|---|
+| `status` | อ่านอย่างเดียว | ก่อนเปิด: `write through`, `0 flushes`, `Write cache is: Enabled` = ดิสก์มี cache แต่ Linux ไม่รู้ |
+| `check` | ส่ง flush 3 ครั้งถึงกล่อง USB (`sg_sync`) | `GOOD` · 🔴 `BAD` = **ห้ามเปิด `flush`** (ext4 จะหยุด journal) → เปลี่ยนเป็น SSD |
+| `measure` | วัดเวลารอดิสก์ 100 ครั้ง ในไฟล์ชั่วคราว | หลังเปิด `flush` บนจานหมุน 5400 rpm ≈ 11 ms, ส่ง flush ≥ 100 · > 50 ms = แจ้งทีม |
+| `on flush` / `off flush` | udev rule เฉพาะดิสก์ลูกนี้ (ตาม serial) | ตรวจเองแล้วย้อนเองถ้าไม่ผ่าน |
+| `on readonly` / `off readonly` | `errors=remount-ro` | |
+| `on clock` / `off clock` | `chronyd -s` (มีผลตอนเปิดเครื่องครั้งหน้า) | ไม่มีแบตเตอรี่ RTC: เริ่มจากเวลาล่าสุดที่ chrony บันทึก (ช้าไม่เกินราว 1 ชม. + เวลาที่ไฟดับ) แทนวันที่ build ของ OS |
+| `on watchdog` / `off watchdog` | ค้างเกิน 60 วิ = เปิดใหม่เอง | |
+
+**Data checksums (Postgres):** database ใหม่เปิดให้แล้ว · ของเดิม: `backup-db.sh` → `./pg-checksums.sh check` → `./pg-checksums.sh on` (ในนาม `deploy`, แอปหยุดไม่ถึงนาที) · ย้อน `off`
 
 ### 4.1 (ทางเลือก) Tailscale — เข้าถึงจากนอกร้าน
 
@@ -958,8 +974,9 @@ ssh pi5 'V=0.25.2; F=lazydocker_${V}_Linux_arm64.tar.gz; B=https://github.com/je
 
 ## 11. Backup — 🔴 ยังไม่ปลอดภัย
 
-* `provision.yml` ตั้ง cron 03:00 ของ `deploy` → `backup-db.sh` เขียน dump + `pos_images_*.tar.gz` + `pos_sale_photos_*.tar.gz` **เต็มทุกคืน** ลง `/opt/pos/backups` (microSD)
-  เก็บ 7 วัน (`BACKUP_KEEP_DAYS` ค่าเริ่ม 7) → รูปเยอะ = SD 32 GB เต็มได้ (root เต็ม = apt/journald พัง) และ SD สึก ·
+* `provision.yml` ตั้ง cron ทุกชั่วโมงของ `deploy` → `backup-db.sh` ลง `/opt/pos/backups` (microSD): เต็ม 10:00 + 19:00 เวลาไทย, เฉพาะฐานข้อมูลทุกชั่วโมง 08:00–18:00 (เก็บ 2 วัน) ·
+  **รูปเก็บครั้งเดียวต่อเดือน:** รอบแรกของเดือน (UTC) = ทุกรูป, รอบต่อไป = เฉพาะรูปใหม่ → **กู้ต้องใช้ dump + ไฟล์รูปทุกไฟล์ตั้งแต่ต้นเดือนนั้นถึงเวลาของ dump** วางในโฟลเดอร์เดียวกัน (`restore-db.sh` เลือกเอง) ·
+  เก็บ dump 7 วัน (`BACKUP_KEEP_DAYS` ค่าเริ่ม 7), รูป 39 วัน → รูปเยอะ = SD 32 GB เต็มได้ (root เต็ม = apt/journald พัง) และ SD สึก ·
   ตรวจ `ssh pi5-deploy 'df -h / /srv/pos-data'` หลัง backup สองสามคืนแรก · ใช้ microSD ≥ 64 GB หรือให้ owner ตัดสินลด `BACKUP_KEEP_DAYS`
 * ✅ **Offsite = Google Drive (owner 2026-10-25, PR #783):** ฐานข้อมูลจริงอยู่บน HDD, dump ลง `/opt/pos/backups` (microSD) แล้ว upload ทุกรอบ cron
   (10:00 + 19:00) ไปที่โฟลเดอร์ Drive **`Srisurart-POS-DR-own/pi5-pos`** (ตั้งแต่ 2026-10-26; เดิม `Srisurart-POS-DR` — ย้ายไปถังขยะแล้ว) · ตั้งค่า: `rclone` (apt) บน Pi, `/opt/pos/rclone/rclone.conf` (0600 `deploy`, scope `drive.file`),
@@ -971,12 +988,13 @@ ssh pi5 'V=0.25.2; F=lazydocker_${V}_Linux_arm64.tar.gz; B=https://github.com/je
   (`drive.file` = client ใหม่มองไม่เห็นโฟลเดอร์เดิม) · Pi ใหม่: ทำตามขั้นตอนหัวไฟล์สคริปต์นั้น (สร้าง client ใหม่ได้ใน project เดิม) ·
   ✅ ตรวจ: รันแบบ cron 1 รอบ exit 0, sha256 บน Drive = ในเครื่อง · เคลียร์แล้ว: credential เก่า (Pi + `ops\secrets\pi5-rclone.conf`) ลบ, โฟลเดอร์เก่าย้ายไปถังขยะ ·
   เหลือให้ owner ทำเอง: เพิกถอนสิทธิ์ "rclone" (ตัวเก่า) ที่ myaccount.google.com/permissions — **ห้ามลบ "Srisurart POS backup"** ·
-  ✅ **Drive ลบของเก่าเองแล้ว:** `BACKUP_RCLONE_KEEP_DAYS=30` ใน `.env` → หลังอัปโหลดรอบนั้นสำเร็จ ลบไฟล์ `pos_backup_*`/`pos_images_*`/`pos_sale_photos_*` ที่เก่ากว่า 30 วัน
-  ในโฟลเดอร์นั้นชั้นบนสุดเท่านั้น (ค่า < 7 ถูกปฏิเสธ, ลบไม่สำเร็จ = `::warning::` ไม่ทำให้ backup ล้ม) · ยังควรดูพื้นที่ Drive (ฟรี 15 GB) เมื่อมีรูปเยอะ
+  ✅ **Drive ลบของเก่าเองแล้ว:** `BACKUP_RCLONE_KEEP_DAYS=30` ใน `.env` → ลบ `pos_backup_*` ที่เก่ากว่า 30 วัน และ `pos_images_*`/`pos_sale_photos_*` ที่เก่ากว่า 62 วัน (ไปถังขยะของ Drive, Google ลบจริงเองหลัง 30 วัน — ระหว่างนั้นยังนับโควตา)
+  แม้รอบนั้นอัปโหลดไม่สำเร็จ (Drive เต็มจะมีที่ว่างเอง แต่ช้ากว่า 30 วัน) แต่ไม่ลบเลยถ้าบน Drive มี dump ใหม่กว่านั้นไม่ถึง 3 ไฟล์ หรือ dump รอบนี้ไม่มีร้าน · ไฟล์ที่ส่งไม่ได้ รอบถัดไปส่งให้ (ภายใน 7 วัน)
+  · ในโฟลเดอร์นั้นชั้นบนสุดเท่านั้น (ค่า < 7 ถูกปฏิเสธ, ลบไม่สำเร็จ = `::warning::` ไม่ทำให้ backup ล้ม) · ยังควรดูพื้นที่ Drive (ฟรี 15 GB) เมื่อมีรูปเยอะ
 * **backup บนเครื่องเดียวกันไม่ใช่ backup ที่ปลอดภัย** — Pi เครื่องแรกมีสำเนาใน Google Drive แล้ว (ข้อบน); Pi เครื่องอื่นต้องตั้งเอง · Pi เครื่องเดียวในร้าน = ไฟไหม้/ขโมย/SD พัง → ข้อมูลหาย ·
   `--data-disk boot` = ข้อมูลกับ backup อยู่บน SD ใบเดียวกัน · ห้ามเขียนว่า "backup พร้อมแล้ว" ที่ไหน · log สีเขียวไม่ได้แปลว่าออกจากเครื่อง (อ่านบรรทัด `::warning::`)
 * ครั้งแรกบน Pi ให้รัน `backup-db.sh` ด้วยมือหนึ่งครั้งหลัง deploy และอ่าน output (แผนย้าย §4.7) ·
-  **ซ้อม `restore-db.sh` หนึ่งครั้ง** ตอนที่ Pi มีแต่ข้อมูลทดสอบ (`restore-db.sh <pos_backup_….sql.gz>` — ไม่มี argument ชื่อฐานข้อมูลแล้ว และหยุด/เปิด api/worker/bull-board ให้เอง, PR #741) — `restore-db.sh` ยังไม่กู้รูปสินค้า/รูปหลักฐาน ·
+  **ซ้อม `restore-db.sh` หนึ่งครั้ง** ตอนที่ Pi มีแต่ข้อมูลทดสอบ (`restore-db.sh <pos_backup_….sql.gz>` — ไม่มี argument ชื่อฐานข้อมูลแล้ว และหยุด/เปิด api/worker/bull-board ให้เอง, PR #741) ·
   ✅ **ซ้อมกู้จาก Drive แล้ว 2026-10-25:** ดึง `pos_backup_*` ล่าสุดจาก `gdrive-dr:Srisurart-POS-DR/pi5-pos` → ตรวจ sha256 → กู้ลง Postgres container ชั่วคราว (ไม่แตะ DB จริง):
   0 error, 33 ตาราง + 27 migration = ของจริง · tarball รูปยังว่าง (ยังไม่มีรูป) → การกู้รูปยังไม่พิสูจน์
 * สำเนาด้วยมือระหว่างรอ #363 = owner ตัดสิน (แผนย้าย §3 "ผลต่อ offsite backup")

@@ -21,6 +21,8 @@ is() { # <server jobs> <flutter jobs> <path>...
 }
 EVERY_S="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image"
 EVERY_F="analyze test coverage deps-audit codegen-check build-web"
+ON_MAIN="${EVERY_S/audit/audit image-scan}" # plus the images we only run
+
 SERVER="lint unit integration" CLIENT="analyze test"
 is "$EVERY_S" "$EVERY_F" new-folder/anything.txt
 is "$EVERY_S" "$EVERY_F" docs/status.md deploy/brand-new/config.yml
@@ -36,6 +38,7 @@ is "$SERVER" none server/src/sales/sales.service.ts
 is "lint unit ci-guards integration schema-rollback" none server/src/db/migrations/1788652800099-new.ts
 is "lint audit unit integration deploy-rehearsal build-image" none server/Dockerfile
 is "ci-guards nginx-check deploy-rehearsal" none deploy/scripts/restore-db.sh
+is ci-guards none deploy/image-findings.txt
 is "ci-guards deploy-rehearsal" none deploy/ansible/deploy.yml
 is "$SERVER" "$CLIENT" docs/Backend_design/fixtures/drawer-cash/agreement.json
 is "$SERVER" "$CLIENT" frontend/lib/main.dart server/src/sales/sales.service.ts
@@ -65,7 +68,7 @@ echo "ok   - $checked files read across folders checked"
 
 # Every job of the plan exists in the workflow and asks for its own name; the status job needs it.
 for workflow in server flutter; do
-  jobs="$EVERY_S publish-image"; [[ "$workflow" == server ]] || jobs="$EVERY_F"
+  jobs="$ON_MAIN publish-image"; [[ "$workflow" == server ]] || jobs="$EVERY_F"
   for job in $jobs; do
     text=$(sed -n "/^  $job:\$/,/^    steps:/p" ".github/workflows/$workflow.yml")
     [[ "$text" == *"contains(needs.changes.outputs.jobs, ' $job ')"* ]] || { echo "FAIL - $workflow.yml: job $job does not ask the plan"; fails=$((fails + 1)); }
@@ -107,19 +110,19 @@ event() { # <want> <description> <commit> <event> <ref> [base branch]
     SHA="$3" REPO=o/r "$SCRIPTS/ci-plan.sh" server 2>&1)
   verdict "$2" "$1" "$(planned)" "$log"
 }
-event "$EVERY_S" "pull request into main: every job" "$CODE" pull_request refs/pull/1/merge main
-event "$EVERY_S publish-image" "push to main: every job" "$CODE" push refs/heads/main
+event "$ON_MAIN" "pull request into main: every job" "$CODE" pull_request refs/pull/1/merge main
+event "$ON_MAIN publish-image" "push to main: every job" "$CODE" push refs/heads/main
 event integration "docs-only pull request into main" "$DOCS" pull_request refs/pull/1/merge main
 event none "docs-only push to main" "$DOCS" push refs/heads/main
-BEFORE=0000000000000000000000000000000000000000 event "$EVERY_S publish-image" "push to main without a known start" "$CODE" push refs/heads/main
-event "$EVERY_S publish-image" "by hand on main" "$CODE" workflow_dispatch refs/heads/main
-event "${EVERY_S% build-image}" "by hand on a branch: no image" "$CODE" workflow_dispatch refs/heads/work
+BEFORE=0000000000000000000000000000000000000000 event "$ON_MAIN publish-image" "push to main without a known start" "$CODE" push refs/heads/main
+event "$ON_MAIN publish-image" "by hand on main" "$CODE" workflow_dispatch refs/heads/main
+event "${ON_MAIN% build-image}" "by hand on a branch: no image" "$CODE" workflow_dispatch refs/heads/work
 event "$SERVER" "pull request into develop: the light plan" "$CODE" pull_request refs/pull/1/merge develop
 event "$SERVER" "push to develop, tree never seen in a pull request" "$CODE" push refs/heads/develop
 BEFORE=0000000000000000000000000000000000000000 event "${EVERY_S% build-image}" "push to develop without a known start" "$CODE" push refs/heads/develop
 STUB_TREE=$(git rev-parse "$CODE^{tree}")
 event none "push to develop, the pull request passed with this tree" "$CODE" push refs/heads/develop
-event "$EVERY_S publish-image" "that record never spares main" "$CODE" push refs/heads/main
+event "$ON_MAIN publish-image" "that record never spares main" "$CODE" push refs/heads/main
 STUB_FROM=2 event "$SERVER" "a record made by a fork does not count" "$CODE" push refs/heads/develop
 STUB_RUN="pull_request failure .github/workflows/server.yml" event "$SERVER" "a record of a failed run does not count" "$CODE" push refs/heads/develop
 STUB_RUN="pull_request success .github/workflows/other.yml" event "$SERVER" "a record made by another workflow does not count" "$CODE" push refs/heads/develop

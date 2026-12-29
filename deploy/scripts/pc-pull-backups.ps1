@@ -134,13 +134,16 @@ if ($sshRc -ne 0) {
 
 # --- 2. copy what is missing --------------------------------------------------------------------
 $cutoff = (Get-Date).ToUniversalTime().AddDays(-$KeepDays)
+# Photo archives hold only the files that are new since the first of their month (backup-db.sh), so a dump
+# needs the earlier ones: they stay a month longer.
+$photoCutoff = $cutoff.AddDays(-32)
 if ($result -eq 0) {
     Get-ChildItem -Path $Dest -Recurse -Filter '*.partial' -File | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Force
     $tooOld = 0
     foreach ($name in ($remote.Keys | Sort-Object)) {
         $null = $name -match $nameRx
         $ts = $Matches[2]
-        if ((Parse-Ts $ts) -lt $cutoff) { $tooOld++; continue }   # local retention would delete it again
+        if ((Parse-Ts $ts) -lt $(if ($name -like 'pos_backup_*') { $cutoff } else { $photoCutoff })) { $tooOld++; continue }   # local retention would delete it again
         $mdir = Month-Dir $ts
         if ((Test-Path (Join-Path $mdir $name)) -and (Test-Path (Join-Path $mdir "$name.sha256"))) { continue }
         New-Item -ItemType Directory -Path $mdir -Force | Out-Null
@@ -174,8 +177,10 @@ $verified = @($sets.Keys | Where-Object { $sets[$_] } | Sort-Object)
 $newest = if ($verified.Count) { $verified[-1] } else { $null }
 foreach ($ts in $sets.Keys) {
     if ((Parse-Ts $ts) -lt $cutoff -and $newest -and $ts -lt $newest) {
-        Get-ChildItem -Path $Dest -Recurse -File -Filter "pos_*_$ts.*" | Remove-Item -Force
-        Log "INFO retention removed local set $ts"
+        $gone = @(Get-ChildItem -Path $Dest -Recurse -File -Filter "pos_*_$ts.*" |
+            Where-Object { $_.Name -like 'pos_backup_*' -or (Parse-Ts $ts) -lt $photoCutoff })
+        $gone | Remove-Item -Force
+        if ($gone.Count) { Log "INFO retention removed $($gone.Count) files of local set $ts" }
     }
 }
 Get-ChildItem -Path $Dest -Directory | Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force | Select-Object -First 1) } | Remove-Item -Force

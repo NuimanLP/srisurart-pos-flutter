@@ -14,8 +14,9 @@
 # argument: restoring under another name is not possible with this dump.
 #
 # Product images and sale photos live in two volumes, not in Postgres. backup-db.sh archives them
-# beside the dump under the same timestamp (<db>_images_<ts>.tar.gz, <db>_sale_photos_<ts>.tar.gz);
-# keep the whole set in one directory and this script unpacks them too, after the app is up again.
+# beside the dump (<db>_images_<ts>.tar.gz, <db>_sale_photos_<ts>.tar.gz): all files in the first run of
+# a month, only the new ones after that. Put the dump AND every archive from the first of its month up to
+# its own <ts> in one directory and this script unpacks them too, oldest first, after the app is up again.
 # Unpacking only adds files or rewrites the same ones; it never deletes. A set without an archive (a
 # pre-migrate dump, a host with no images) restores the database and says which files it did not.
 # NOT in any backup: /opt/pos/.env and the `certs-ca` volume (see docs/rules/ci-cd-deploy.md).
@@ -139,18 +140,32 @@ fi
 FILE_ARCHIVES=() # "<archive>|<directory in the app image>"
 BACKUP_NAME="$(basename "$BACKUP_FILE")"
 if [[ "$BACKUP_NAME" == *_backup_*.sql.gz ]]; then
+  dump_ts="${BACKUP_NAME##*_backup_}"
+  dump_ts="${dump_ts%.sql.gz}"
+  dump_ts="${dump_ts%_hourly}"
   for pair in images:product-images sale_photos:sale-photos; do
-    archive="$(dirname "$BACKUP_FILE")/${BACKUP_NAME/_backup_/_${pair%%:*}_}"
-    archive="${archive%.sql.gz}.tar.gz"
-    if [[ ! -f "$archive" ]]; then
-      echo "::warning::No $(basename "$archive") beside the dump: the ${pair##*:} volume will NOT be restored."
+    prefix="$(dirname "$BACKUP_FILE")/${BACKUP_NAME%%_backup_*}_${pair%%:*}_"
+    chain=() month=""
+    # Glob order = time order. Every month starts with a full archive, so a new month starts a new chain.
+    for archive in "$prefix"*.tar.gz; do
+      ts="${archive#"$prefix"}"
+      ts="${ts%.tar.gz}"
+      [[ -f "$archive" && ! "$ts" > "$dump_ts" ]] || continue
+      if [[ "${ts:0:6}" != "$month" ]]; then chain=() month="${ts:0:6}"; fi
+      chain+=("$archive")
+    done
+    if [[ ${#chain[@]} -eq 0 ]]; then
+      echo "::warning::No $(basename "$prefix")*.tar.gz up to $dump_ts beside the dump: the ${pair##*:} volume will NOT be restored."
       continue
     fi
-    if ! gzip -t "$archive" || { [[ -f "$archive.sha256" ]] && ! (cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256"); }; then
-      echo "::error::$archive is damaged -- nothing was stopped or dropped. Move it away to restore the database without it." >&2
-      exit 1
-    fi
-    FILE_ARCHIVES+=("$archive|/app/${pair##*:}")
+    echo "  ${pair##*:}: ${#chain[@]} archive(s), from $(basename "${chain[0]}")"
+    for archive in "${chain[@]}"; do
+      if ! gzip -t "$archive" || { [[ -f "$archive.sha256" ]] && ! (cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256"); }; then
+        echo "::error::$archive is damaged -- nothing was stopped or dropped. Move it away to restore the database without it." >&2
+        exit 1
+      fi
+      FILE_ARCHIVES+=("$archive|/app/${pair##*:}")
+    done
   done
 fi
 

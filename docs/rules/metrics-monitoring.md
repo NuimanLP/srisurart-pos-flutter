@@ -22,6 +22,10 @@
   **required** dependency of `IdempotencyService` — if that wiring is ever loosened back
   to `@Optional()`, a broken graph silently zeroes the counter instead of failing at
   bootstrap.
+- **Prometheus takes no pushed metrics by default (2026-12-29).** Its API has no login, so whoever reaches it could write any
+  series, the ones the alerts read included. A k6 run turns the receiver on in that host's `.env`
+  (`PROMETHEUS_REMOTE_WRITE_FLAG=--web.enable-remote-write-receiver`) and off again after: `server/test/k6/README.md` step 5.
+  The off value is `--no-web.enable-remote-write-receiver`; `=false` or an empty argument stops Prometheus from starting.
 - **Business/runtime metrics (2026-10-04):** `pos_documents_total{kind=sale|void|return}`,
   `pos_db_pool_connections{state=in_use|idle|waiting}` + `pos_db_pool_max_connections`,
   `pos_queue_jobs{queue,state}` — all named by `pos-overview.json` panels (ids 20–26).
@@ -55,7 +59,7 @@
 - **Alerting → Discord + Gatus (2026-10-13, ADR-0013 addendum *Accepted* 2026-10-18; 07 §10.5; released in `main` `21ad935` via PR #727 —
   on `mob04` since 2026-10-17: Gatus 9/9 success, 10 rules Normal, `node-textfile` created by hand; Discord webhook set + tested 2026-10-18).**
   Grafana built-in alerting, file-provisioned in `deploy/grafana/provisioning/alerting/pos-alerts.yml` (contact
-  point + policy + 11 rules on datasource uid `Prometheus`; Alertmanager still rejected). Gatus (`monitoring.yml`,
+  point + policy + 18 rules on datasource uid `Prometheus`; Alertmanager still rejected). Gatus (`monitoring.yml`,
   `deploy/gatus/config.yaml`, `127.0.0.1:3300`, 64m) checks `/health/ready` through Nginx+TLS (+ cert > 14 days),
   platform-ui (**403** = up: its nginx allows only the bridge gateway, so every container gets 403), bull-board (401),
   Postgres/Redis×2/etcd TCP, Grafana, Prometheus. Rules: API instance down uses

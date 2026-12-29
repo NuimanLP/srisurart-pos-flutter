@@ -66,7 +66,7 @@ if command -v docker >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
     -v "$REPO_ROOT/server/docker/nginx/nginx.conf://etc/nginx/nginx.conf:ro" \
     -v "$NGINX_TMP/certs://etc/nginx/certs:ro" \
     -v "$NGINX_TMP/auth://etc/nginx/auth:ro" \
-    nginx:1.30.6-alpine@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5 nginx -t
+    nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce nginx -t
   rm -rf "$NGINX_TMP"
   trap - EXIT
   echo "  -> nginx -t passed."

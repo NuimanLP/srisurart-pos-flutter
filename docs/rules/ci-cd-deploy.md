@@ -20,6 +20,10 @@
   `refs/heads/main`, active, **no bypass actors**) refuses squash/rebase into `main` — so admins
   cannot push directly to `main` either. Verify: `gh api repos/NuimanLP/srisurart-pos-flutter/rules/branches/main`.
 - Base image digests are pinned and bumped by hand, never suppressed with `.trivyignore`.
+- **Images we only run (nginx, postgres, redis, etcd, monitoring) are scanned too (2026-12-29, ADR-0013 addendum):** job
+  `image-scan`, on the way to `main` and weekly. Red: bump the digest in **every** file that names the image
+  (`compose-image-pins.spec.ts` and `grep -rn '<image>:'` find them), or write one line with a reason and a review date in
+  `deploy/image-findings.txt`. Our own images have no such file. nginx: read each advisory against `nginx.conf` first.
 - **Backup before migration (2026-10-13, 30-day retention owner-ratified 2026-10-18; released in `main` `21ad935` via PR #727 — no migration pending at that deploy, so it has never dumped on `mob04`):** `deploy.yml` runs `migrate.js status` with the NEW image and, when migrations are pending
   (or the check fails), a DB-only `backup-db.sh` (`BACKUP_VOLUMES=0`, shipped to the VM with `ansible.builtin.script` because `/opt/pos/scripts`
   is stale until `provision.yml`) into `/opt/pos/backups-pre-migrate/` (sibling of `backups/`, 30 days, no offsite). A failed dump stops the deploy before
@@ -61,14 +65,21 @@
   the deploy, compose, schema or boot-config paths (filter `deploy`) and on every code push; `publish-image` needs it. 🔴 It
   destroys `/opt/pos` and all `srisurart-pos` volumes of its machine — never run it on a host or a PC with a stack.
   A new required `.env` key fails it on purpose: the live hosts lack that key too, so add it there first, then to the script.
-- **Restore (`restore-db.sh`, fixed 2026-12-29):** give it the dump and keep the run's whole set in one directory
-  (`pos_backup_<ts>.sql.gz`, `pos_images_<ts>.tar.gz`, `pos_sale_photos_<ts>.tar.gz` + `.sha256`): it restores the database, starts the
-  app and unpacks the two archives (adds files, never deletes). A pre-migrate dump has no archives; it says so.
+- **Restore (`restore-db.sh`, fixed 2026-12-29):** give it the dump, with the photo archives (`pos_images_<ts>.tar.gz`,
+  `pos_sale_photos_<ts>.tar.gz` + `.sha256`) in the same directory: it restores the database, starts the app and unpacks them (adds files,
+  never deletes). 🔴 **Photos are archived once a month** (all of them in the month's first run, only new ones after that): a dump needs
+  **every** archive from the first of its month (UTC) up to its own time. Never delete "old" photo archives by hand. A pre-migrate dump has no archives; it says so.
   Before the fix it ended with `compose start`, which fails on every deployed host (`missing dependency migrate`: the playbook runs
   migrate with `run --rm`) and left the shop down after a good restore. 🔴 Hosts keep the old copy in `/opt/pos/scripts` until
   `provision.yml` runs; with the old copy, start the app by hand: `cd /opt/pos && IMAGE_TAG=$(cat .current_sha) docker compose
   -f docker-compose.yml -f vm.override.yml up -d --no-deps api-1 api-2 api-3 worker bull-board`.
   🔴 In no backup: `/opt/pos/.env` and volume `certs-ca` (lost = a new CA and every APK rebuilt) — keep one copy of each off the host.
+- 🔴 **The Pi's data disk hid its write cache (found 2026-12-29).** The USB bridge reports no caching page, so Linux assumed
+  "write through" and sent **no flush at all**: `fsync` came back while the data was only in the disk's RAM, and a power cut could
+  lose bills the till had shown as saved. `pi-durability.sh on flush` fixes it for that one disk (by serial) — a **new or swapped
+  USB disk needs `host-setup.sh` / `on flush` again**. Never put the disk to `write back` without `check` first: a bridge that
+  fails a flush makes ext4 abort its journal. See it work: `pi-durability.sh status`, flush count above 0. `status`, `on STEP`,
+  `off STEP`: tutorial §4.0. Data checksums: `pg-checksums.sh` (new databases have them).
 - **Secret scan = gitleaks** (job `secrets` in `server.yml`, 2026-10-01): never path-gated,
   scans the commits each PR/push adds (`-v --redact`), and `server-ci-status` requires its
   `success`. Allowlists live in `.gitleaks.toml` (placeholder patterns) and

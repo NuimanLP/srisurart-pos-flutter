@@ -133,6 +133,31 @@ run_restore 0
 check "a damaged archive is refused" test "$rc" -ne 0
 check "a damaged archive stops nothing" test "$(calls ' stop ')" = 0
 
+# 7. photos are archived once a month (backup-db.sh): a dump needs every archive from the first of the
+# month it can see up to its own time, oldest first, and none that is newer.
+CHAIN="$WORK/chain"
+mkdir -p "$CHAIN"
+for ts in 20981201_030000Z 20990101_030000Z 20990105_120000Z 20990110_030000Z; do
+  tar -czf "$CHAIN/pos_images_$ts.tar.gz" -C "$STUBS" docker
+done
+unpacked() { sed -n 's/^Restoring pos_images_\(.*\)\.tar\.gz into.*/\1/p' "$LOG" | tr '\n' ' '; }
+DUMP="$CHAIN/pos_backup_20990108_050000Z_hourly.sql.gz"
+cp "$GOOD_DUMP" "$DUMP"
+run_restore 0
+check "photo chain: this month's archives up to the dump, oldest first" test "$rc" -eq 0 -a "$(unpacked)" = "20990101_030000Z 20990105_120000Z "
+DUMP="$CHAIN/pos_backup_20990101_010000Z.sql.gz"
+cp "$GOOD_DUMP" "$DUMP"
+run_restore 0
+check "photo chain: a dump before the month's first archive uses last month's" test "$(unpacked)" = "20981201_030000Z "
+# A set of the older backup script (every archive full), downloaded alone: that archive is enough.
+ALONE="$WORK/alone"
+mkdir -p "$ALONE"
+DUMP="$ALONE/pos_backup_20990105_120000Z.sql.gz"
+cp "$GOOD_DUMP" "$DUMP"
+cp "$CHAIN/pos_images_20990105_120000Z.tar.gz" "$ALONE/"
+run_restore 0
+check "photo chain: an older dump with only its own full archive uses that one" test "$rc" -eq 0 -a "$(unpacked)" = "20990105_120000Z "
+
 if [ "$fails" -ne 0 ]; then
   echo "$fails check(s) failed"
   exit 1

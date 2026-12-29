@@ -211,7 +211,7 @@ const _loginOverrides = {
   },
   // A 5xx that is not one of the route's own codes = the AI is unreachable
   // (02 §3.2.1).
-  'ApiProductsRepository.suggestFromPhoto': {
+  'ApiProductsRepository.suggestFromPhotos': {
     500: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
     502: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
     503: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
@@ -450,8 +450,8 @@ final Map<String, _Call> _cases = {
       .setImage('tp1', Uint8List.fromList([0xFF, 0xD8, 0xFF])),
   'ApiProductsRepository.removeImage': (w) =>
       ApiProductsRepository(w.db, w.api).removeImage('tp1'),
-  'ApiProductsRepository.suggestFromPhoto': (w) => ApiProductsRepository(w.db, w.api)
-      .suggestFromPhoto(Uint8List.fromList([0xFF, 0xD8, 0xFF])),
+  'ApiProductsRepository.suggestFromPhotos': (w) => ApiProductsRepository(w.db, w.api)
+      .suggestFromPhotos([Uint8List.fromList([0xFF, 0xD8, 0xFF])]),
   // Inherited from ProductsRepository; reaches ApiClient through overrides.
   'ApiProductsRepository.deleteMany': (w) =>
       ApiProductsRepository(w.db, w.api).deleteMany(['tp1']),

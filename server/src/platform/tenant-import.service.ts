@@ -33,7 +33,7 @@ import {
 } from '../backup/snapshot-zip.js';
 import { LOGGER } from '../infra/logger.provider.js';
 import { processProductImage } from '../product-images/image-pipeline.js';
-import { productImages } from '../product-images/image-store.js';
+import { flushImageFiles, productImages } from '../product-images/image-store.js';
 import { DOC_NUMBER_REGEX, DOC_PREFIX, type DocType } from '../documents/doc-number.service.js';
 import { snapshotProductCategory } from './snapshot-category.js';
 import { QR_PAYMENT_METHOD } from '../payment-accounts/payment-accounts.rules.js';
@@ -1450,9 +1450,11 @@ export class TenantImportService {
         }
         throw err;
       }
-      await productImages.writeImageFiles(tenantId, image.key, image);
+      await productImages.writeImageFiles(tenantId, image.key, image, false);
       keys.set(fileKey, image.key);
     });
+    // Before the transaction that names them commits.
+    if (keys.size > 0) await flushImageFiles();
     return { keys, counts: { imported: keys.size, missing: wanted.length - keys.size - rejected, rejected } };
   }
 
