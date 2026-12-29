@@ -47,6 +47,7 @@ case "$url" in
     set -- $codes
     n=$(wc -l < "$STUB_DIR/n.$path"); [ "$n" -gt $# ] && n=$#
     code="${!n}"
+    [ "$code" = 000 ] && { printf 000; exit 28; }
     printf 'HTTP/2 %s \r\n' "$code"
     [ "$code" = 429 ] && printf 'retry-after: 0\r\n'
     printf '\r\n%s' "$code" ;;
@@ -82,10 +83,11 @@ STUB_LOGIN="429 429 401" smoke accept "SMOKE OK: new (round 3)" "a login limited
 STUB_LOGIN="500 429 401" smoke accept "SMOKE OK: new (round 3)" "a login that failed and then works passes"
 STUB_LOGIN="429 500" smoke refuse "HTTP 500" "a limit does not hide a login that then answers 500"
 STUB_LOGIN=429 STUB_SICK=worker STUB_SICKNESS=restarting smoke refuse "worker is restarting" "a limited login does not excuse a dead worker"
-STUB_PRODUCTS=429 STUB_SALES=429 smoke accept "UNPROVEN: lists" "lists limited for good (a shop behind one address) do not roll back"
-STUB_PRODUCTS=429 smoke accept "UNPROVEN: lists" "one list right, the other limited for good: unproven, not broken"
+STUB_PRODUCTS=429 STUB_SALES=429 smoke accept "UNPROVEN: products sales" "lists limited for good (a shop behind one address) do not roll back"
+STUB_PRODUCTS=429 smoke accept "UNPROVEN: products" "one list right, the other limited for good: unproven, not broken"
 STUB_PRODUCTS=429 STUB_SALES=200 smoke refuse "sales without a token answered HTTP 200" "one list open to everyone while the other is limited"
-STUB_SALES="200 429" smoke refuse "FAILED for new: lists" "a list that was open once and is then limited"
+STUB_PRODUCTS=429 STUB_SALES=000 smoke refuse "FAILED for new: products sales" "one list limited, the other without any answer"
+STUB_SALES="200 429" smoke refuse "FAILED for new: sales" "a list that was open once and is then limited"
 STUB_PRODUCTS=502 smoke refuse "HTTP 502" "a list that answers 502"
 STUB_PRODUCTS="502 502 401" smoke accept "round 3" "502 while the host is still starting"
 STUB_STALE=sqlite3.wasm smoke refuse "/sqlite3.wasm is not" "index.html served in place of a missing file"

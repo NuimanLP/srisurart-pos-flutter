@@ -11,7 +11,7 @@
 #   * web        — the files Nginx serves are byte for byte the ones in this release's web image.
 #                  (A status code proves nothing: `location /` answers 200 + index.html for any path.)
 #   * login      — a user that cannot exist is refused with 401.
-#   * lists      — two guarded lists answer 401 without a token.
+#   * products, sales — these guarded lists answer 401 without a token.
 #   * containers — every app process runs this release's image and keeps running for $SETTLE seconds.
 #                  The worker has no healthcheck, so nothing else looks at it.
 #
@@ -68,6 +68,7 @@ declare -A limited
 # <check> -> 1 once it got an answer that is neither right nor 429. Only a pass clears it.
 declare -A broken
 
+# One path per check, so that each check has exactly one last answer to judge it by.
 expect_401() { # <check> <what it is> <path> [curl args...]
   local check="$1" what="$2" path="$3" answer code retry_after
   shift 3
@@ -89,16 +90,6 @@ check_login() {
   name="smoke-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
   expect_401 login "login of an unknown user" auth/token \
     -H 'content-type: application/json' -d "{\"username\":\"$name\",\"password\":\"$name\"}"
-}
-
-# Always both: one list that answers 200 without a login is a broken release, even while the other
-# one is rate limited. A list that only ever answered 429 is unproven, not broken.
-check_lists() {
-  local rc=0 path
-  for path in products sales; do
-    expect_401 lists "GET /api/v1/$path without a token" "$path" || rc=1
-  done
-  return "$rc"
 }
 
 # "<service> <status> <started at> <image>" per app service. Not RestartCount: a container this
@@ -128,7 +119,7 @@ check_containers() {
   return "$rc"
 }
 
-pending=(web login lists containers)
+pending=(web login products sales containers)
 for ((round = 1; ; round++)); do
   failed=()
   limited=()
@@ -136,7 +127,7 @@ for ((round = 1; ; round++)); do
     case "$check" in
       web) check_web ;;
       login) check_login ;;
-      lists) check_lists ;;
+      products | sales) expect_401 "$check" "GET /api/v1/$check without a token" "$check" ;;
       containers) check_containers ;;
     esac || { failed+=("$check"); continue; }
     unset "broken[$check]"
