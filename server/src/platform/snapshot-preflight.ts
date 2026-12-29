@@ -99,9 +99,7 @@ export function planUnparseableDates(snapshot: Row): BadDate[] {
     check('mechanics', id, 'deletedAt', m.deletedAt ?? m.deleted_at);
   }
   for (const p of rows(snapshot.sa_products)) {
-    // Products carry no `deletedAt` in any real export today (the client schema has no such
-    // column — CLAUDE.md, #55) — checked anyway so a future export that adds one is covered
-    // from day one instead of silently importing as live.
+    // Only the server's own export has it: the client schema has no such column (#55).
     check('products', String(p.id), 'deletedAt', p.deletedAt ?? p.deleted_at);
   }
   for (const s of rows(snapshot.sa_sales)) {
@@ -265,6 +263,7 @@ export function planClampViolations(snapshot: Row): ClampViolation[] {
       const lineId = `${id}:${i + 1}`;
       positiveInteger('returnItems', lineId, 'qty', item.qty);
       finite('returnItems', lineId, 'price', item.price);
+      finite('returnItems', lineId, 'costAtSale', item.costAtSale ?? item.cost);
     });
   }
   for (const po of rows(snapshot.sa_pos)) {
@@ -373,7 +372,7 @@ export function planBadIds(snapshot: Row): BadId[] {
     ['sa_products', 'products', [], null],
     ['sa_customers', 'customers', [], null],
     ['sa_mechanics', 'mechanics', [], null],
-    ['sa_sales', 'sales', ['customerId', 'mechanicId', 'shiftId', 'deviceId', 'paymentAccountId'], 'required'],
+    ['sa_sales', 'sales', ['customerId', 'mechanicId', 'shiftId', 'userId', 'deviceId', 'paymentAccountId'], 'required'],
     ['sa_returns', 'returns', ['saleId', 'customerId', 'mechanicId', 'shiftId', 'deviceId'], 'required'],
     ['sa_pos', 'purchaseOrders', [], 'optional'],
     ['sa_quotes', 'quotes', ['convertedSaleId'], 'optional'],
@@ -396,8 +395,11 @@ export function planBadIds(snapshot: Row): BadId[] {
   ];
   for (const sh of shifts) {
     own('shifts', sh, '');
-    refs('shifts', sh, '', ['deviceId']);
-    rows(sh.entries).forEach((e, j) => own('drawerEntries', e, `entries[${j}].`));
+    refs('shifts', sh, '', ['deviceId', 'openedBy']);
+    rows(sh.entries).forEach((e, j) => {
+      own('drawerEntries', e, `entries[${j}].`);
+      refs('drawerEntries', e, `entries[${j}].`, ['createdBy']);
+    });
   }
   for (const ps of rows(snapshot.sa_parked)) own('parkedSales', ps, '');
   return out;

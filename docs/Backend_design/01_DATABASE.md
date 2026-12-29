@@ -1325,7 +1325,7 @@ flowchart LR
    - ค่าที่เดิม clamp เงียบ ๆ (validate ก่อน แล้วค่อย clamp — บทเรียนจาก #22): `credit_balance`
      ติดลบ, `points`/`minStock` ติดลบ, และ `qty` ของบรรทัดขาย/คืน/PO/ใบเสนอราคาที่เป็น 0, ติดลบ,
      ไม่ใช่จำนวนเต็ม หรือหายไปเฉย ๆ — ทุกจุดปฏิเสธเป็น 400 พร้อม id แทนการ clamp
-   - `deletedAt` บนลูกค้า/ช่าง (Drift schema v2) — import เป็นแถว soft-deleted ตามไฟล์ ไม่ใช่แถว live
+   - `deletedAt` บนลูกค้า/ช่าง (Drift schema v2) และสินค้า (ไฟล์จาก server ตั้งแต่ 2026-12-29) — import เป็นแถว soft-deleted ตามไฟล์ ไม่ใช่แถว live
 3. **นำเข้าเป็น background job** (BullMQ, ตัดสินโดยเจ้าของโปรเจกต์ 2026-09-15, #239): `POST
    .../import` ตอบ `202 Accepted` พร้อม `jobId` ทันทีหลัง pre-flight ผ่าน, worker แยก
    (`TenantImportProcessor`) เป็นคนเขียนจริงตามลำดับ dependency ด้านล่าง — `GET

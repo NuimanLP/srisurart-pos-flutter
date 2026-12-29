@@ -89,7 +89,7 @@ export async function buildTenantSnapshot(
 
   // 3. Products
   const productRows: Array<Record<string, any>> = await em.query(
-    `SELECT id, part_no, name, name_th, category, brand, price, cost, stock, min_stock, compat, image_key, updated_at
+    `SELECT id, part_no, name, name_th, category, brand, price, cost, stock, min_stock, compat, image_key, updated_at, deleted_at
        FROM products
       WHERE tenant_id = $1::uuid
       ORDER BY id ASC`,
@@ -111,6 +111,7 @@ export async function buildTenantSnapshot(
     // `compat` — the Drift build's `importLegacyBackup` reads absent and null alike.
     ...(p.image_key != null ? { imageKey: p.image_key } : {}),
     ...(p.updated_at != null ? { updatedAt: iso(p.updated_at) } : {}),
+    ...(p.deleted_at != null ? { deletedAt: iso(p.deleted_at) } : {}),
   }));
 
   // 4. Customers
@@ -169,7 +170,8 @@ export async function buildTenantSnapshot(
   const saleRows: Array<Record<string, any>> = await em.query(
     `SELECT id, receipt_no, subtotal, discount, total, payment_method,
             customer_id, customer_name, mechanic_id, mechanic_name, mechanic_delta,
-            points_granted, date, voided, voided_at, payment_account_id
+            points_granted, date, voided, voided_at, payment_account_id,
+            shift_id, user_id, device_id, sold_offline, void_reason
        FROM sales
       WHERE tenant_id = $1::uuid
       ORDER BY date DESC`,
@@ -210,6 +212,11 @@ export async function buildTenantSnapshot(
       voided: Boolean(s.voided),
       ...(s.voided_at != null ? { voidedAt: iso(s.voided_at) } : {}),
       ...(s.payment_account_id != null ? { paymentAccountId: s.payment_account_id } : {}),
+      ...(s.shift_id != null ? { shiftId: s.shift_id } : {}),
+      ...(s.user_id != null ? { userId: s.user_id } : {}),
+      ...(s.device_id != null ? { deviceId: s.device_id } : {}),
+      ...(s.sold_offline ? { soldOffline: true } : {}),
+      ...(s.void_reason != null ? { voidReason: s.void_reason } : {}),
       items: items.map((it) => ({
         productId: it.product_id,
         ...(it.part_no != null ? { partNo: it.part_no } : {}),
@@ -225,14 +232,14 @@ export async function buildTenantSnapshot(
   // 7. Returns & Return Items
   const returnRows: Array<Record<string, any>> = await em.query(
     `SELECT id, cn_no, sale_id, receipt_no, refund_subtotal, refund_discount, refund_total,
-            refund_method, reason, customer_id, mechanic_id, mechanic_name, date
+            refund_method, reason, customer_id, mechanic_id, mechanic_name, date, shift_id
        FROM returns
       WHERE tenant_id = $1::uuid
       ORDER BY date DESC`,
     [tenantId],
   );
   const returnItemRows: Array<Record<string, any>> = await em.query(
-    `SELECT return_id, line_no, product_id, name, qty, price, original_qty
+    `SELECT return_id, line_no, product_id, name, qty, price, original_qty, cost_at_sale
        FROM return_items
       WHERE tenant_id = $1::uuid
       ORDER BY return_id ASC, line_no ASC`,
@@ -262,6 +269,7 @@ export async function buildTenantSnapshot(
       ...(r.customer_id != null ? { customerId: r.customer_id } : {}),
       ...(r.mechanic_id != null ? { mechanicId: r.mechanic_id } : {}),
       ...(r.mechanic_name != null ? { mechanicName: r.mechanic_name } : {}),
+      ...(r.shift_id != null ? { shiftId: r.shift_id } : {}),
       date: iso(r.date),
       items: items.map((it) => ({
         productId: it.product_id,
@@ -269,6 +277,7 @@ export async function buildTenantSnapshot(
         qty: num(it.qty),
         price: round2(it.price),
         ...(it.original_qty != null ? { originalQty: num(it.original_qty) } : {}),
+        ...(it.cost_at_sale != null ? { cost: round2(it.cost_at_sale) } : {}),
       })),
     };
   });
@@ -318,7 +327,7 @@ export async function buildTenantSnapshot(
 
   // 9. Quotes & Quote Items
   const quoteRows: Array<Record<string, any>> = await em.query(
-    `SELECT id, quote_no, status, date, valid_until, converted_at,
+    `SELECT id, quote_no, status, date, valid_until, converted_at, converted_sale_id,
             subtotal, discount, total, customer_name, customer_phone, notes, valid_days
        FROM quotes
       WHERE tenant_id = $1::uuid
@@ -350,6 +359,7 @@ export async function buildTenantSnapshot(
       date: iso(q.date),
       validUntil: iso(q.valid_until),
       ...(q.converted_at != null ? { convertedAt: iso(q.converted_at) } : {}),
+      ...(q.converted_sale_id != null ? { convertedSaleId: q.converted_sale_id } : {}),
       ...(q.subtotal != null ? { subtotal: round2(q.subtotal) } : {}),
       ...(q.discount != null ? { discount: round2(q.discount) } : {}),
       ...(q.total != null ? { total: round2(q.total) } : {}),
@@ -368,7 +378,7 @@ export async function buildTenantSnapshot(
 
   // 10. Movements
   const movementRows: Array<Record<string, any>> = await em.query(
-    `SELECT id, product_id, part_no, name, delta, type, note, stock_after, date
+    `SELECT id, product_id, part_no, name, delta, type, note, stock_after, ref_id, date
        FROM movements
       WHERE tenant_id = $1::uuid
       ORDER BY date DESC`,
@@ -383,6 +393,7 @@ export async function buildTenantSnapshot(
     type: m.type,
     ...(m.note != null ? { note: m.note } : {}),
     stockAfter: num(m.stock_after),
+    ...(m.ref_id != null ? { refId: m.ref_id } : {}),
     date: iso(m.date),
   }));
 
@@ -404,7 +415,7 @@ export async function buildTenantSnapshot(
 
   // 12. Credit Payments
   const cpRows: Array<Record<string, any>> = await em.query(
-    `SELECT id, receipt_no, mechanic_id, amount, date, note
+    `SELECT id, receipt_no, mechanic_id, amount, date, note, payment_method, shift_id
        FROM credit_payments
       WHERE tenant_id = $1::uuid
       ORDER BY date DESC`,
@@ -417,18 +428,22 @@ export async function buildTenantSnapshot(
     amount: round2(cp.amount),
     date: iso(cp.date),
     ...(cp.note != null ? { note: cp.note } : {}),
+    // `method` is the JS app's name for it, and what every version of the import reads.
+    ...(cp.payment_method != null ? { method: cp.payment_method } : {}),
+    ...(cp.shift_id != null ? { shiftId: cp.shift_id } : {}),
   }));
 
   // 13. Shifts & Drawer Entries
   const shiftRows: Array<Record<string, any>> = await em.query(
-    `SELECT id, date_str, starting_cash, opened_at, closed_at, physical_cash, is_active, auto_archived, archived_at
+    `SELECT id, date_str, starting_cash, opened_at, closed_at, physical_cash, is_active, auto_archived, archived_at,
+            opened_by, device_id
        FROM shifts
       WHERE tenant_id = $1::uuid
       ORDER BY opened_at DESC`,
     [tenantId],
   );
   const entryRows: Array<Record<string, any>> = await em.query(
-    `SELECT id, shift_id, type, amount, note, created_at
+    `SELECT id, shift_id, type, amount, note, created_at, created_by
        FROM drawer_entries
       WHERE tenant_id = $1::uuid
       ORDER BY created_at DESC`,
@@ -455,12 +470,15 @@ export async function buildTenantSnapshot(
       physicalCash: s.physical_cash != null ? round2(s.physical_cash) : null,
       ...(s.auto_archived ? { autoArchived: true } : {}),
       ...(s.archived_at != null ? { archivedAt: iso(s.archived_at) } : {}),
+      ...(s.opened_by != null ? { openedBy: s.opened_by } : {}),
+      ...(s.device_id != null ? { deviceId: s.device_id } : {}),
       entries: entries.map((e) => ({
         id: e.id,
         type: e.type,
         amount: round2(e.amount),
         note: e.note ?? '',
         createdAt: iso(e.created_at),
+        ...(e.created_by != null ? { createdBy: e.created_by } : {}),
       })),
     };
   };
@@ -493,7 +511,9 @@ export async function buildTenantSnapshot(
       }
     }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed;
+      // `POST /parked-sales` stores the cart without its id, and the import refuses a file with
+      // a bill that has none.
+      return { ...parsed, id: p.id, parkedAt: iso(p.parked_at) };
     }
     return {
       id: p.id,

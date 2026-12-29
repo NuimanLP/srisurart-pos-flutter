@@ -699,6 +699,9 @@ class SnapshotRepository {
 
       // ── 2. Products (zone → category migration) ──
       for (final p in asList(data['sa_products'])) {
+        // In a server backup: a deleted part. This table has no such column, so
+        // it stays out; the bills carry their own copy of its name.
+        if (p['deletedAt'] != null) continue;
         final category = p['category'] != null
             ? _asStr(p['category'])
             : (zoneMap[_asStr(p['zone'])] ??

@@ -116,13 +116,20 @@ export type SaleParty = Omit<
  * the saved quote instead of the body.
  */
 export function parseSaleParty(b: Record<string, unknown>): SaleParty {
+  const paymentMethod = requiredPaymentMethod(b.paymentMethod);
+  const mechanicId = optionalUuid(b.mechanicId, 'mechanicId');
+  // The checkout screen asks for one too ('ต้องเลือกช่างก่อนใช้เครดิต'). Without it the money is in
+  // no drawer and on nobody's tab.
+  if (paymentMethod === 'เครดิตช่าง' && mechanicId === null) {
+    throw new BadRequestException(`mechanicId is required when paymentMethod is ${paymentMethod}`);
+  }
   return {
     id: requiredUuid(b.id, 'id'),
     receiptNo: optionalString(b.receiptNo, 'receiptNo'),
-    paymentMethod: requiredPaymentMethod(b.paymentMethod),
+    paymentMethod,
     customerId: optionalUuid(b.customerId, 'customerId'),
     customerName: optionalString(b.customerName, 'customerName'),
-    mechanicId: optionalUuid(b.mechanicId, 'mechanicId'),
+    mechanicId,
     mechanicName: optionalString(b.mechanicName, 'mechanicName'),
     mechanicDeltaSatang:
       b.mechanicDelta === undefined || b.mechanicDelta === null
