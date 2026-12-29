@@ -84,6 +84,8 @@ jobs:
       - run: pnpm db:migrate
         env:
           DATABASE_URL: postgres://postgres:dev-only-postgres@127.0.0.1:5432/pos
+      # Stryker tests a copy in server/.stryker-tmp/sandbox-*; a test that reads ../../docs looks here.
+      - run: mkdir -p .stryker-tmp && ln -s ../../docs .stryker-tmp/docs
       - run: pnpm test:mutation
       # Open <area>.html: each surviving change is a line whose meaning no test checks.
       - name: the numbers
