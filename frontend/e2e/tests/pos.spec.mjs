@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  discount, enrol, goTo, logIn, nextBill, openApp, payCash, pickCustomer, pieces, returnOnePiece,
+  discount, enrol, goTo, logIn, nextBill, openApp, openShift, payCash, pickCustomer, pieces, returnOnePiece,
   scan, see, seeSold, seeStock, startTill, tryToPay, words, button,
 } from '../app.mjs';
 import { pg, sales, seedShop, stock } from '../seed.mjs';
@@ -219,7 +219,9 @@ test.describe('the server answers late or badly', () => {
     await openApp(page);
     await enrol(page, shop.posCode);
     await logIn(page, shop);
-    await expect.poll(() => asked, { timeout: 45_000 }).toBeGreaterThanOrEqual(6);
+    await expect.poll(() => asked).toBeGreaterThanOrEqual(3);
+    // By this same pull. A later sync would bring the rest too, minutes after the till opened.
+    await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
     await page.waitForTimeout(5000);
     await goTo(page, '/products');
     await see(page, /1,?000 รายการ/);
@@ -247,11 +249,15 @@ test.describe('the server answers late or badly', () => {
     await page.route(/\/api\/v1\/(?!auth\/)/, broken);
     await button(page, 'เข้าสู่ระบบ').click();
     await see(page, /ยังไม่มีสินค้า/);
-    for (const screen of ['/', '/products', '/customers', '/bills', '/cash-drawer']) {
+    for (const screen of ['/products', '/customers', '/bills']) {
       await goTo(page, screen);
       await page.waitForTimeout(1500);
       await notShown();
     }
+    // Here the page was once shown whole (#885).
+    await openShift(page);
+    await see(page, /เชื่อมต่อ|Bad Gateway/);
+    await notShown();
     expect([...answered]).toContain('/api/v1/products');
   });
 });
