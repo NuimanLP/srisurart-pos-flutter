@@ -5,6 +5,8 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 enum SyncStatus {
   online,
   degraded,
@@ -54,6 +56,20 @@ class DiscardResult {
   const DiscardResult({required this.serverHasRow});
 }
 
+/// What a credit note or a void could not take off the mechanic's tab, because
+/// less was still owed (the server's `creditNotDeducted`).
+class CreditNotDeducted {
+  final String receiptNo;
+  final String? mechanicName;
+  final double amount;
+
+  const CreditNotDeducted({
+    required this.receiptNo,
+    required this.mechanicName,
+    required this.amount,
+  });
+}
+
 /// Abstract contract for sync operations exposed to the presentation layer.
 abstract class SyncFacade {
   Stream<SyncStatus> get status;
@@ -62,6 +78,10 @@ abstract class SyncFacade {
   Stream<int> get outboxRemaining;
   Future<void> resend(String opId); // attempts = 0, same key, never change docNo
   Future<DiscardResult> discard(String opId, String note);
+
+  /// For the clerk to read, until [creditNotDeductedRead].
+  ValueListenable<List<CreditNotDeducted>> get creditNotDeducted;
+  void creditNotDeductedRead();
 }
 
 /// Runtime null implementation used when real sync engine is not wired.
@@ -97,6 +117,15 @@ class NullSyncFacade implements SyncFacade {
 
   @override
   Stream<int> get outboxRemaining => _outboxRemainingStream;
+
+  static final _nothingToTell = ValueNotifier<List<CreditNotDeducted>>(const []);
+
+  @override
+  ValueListenable<List<CreditNotDeducted>> get creditNotDeducted =>
+      _nothingToTell;
+
+  @override
+  void creditNotDeductedRead() {}
 
   @override
   Future<void> resend(String opId) async {

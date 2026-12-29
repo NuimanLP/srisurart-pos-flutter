@@ -100,7 +100,7 @@ passes only `success`/`skipped` and fails on anything else. `flutter.yml` has th
   `pos_app` reads zero rows (no error) and cannot insert. `set_config('app.tenant_id', …, true)` inside a
   `TenantService.runTx` transaction, under the tenant `TenantGuard` named, is the only way in (#4, tx.4 #153). `pos_app` cannot `SET row_security = off`.
 - Grants: `pos_app` has `SELECT/INSERT/UPDATE/DELETE` on every table except `movements` and
-  `audit_log` (`SELECT/INSERT` — append-only; `audit_log` since #399) and nothing on `migrations` or `import_jobs` (#239 — only
+  `audit_log` (`SELECT/INSERT` — append-only; `audit_log` since #399), `tenants` (`SELECT`), and nothing on `platform_admins`, `migrations` or `import_jobs` (#239 — only
   `ADMIN_DATA_SOURCE` ever touches that one; it carries `tenant_id` but no RLS policy, since a
   policy would guard a role that never queries it).
 - Product search is `pg_trgm` + `ILIKE '%…%'` over `lower(part_no||' '||name||' '||name_th||' '||compat)`
@@ -1277,8 +1277,8 @@ the per-tenant shop-settings row (`01_DATABASE.md §5.7`), ported from `settings
   this codebase (the sale path's lock order included) already operates under.
 - **`GET/PATCH /settings`**: `GET` is open to both roles (both device roles too, like every
   other plain read); `PATCH` is `manager`/`owner`, `Idempotency-Key` mandatory, and writes one
-  `stock.adjust`-style `settings.update` audit row (#43) naming only the fields actually
-  touched. `updated_at` is stamped on every write. A missing settings row answers
+  `settings.update` audit row (#43) with the old and new value of what a tax invoice uses
+  (`taxRate`, `taxId`, `branchNo`), only when one of them changed. `updated_at` is stamped on every write. A missing settings row answers
   `404 SETTINGS_NOT_FOUND` — not a code a client should ever see or need to handle, since
   `POST /platform/tenants` inserts `tenants`+`users`+`settings` transactionally
   (`02_API_SCREENS.md §4.1`); it exists so a data-integrity fault is loud rather than a bare 500,

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { AuditService, type WriteActor } from '../audit/audit.service.js';
 import {
   authorisedTenantId,
   currentRequestContext,
@@ -110,6 +111,7 @@ export class SettingsService {
   constructor(
     private readonly cache: TenantCache,
     private readonly tenants: TenantService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -170,11 +172,11 @@ export class SettingsService {
     return toSettings(inserted[0]);
   }
 
-  updateSettings(patch: SettingsPatch): Promise<Settings> {
-    return this.tenants.runTx(() => this.updateSettingsIn(patch));
+  updateSettings(patch: SettingsPatch, actor: WriteActor): Promise<Settings> {
+    return this.tenants.runTx(() => this.updateSettingsIn(patch, actor));
   }
 
-  private async updateSettingsIn(patch: SettingsPatch): Promise<Settings> {
+  private async updateSettingsIn(patch: SettingsPatch, actor: WriteActor): Promise<Settings> {
     const { tenantId, manager } = currentRequestContext();
     const current = await this.getSettings();
 
@@ -206,8 +208,23 @@ export class SettingsService {
       [tenantId, shopName, shopNameEn, taxRate, quoteValidDays, address, phone, cashierName, taxId, branchNo],
     )) as SettingsRow[];
 
+    const saved = toSettings(rows[0]);
+    // What a tax invoice prints and is computed with; the shop's address and phone are not.
+    const changed = (['taxRate', 'taxId', 'branchNo'] as const).filter((k) => saved[k] !== current[k]);
+    if (changed.length > 0) {
+      const pick = (s: Settings) => Object.fromEntries(changed.map((k) => [k, s[k]]));
+      await this.audit.log(manager, {
+        tenantId,
+        userId: actor.userId,
+        deviceId: actor.deviceId,
+        action: 'settings.update',
+        entity: 'settings',
+        before: pick(current),
+        after: pick(saved),
+      });
+    }
     this.cache.invalidateAfterCommit(tenantId, 'settings');
-    return toSettings(rows[0]);
+    return saved;
   }
 
   getBootstrap(): Promise<BootstrapData> {

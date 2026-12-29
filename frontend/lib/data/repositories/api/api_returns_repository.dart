@@ -57,6 +57,7 @@ import '../bills_repository.dart' show noteFromWire;
 import '../return_plan.dart';
 import '../returns_repository.dart';
 import 'api_wire.dart';
+import 'reply_figures.dart';
 
 class ApiReturnsRepository implements ReturnsRepository {
   ApiReturnsRepository({
@@ -88,7 +89,10 @@ class ApiReturnsRepository implements ReturnsRepository {
   /// cashier who reads an error may change the refund method, the reason or the
   /// goods before pressing again: under one id the server makes one note of it
   /// (`409 CLIENT_ID_REUSED` when the first was recorded and this one differs).
-  final PendingWrites _noteIds = PendingWrites();
+  ///
+  /// It never expires: a second refund like it is another one only once the first
+  /// is known, and then the cashier is asked ([ReturnAlreadyRecorded]).
+  final PendingWrites _noteIds = PendingWrites(expires: false);
 
   /// The `Idempotency-Key` of such a note, keyed by its id and the refund asked
   /// for: a key goes with one body.
@@ -97,7 +101,7 @@ class ApiReturnsRepository implements ReturnsRepository {
   /// `requested ≤ sold − refunded`, so returning 3 of 10 twice is two legal
   /// credit notes and ฿600 refunded for ฿300 of goods. The key and the client
   /// `id` (#452) are what make the second press a replay of the first.
-  final PendingWrites _pending = PendingWrites();
+  final PendingWrites _pending = PendingWrites(expires: false);
 
   /// What was sent under each open note id and got no verdict ([_whatOf]).
   final Map<String, Set<String>> _sent = {};
@@ -141,6 +145,15 @@ class ApiReturnsRepository implements ReturnsRepository {
         return ret;
       }
 
+      final bill = await (db.select(
+        db.sales,
+      )..where((t) => t.id.equals(input.saleId))).getSingleOrNull();
+      final figures = attempt.figures ??= await ReplyFigures.before(
+        db,
+        products: input.items.map((i) => i.productId),
+        customer: bill?.customerId,
+        mechanic: bill?.mechanicId,
+      );
       (_sent[id] ??= {}).add(_whatOf(input));
       final Map<String, dynamic> res;
       try {
@@ -188,9 +201,11 @@ class ApiReturnsRepository implements ReturnsRepository {
         return ret;
       }
 
-      final row = await _patchFromResponse(res);
+      final row = await _patchFromResponse(res, figures);
+      if (figures.withheld) unawaited(syncService?.pull());
       // Closed only after the cache agrees — same rule as the sale path.
       _close(input, id);
+      await syncService?.tellCreditNotDeducted(res);
       return row;
     });
   }
@@ -249,6 +264,7 @@ class ApiReturnsRepository implements ReturnsRepository {
   ) async {
     final now = DateTime.now();
     final ret = await db.transaction(() async {
+      await attempt.figures?.readAgain(); // only one that was sent has them
       // The request whose answer was lost did record it, and [BillHistorySync]
       // has brought it by now: it is not refunded a second time. Stock and
       // ledgers come with their own pull.
@@ -527,7 +543,10 @@ class ApiReturnsRepository implements ReturnsRepository {
 
   /// Copies the server's credit note into the cache. One Drift transaction so a
   /// half-patched cache is impossible; the network call is already done.
-  Future<ReturnRow> _patchFromResponse(Map<String, dynamic> res) async {
+  Future<ReturnRow> _patchFromResponse(
+    Map<String, dynamic> res,
+    ReplyFigures figures,
+  ) async {
     final ret = ReturnRow(
       id: res['id'] as String,
       // Server's (ADR-0007) — `returns_screen.dart` prints this on the note.
@@ -557,6 +576,7 @@ class ApiReturnsRepository implements ReturnsRepository {
       // [BillHistorySync] may have read it before its own answer got here: then
       // the note and its lines are written, and the rest is still to do.
       final isNew = await _noteHere(ret.id) == null;
+      res = await figures.newestOf(res);
       if (isNew) await db.into(db.returns).insert(ret);
 
       // Lines after the header: `ReturnItems.returnId` is a real FK.

@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier;
 import 'package:http/http.dart' as http;
 
 import '../../core/network/api_client.dart';
@@ -18,7 +20,6 @@ import '../repositories/return_plan.dart' show refundedQtyOf;
 import '../services/doc_number_service.dart';
 import '../storage/token_storage.dart';
 import 'applied_effects.dart';
-import 'outbox_ledger_refs.dart';
 import 'sale_push_patch.dart';
 import 'sync_facade.dart';
 
@@ -262,6 +263,35 @@ class SyncService implements SyncFacade {
   @override
   Stream<int> get outboxRemaining => _outboxRemainingStream;
 
+  final _creditNotDeducted = ValueNotifier<List<CreditNotDeducted>>(const []);
+
+  @override
+  ValueListenable<List<CreditNotDeducted>> get creditNotDeducted =>
+      _creditNotDeducted;
+
+  @override
+  void creditNotDeductedRead() => _creditNotDeducted.value = const [];
+
+  /// [answer] is the server's to a credit note or a void, online or pushed. A
+  /// server that does not know the field says nothing, and neither does the till.
+  Future<void> tellCreditNotDeducted(Map<String, dynamic>? answer) async {
+    if (answer == null) return;
+    final amount = double.tryParse('${answer['creditNotDeducted']}') ?? 0;
+    if (amount <= 0) return;
+    final bill = await (db.select(
+      db.sales,
+    )..where((t) => t.id.equals('${answer['saleId']}'))).getSingleOrNull();
+    if (_isDisposed) return;
+    _creditNotDeducted.value = [
+      ..._creditNotDeducted.value,
+      CreditNotDeducted(
+        receiptNo: bill?.receiptNo ?? '${answer['receiptNo'] ?? '-'}',
+        mechanicName: bill?.mechanicName,
+        amount: amount,
+      ),
+    ];
+  }
+
   void _setStatus(SyncStatus newStatus) {
     if (_isDisposed) return;
     if (_currentStatus == newStatus) return;
@@ -480,6 +510,7 @@ class SyncService implements SyncFacade {
                   .go();
               await AppliedEffects.forget(db, opId);
             });
+            await tellCreditNotDeducted(resp);
           } else if (status == 'rejected') {
             final code = r['code'] as String?;
             final msg = r['message'] as String?;
@@ -695,23 +726,10 @@ class SyncService implements SyncFacade {
 
     // Mechanic credit payment applied (#275)
     final mechanicId = response['mechanicId'] as String?;
-    final balanceAfterRaw = response['balanceAfter'] ??
-        response['mechanicCreditBalanceAfter'] ??
-        response['mechanic_credit_balance_after'];
     if (mechanicId != null) {
-      // Another unsent op still moves this mechanic: keep the local balance
-      // (it already includes that op; the server's does not yet).
-      if (balanceAfterRaw != null &&
-          !(await ledgerIdsIn(db, remainingOps)).mechanics.contains(mechanicId)) {
-        final balance = double.tryParse(balanceAfterRaw.toString());
-        if (balance != null) {
-          await (db.update(db.mechanics)..where((t) => t.id.equals(mechanicId)))
-              .write(
-            MechanicsCompanion(creditBalance: Value(balance)),
-          );
-        }
-      }
-
+      // 🔴 Not its balance: the payment may have been recorded long ago, and this
+      // is that answer. Queued, it changed nothing here, and the pull after the
+      // push brings the server's.
       final paymentId = response['id'] as String?;
       final amountRaw = response['amount'];
       if (paymentId != null && amountRaw != null) {
@@ -1413,5 +1431,6 @@ class SyncService implements SyncFacade {
     _statusController.close();
     _needsOwnerController.close();
     _outboxRemainingController.close();
+    _creditNotDeducted.dispose();
   }
 }

@@ -147,6 +147,26 @@ Future<void> showReceiptDialog(BuildContext context, ReceiptData data) {
             if (!data.isCopy) ...[
               _SaleDoneBanner(data: data),
               const SizedBox(height: 12),
+              // Focused on open: Enter / Space closes the receipt and the next
+              // sale can start straight from the keyboard.
+              _wide(
+                FilledButton(
+                  key: const Key('receipt-next-sale'),
+                  autofocus: true,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.orange,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(double.infinity, 60),
+                    textStyle: Theme.of(ctx).textTheme.labelLarge!.copyWith(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  child: const Text(nextSaleLabel),
+                ),
+              ),
+              const SizedBox(height: 12),
               _PhotoEvidenceButton(data: data),
             ],
             ReceiptView(data: data),
@@ -156,6 +176,21 @@ Future<void> showReceiptDialog(BuildContext context, ReceiptData data) {
     ),
   );
 }
+
+/// The way on after a sale; print and photo stay under it, quieter.
+const nextSaleLabel = 'บิลต่อไป'; // agent ร่าง — owner approval
+
+Widget _wide(Widget child) => ConstrainedBox(
+  constraints: const BoxConstraints(maxWidth: 360),
+  child: child,
+);
+
+final _quietButton = OutlinedButton.styleFrom(
+  foregroundColor: Colors.white,
+  backgroundColor: AppColors.navyMid,
+  side: const BorderSide(color: Color(0x26FFFFFF)),
+  minimumSize: const Size(0, 48),
+);
 
 /// The first thing the clerk needs after a sale, readable at arm's length:
 /// the change to hand back (cash), else that the sale went through.
@@ -381,36 +416,42 @@ class ReceiptView extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FilledButton.icon(
-              onPressed: () => _print(context),
-              icon: const Icon(Icons.print, size: 18),
-              label: const Text('พิมพ์ใบเสร็จ'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.orange,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(0, 48),
+        if (!data.isCopy)
+          _wide(
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _print(context),
+                icon: const Icon(Icons.print_outlined, size: 18),
+                label: const Text('พิมพ์ใบเสร็จ'),
+                style: _quietButton,
               ),
             ),
-            const SizedBox(width: 8),
-            // Focused on open: Enter / Space closes the receipt and the next
-            // sale can start straight from the keyboard.
-            OutlinedButton.icon(
-              autofocus: true,
-              onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.close, size: 18),
-              label: const Text('ปิด'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                backgroundColor: AppColors.navyMid,
-                side: const BorderSide(color: Color(0x26FFFFFF)),
-                minimumSize: const Size(0, 48),
+          )
+        else
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FilledButton.icon(
+                onPressed: () => _print(context),
+                icon: const Icon(Icons.print, size: 18),
+                label: const Text('พิมพ์ใบเสร็จ'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.orange,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 48),
+                ),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                autofocus: true,
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close, size: 18),
+                label: const Text('ปิด'),
+                style: _quietButton,
+              ),
+            ],
+          ),
         const SizedBox(height: 12),
         ConstrainedBox(
           constraints: BoxConstraints(
@@ -430,7 +471,9 @@ class ReceiptView extends StatelessWidget {
 
     const mono = TextStyle(
       fontFamily: 'monospace',
-      fontFamilyFallback: ['Courier New', 'Courier'],
+      // Last, the app's own: the others have no Thai, and a till that reaches
+      // only its server cannot fetch a font that has.
+      fontFamilyFallback: ['Courier New', 'Courier', 'Sarabun'],
       fontSize: 11,
       color: Color(0xFF111111),
       height: 1.5,

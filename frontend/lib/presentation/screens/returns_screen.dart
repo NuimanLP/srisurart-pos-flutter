@@ -39,6 +39,8 @@ import '../repositories/repository_providers.dart';
 import '../widgets/app_button.dart';
 import '../widgets/bill_history_notice.dart';
 import '../widgets/bill_table.dart';
+import '../widgets/checkout_cart_line.dart'
+    show englishNameUnder, thaiNameFirst;
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_role_banner.dart';
 import '../widgets/empty_state.dart';
@@ -558,7 +560,13 @@ class _ReturnsScreenState extends State<ReturnsScreen> {
       final r = s.sale;
       return r.receiptNo.toLowerCase().contains(q) ||
           (r.mechanicName ?? '').contains(search) ||
-          s.items.any((i) => i.name.toLowerCase().contains(q));
+          s.items.any(
+            (i) => [
+              i.name,
+              i.nameTH,
+              i.partNo,
+            ].any((t) => (t ?? '').toLowerCase().contains(q)),
+          );
     }).toList();
   }
 
@@ -846,6 +854,10 @@ class _ItemRow extends StatelessWidget {
     final back = refundedQty;
     final remaining = back == null ? null : item.qty - back;
     final fully = remaining != null && remaining <= 0;
+    final under = [
+      ?englishNameUnder(item.nameTH, item.name),
+      if ((item.partNo ?? '').trim().isNotEmpty) item.partNo!.trim(),
+    ].join(' · ');
     return Opacity(
       opacity: fully ? 0.5 : 1,
       child: Padding(
@@ -857,7 +869,12 @@ class _ItemRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 12,
               children: [
-                Expanded(child: Text(item.name, style: AppType.name)),
+                Expanded(
+                  child: Text(
+                    thaiNameFirst(item.nameTH, item.name),
+                    style: AppType.name,
+                  ),
+                ),
                 if (current > 0)
                   Text(
                     '−${baht(item.price * current)}',
@@ -865,6 +882,7 @@ class _ItemRow extends StatelessWidget {
                   ),
               ],
             ),
+            if (under.isNotEmpty) QuietText(under, maxLines: 2),
             QuietText(
               [
                 'ขายไป ${item.qty} × ${baht(item.price)}',
@@ -1026,6 +1044,8 @@ class _StepBtn extends StatelessWidget {
       onPressed: enabled ? onTap : null,
       icon: Text(
         label,
+        // agent ร่าง — owner approval
+        semanticsLabel: label == '+' ? 'เพิ่มจำนวน' : 'ลดจำนวน',
         style: const TextStyle(fontSize: 22, height: 1, inherit: true),
       ),
     );
@@ -1146,7 +1166,7 @@ class _CreditNoteDialog extends StatelessWidget {
                 child: Container(
                   color: Colors.white,
                   padding: const EdgeInsets.all(20),
-                  child: DefaultTextStyle(
+                  child: DefaultTextStyle.merge(
                     style: const TextStyle(color: Colors.black, fontSize: 12),
                     child: _cnBody(r),
                   ),

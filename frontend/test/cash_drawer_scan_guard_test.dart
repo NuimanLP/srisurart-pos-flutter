@@ -72,7 +72,9 @@ void main() {
   }
 
   Finder box(String hint) => find.byWidgetPredicate(
-    (w) => w is TextField && w.decoration?.hintText == hint,
+    (w) =>
+        w is TextField &&
+        [w.decoration?.hintText, w.decoration?.labelText].contains(hint),
   );
   String textOf(WidgetTester tester, Finder f) =>
       tester.widget<TextField>(f).controller!.text;

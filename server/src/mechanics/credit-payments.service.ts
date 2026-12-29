@@ -183,26 +183,24 @@ export class CreditPaymentsService {
     // #32: the tab moved — `GET /mechanics` is stale once this commits.
     this.cache.invalidateAfterCommit(tenantId, 'mechanics');
 
-    if (overpaid) {
-      // §8.2: who took more than the tab, and how much more. On the request
-      // transaction on purpose — an override recorded for a payment that rolled back
-      // would be a lie.
-      await this.audit.log(manager, {
-        tenantId,
-        userId: actor.userId,
-        deviceId: actor.deviceId,
-        action: 'mechanic.credit_payment_overpayment',
-        entity: 'mechanic',
-        entityId: mechanicId,
-        after: {
-          creditPaymentId: id,
-          receiptNo,
-          amount: fromSatang(dto.amountSatang),
-          creditBalanceBefore: fromSatang(balanceBefore),
-          creditBalanceAfter: balanceAfter,
-        },
-      });
-    }
+    // Who took a debt payment, and (§8.2) under its own name when it is more than the tab.
+    // On the request transaction on purpose — a row for a payment that rolled back would be
+    // a lie.
+    await this.audit.log(manager, {
+      tenantId,
+      userId: actor.userId,
+      deviceId: actor.deviceId,
+      action: overpaid ? 'mechanic.credit_payment_overpayment' : 'mechanic.credit_payment',
+      entity: 'mechanic',
+      entityId: mechanicId,
+      after: {
+        creditPaymentId: id,
+        receiptNo,
+        amount: fromSatang(dto.amountSatang),
+        creditBalanceBefore: fromSatang(balanceBefore),
+        creditBalanceAfter: balanceAfter,
+      },
+    });
 
     return {
       id,

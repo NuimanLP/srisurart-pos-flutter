@@ -9,6 +9,7 @@ import { MetricsService } from '../metrics/metrics.service.js';
 import { TenantService } from '../common/database/tenant.service.js';
 import { returning } from '../common/sql.js';
 import { ShiftsService } from '../shifts/shifts.service.js';
+import { flagCreditNotDeducted } from '../review-items/credit-not-deducted.js';
 import {
   SaleReadsService,
   saleNotFound,
@@ -22,7 +23,9 @@ interface LockedSale {
   shift_id: string | null;
   customer_id: string | null;
   mechanic_id: string | null;
+  mechanic_name: string | null;
   mechanic_delta: string | null;
+  receipt_no: string;
   payment_method: string;
   total: string;
   points_granted: number;
@@ -36,6 +39,9 @@ export interface VoidActor {
   reason: string;
   ip?: string;
 }
+
+/** `POST /sales/:id/void` — the bill, and what its mechanic's tab could not give back (`0.00`: nothing). */
+export type VoidResult = SaleWithItems & { creditNotDeducted: string };
 
 /**
  * The manual void.
@@ -59,14 +65,14 @@ export class VoidService {
   /**
    * The void itself.
    */
-  void(saleId: string, actor: VoidActor): Promise<SaleWithItems> {
+  void(saleId: string, actor: VoidActor): Promise<VoidResult> {
     return this.tenants.runTx(() => this.voidIn(saleId, actor));
   }
 
   private async voidIn(
     saleId: string,
     actor: VoidActor,
-  ): Promise<SaleWithItems> {
+  ): Promise<VoidResult> {
     const { tenantId, manager } = currentRequestContext();
 
     // Locked, because two clerks voiding the same bill would otherwise both restore
@@ -74,8 +80,8 @@ export class VoidService {
     // ride along on that lock: the reversal has to subtract the figures this bill
     // actually wrote, and it reads them under the same lock that makes it exclusive.
     const rows = (await manager.query(
-      `SELECT voided, shift_id, customer_id, mechanic_id, mechanic_delta,
-              payment_method, total, points_granted
+      `SELECT voided, shift_id, customer_id, mechanic_id, mechanic_name, mechanic_delta,
+              receipt_no, payment_method, total, points_granted
          FROM sales WHERE tenant_id = $1::uuid AND id = $2 FOR UPDATE`,
       [tenantId, saleId],
     )) as LockedSale[];
@@ -138,10 +144,21 @@ export class VoidService {
     // against a concurrent bill for the same mechanic sharing one product. The
     // customer is deliberately left to `reverseLedger`, after the stock, because
     // that is where the sale path takes it too.
-    await this.lockMechanic(manager, tenantId, sale.mechanic_id);
+    const tab = await this.lockMechanic(manager, tenantId, sale.mechanic_id);
 
     await this.restoreStock(manager, tenantId, saleId);
     await this.reverseLedger(manager, tenantId, sale);
+    const creditNotDeducted =
+      sale.payment_method === MECHANIC_CREDIT && tab !== null
+        ? await flagCreditNotDeducted(manager, tenantId, tab, satangOf(sale.total), {
+            refId: saleId,
+            mechanicId: sale.mechanic_id!,
+            mechanicName: sale.mechanic_name,
+            receiptNo: sale.receipt_no,
+            saleId,
+            cnNo: null,
+          })
+        : '0.00';
     // #32: stock put back and the ledger reversed — drop those cached pages after commit.
     this.cache.invalidateAfterCommit(tenantId, 'products');
     if (sale.customer_id !== null) this.cache.invalidateAfterCommit(tenantId, 'customers');
@@ -171,12 +188,12 @@ export class VoidService {
       ip: actor.ip,
     });
 
-    return this.reads.byId(saleId);
+    return { ...(await this.reads.byId(saleId)), creditNotDeducted };
   }
 
   /**
    * Takes the mechanic's row lock, in the sale path's lock order, so the ledger
-   * reversal below can run after the stock without inverting it.
+   * reversal below can run after the stock without inverting it. Answers his tab.
    *
    * No row is not an error: a mechanic deleted since the bill has nothing to lock
    * and nothing to reverse, and the void still stands.
@@ -185,12 +202,13 @@ export class VoidService {
     manager: EntityManager,
     tenantId: string,
     mechanicId: string | null,
-  ): Promise<void> {
-    if (mechanicId === null) return;
-    await manager.query(
-      `SELECT id FROM mechanics WHERE tenant_id = $1::uuid AND id = $2 FOR UPDATE`,
+  ): Promise<string | null> {
+    if (mechanicId === null) return null;
+    const rows = (await manager.query(
+      `SELECT credit_balance FROM mechanics WHERE tenant_id = $1::uuid AND id = $2 FOR UPDATE`,
       [tenantId, mechanicId],
-    );
+    )) as { credit_balance: string }[];
+    return rows[0]?.credit_balance ?? null;
   }
 
   /**

@@ -69,9 +69,14 @@ class _StubShiftsRepo extends ShiftsRepository {
   }
 
   @override
-  Future<DrawerEntryRow> addDrawerEntry(String type, double amount, [String? note]) async {
+  Future<DrawerEntryRow> addDrawerEntry(
+    String type,
+    double amount,
+    String? note, {
+    Object? action,
+  }) async {
     if (errorToThrow != null) throw errorToThrow!;
-    return super.addDrawerEntry(type, amount, note);
+    return super.addDrawerEntry(type, amount, note, action: action);
   }
 }
 
@@ -87,6 +92,7 @@ class _StubMechanicsRepo extends MechanicsRepository {
     String? note,
     required String paymentMethod,
     bool allowOverpayment = false,
+    Object? action,
   }) async {
     if (onAddCreditPayment != null) {
       return onAddCreditPayment!(allowOverpayment: allowOverpayment);
@@ -98,6 +104,7 @@ class _StubMechanicsRepo extends MechanicsRepository {
       note: note,
       paymentMethod: paymentMethod,
       allowOverpayment: allowOverpayment,
+      action: action,
     );
   }
 }

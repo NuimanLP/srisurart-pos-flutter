@@ -12,14 +12,10 @@
 //
 // Every failure (no camera, permission refused, not HTTPS, camera busy, a
 // platform with no camera plugin) is a Thai message inside the view, never a
-// crash. The camera is released on close, on error, on a camera switch and
-// while the app is hidden/paused (re-opened on resume).
-//
-// Tests fake the camera through `CameraPlatform.instance`.
+// crash. Opening, shooting and releasing the camera is [PhotoCameraSession].
 //
 // All Thai strings here are `agent ร่าง` (owner to ratify).
 
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
@@ -27,9 +23,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/utils/unmirrored_jpeg.dart';
-import 'camera_access.dart'
-    if (dart.library.js_interop) 'camera_access_web.dart';
+import 'icon_in_text.dart';
+import 'photo_camera_session.dart';
 
 const _title = 'ถ่ายรูป';
 const _closeTip = 'ปิดกล้อง';
@@ -104,44 +99,9 @@ class SalePhotoCameraView extends StatefulWidget {
   State<SalePhotoCameraView> createState() => _SalePhotoCameraViewState();
 }
 
-/// Why the camera is not showing a picture.
-enum _CamError {
-  blocked, // the page cannot reach a camera at all (web, not HTTPS)
-  noCamera,
-  denied,
-  inUse,
-  failed;
-
-  static _CamError of(Object e) {
-    final code = e is CameraException ? e.code : '';
-    return switch (code) {
-      'CameraAccessDenied' ||
-      'CameraAccessDeniedWithoutPrompt' ||
-      'CameraAccessRestricted' ||
-      'NotAllowedError' => denied,
-      'cameraNotFound' || 'NotFoundError' || 'cameraNotSupported' => noCamera,
-      'cameraNotReadable' || 'NotReadableError' => inUse,
-      _ => failed,
-    };
-  }
-}
-
-class _SalePhotoCameraViewState extends State<SalePhotoCameraView>
-    with WidgetsBindingObserver {
-  List<CameraDescription> _cameras = const [];
-  int _index = 0;
-  CameraController? _controller;
-
-  /// Bumped whenever a camera is released, so a late initialize that finishes
-  /// after a close/switch/pause disposes itself instead of coming back.
-  int _gen = 0;
-  bool _ready = false;
-  bool _pausedByLifecycle = false;
-  bool _shooting = false;
-  _CamError? _error;
-
-  /// The Thai reason from [cameraBlockedReason], for [_CamError.blocked].
-  String? _blockedText;
+class _SalePhotoCameraViewState extends State<SalePhotoCameraView> {
+  late final _camera = PhotoCameraSession(isWeb: widget.isWeb)
+    ..addListener(_changed);
   String? _shotError;
 
   /// Shots the sheet has accepted during this open.
@@ -150,215 +110,60 @@ class _SalePhotoCameraViewState extends State<SalePhotoCameraView>
 
   int get _count => widget.count + _taken;
 
+  void _changed() => setState(() {});
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _start();
+    _camera; // opens now
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _gen++;
-    unawaited(_release());
+    _camera.dispose();
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // `inactive` is ignored on purpose, on every platform: on the web it is any
-    // window blur, and on Android/iOS the camera-permission dialog itself fires
-    // it — releasing there would loop. Real backgrounding always passes through
-    // hidden/paused, and CameraX / AVCaptureSession handle short interruptions
-    // (a call, Control Center) themselves.
-    if (state == AppLifecycleState.hidden ||
-        state == AppLifecycleState.paused) {
-      // Also while still opening: the late initialize then disposes itself.
-      if (!_pausedByLifecycle && _error == null) {
-        _pausedByLifecycle = true;
-        _gen++;
-        unawaited(_release());
-        setState(() {
-          _ready = false;
-        });
-      }
-    } else if (state == AppLifecycleState.resumed && _pausedByLifecycle) {
-      _pausedByLifecycle = false;
-      _start();
-    }
-  }
-
-  Future<void> _start() async {
-    final gen = ++_gen;
-    setState(() {
-      _error = null;
-      _ready = false;
-    });
-    final blocked = cameraBlockedReason();
-    if (blocked != null) {
-      setState(() {
-        _error = _CamError.blocked;
-        _blockedText = blocked;
-      });
-      return;
-    }
-    try {
-      if (_cameras.isEmpty) {
-        final all = await availableCameras();
-        final back = all.indexWhere(
-          (c) => c.lensDirection == CameraLensDirection.back,
-        );
-        _cameras = all;
-        _index = back < 0 ? 0 : back;
-      }
-      if (!mounted || gen != _gen) return;
-      if (_cameras.isEmpty) {
-        setState(() {
-          _error = _CamError.noCamera;
-        });
-        return;
-      }
-      await _open(gen);
-    } catch (e) {
-      _fail(e, gen);
-    }
-  }
-
-  /// Shows why the camera did not open — unless a newer attempt (or a close)
-  /// has taken over since [gen].
-  void _fail(Object e, int gen) {
-    if (!mounted || gen != _gen) return;
-    setState(() {
-      _error = _CamError.of(e);
-    });
-  }
-
-  /// Throws when the camera does not open; the failed controller is released.
-  Future<void> _open(int gen) async {
-    await _release();
-    final c = CameraController(
-      _cameras[_index],
-      ResolutionPreset.veryHigh, // 1080p; the sheet shrinks to 1600 px anyway
-      enableAudio: false,
-    );
-    _controller = c;
-    try {
-      await c.initialize();
-    } catch (_) {
-      if (_controller == c) _controller = null;
-      unawaited(_disposeQuietly(c));
-      rethrow;
-    }
-    if (!mounted || gen != _gen || _controller != c) {
-      unawaited(_disposeQuietly(c));
-      return;
-    }
-    setState(() {
-      _ready = true;
-    });
-  }
-
-  Future<void> _release() async {
-    final c = _controller;
-    _controller = null;
-    if (c != null) await _disposeQuietly(c);
-  }
-
-  static Future<void> _disposeQuietly(CameraController c) async {
-    try {
-      await c.dispose();
-    } catch (_) {
-      // Releasing a camera that never opened (or already went away) can throw;
-      // there is nothing left to release then.
-    }
-  }
-
-  Future<void> _switch() async {
-    if (_cameras.length < 2 || _shooting) return;
-    _index = (_index + 1) % _cameras.length;
-    final gen = ++_gen;
-    setState(() {
-      _ready = false;
-    });
-    try {
-      await _open(gen);
-    } catch (e) {
-      _fail(e, gen);
-    }
-  }
-
   Future<void> _shoot() async {
-    final c = _controller;
-    if (c == null || !_ready || _shooting || _count >= widget.limit) return;
-    setState(() {
-      _shooting = true;
-      _shotError = null;
-    });
+    if (_count >= widget.limit) return;
+    setState(() => _shotError = null);
     try {
-      final file = await c.takePicture();
-      Uint8List bytes;
-      try {
-        bytes = await file.readAsBytes();
-      } finally {
-        releaseCameraFile(file.path);
-      }
-      if (widget.isWeb &&
-          c.description.lensDirection != CameraLensDirection.back) {
-        bytes = unmirroredJpeg(bytes);
-      }
-      if (!mounted) return;
       // Wait for the sheet's verdict, so the counter only counts kept photos.
-      final dropped = await widget.onShot(bytes);
-      if (!mounted) return;
-      setState(() {
-        if (dropped == null) {
-          _taken++;
-          _last = bytes;
-        } else {
-          _shotError = dropped;
+      await _camera.shoot((bytes) async {
+        final dropped = await widget.onShot(bytes);
+        if (!mounted) return;
+        setState(() {
+          if (dropped == null) {
+            _taken++;
+            _last = bytes;
+          } else {
+            _shotError = dropped;
+          }
+        });
+        if (dropped == null && _count >= widget.limit) {
+          Navigator.of(context).pop();
         }
       });
-      if (dropped == null && _count >= widget.limit) {
-        Navigator.of(context).pop();
-      }
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _shotError = _shotFailed;
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _shooting = false;
-        });
-      }
+      if (mounted) setState(() => _shotError = _shotFailed);
     }
   }
-
-  String _errorText(_CamError e) => switch (e) {
-    _CamError.blocked => _blockedText ?? 'เปิดกล้องไม่ได้',
-    _CamError.noCamera => 'ไม่พบกล้อง',
-    _CamError.denied => 'ไม่ได้รับอนุญาตให้ใช้กล้อง',
-    _CamError.inUse => 'กล้องถูกใช้อยู่ในโปรแกรมอื่น',
-    _CamError.failed => 'เปิดกล้องไม่ได้',
-  };
 
   @override
   Widget build(BuildContext context) {
-    final c = _controller;
+    final c = _camera.live;
+    final error = _camera.error;
     final Widget body;
-    if (_error != null) {
+    if (error != null) {
       body = _Message(
         key: const Key('sale-camera-error'),
-        text: _errorText(_error!),
-        hint: _error == _CamError.denied
+        text: _camera.errorText,
+        hint: error == PhotoCameraError.denied
             ? '$_deniedHint\n$_fallbackHint'
             : _fallbackHint,
-        onRetry: _error == _CamError.noCamera ? null : _start,
+        onRetry: error == PhotoCameraError.noCamera ? null : _camera.start,
       );
-    } else if (_ready && c != null) {
+    } else if (c != null) {
       body = Center(child: CameraPreview(c));
     } else {
       body = const Center(
@@ -416,11 +221,17 @@ class _SalePhotoCameraViewState extends State<SalePhotoCameraView>
               child: ColoredBox(color: AppColors.black, child: body),
             ),
           ),
-          if (_shotError != null || _ready)
+          if (_shotError != null || c != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Text(
-                _shotError ?? widget.hint ?? _hint(widget.limit),
+              child: Text.rich(
+                iconInText(
+                  _shotError ?? widget.hint ?? _hint(widget.limit),
+                  '✕',
+                  Icons.close,
+                  size: 16,
+                  color: AppColors.gray300,
+                ),
                 key: const Key('sale-camera-hint'),
                 textAlign: TextAlign.center,
                 maxLines: 2,
@@ -458,8 +269,9 @@ class _SalePhotoCameraViewState extends State<SalePhotoCameraView>
                 ),
                 const Spacer(),
                 _Shutter(
-                  busy: _shooting,
-                  onPressed: _ready && !_shooting && _count < widget.limit
+                  busy: _camera.shooting,
+                  onPressed:
+                      c != null && !_camera.shooting && _count < widget.limit
                       ? _shoot
                       : null,
                 ),
@@ -467,14 +279,16 @@ class _SalePhotoCameraViewState extends State<SalePhotoCameraView>
                 SizedBox(
                   width: 56,
                   height: 56,
-                  child: _cameras.length > 1 && _error == null
+                  child: _camera.canSwitch
                       ? IconButton(
                           key: const Key('sale-camera-switch'),
                           tooltip: _switchTip,
                           color: AppColors.white,
                           iconSize: 28,
                           icon: const Icon(Icons.cameraswitch_outlined),
-                          onPressed: _ready && !_shooting ? _switch : null,
+                          onPressed: c != null && !_camera.shooting
+                              ? _camera.switchCamera
+                              : null,
                         )
                       : null,
                 ),

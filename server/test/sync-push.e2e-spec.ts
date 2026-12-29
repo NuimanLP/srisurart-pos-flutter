@@ -1142,6 +1142,7 @@ describe('POST /sync/push (e2e)', () => {
                 total: '85.00',
                 refundMethod: 'เงินสด',
                 stockRestored: [{ id: testId('p1'), stock: 43 }],
+                creditNotDeducted: '0.00',
               },
             },
           ],
@@ -1438,6 +1439,7 @@ describe('POST /sync/push (e2e)', () => {
                 status: 'voided',
                 voidReason: 'ลูกค้าขอยกเลิกและเปลี่ยนสินค้า',
                 stockRestored: [{ productId: testId('p1'), stock: 50 }],
+                creditNotDeducted: '0.00',
               },
             },
           ],
@@ -1513,6 +1515,7 @@ describe('POST /sync/push (e2e)', () => {
           status: 'voided',
           voidReason: 'ผิดบิลในกะเดียวกัน',
           stockRestored: [{ productId: testId('p1'), stock: 50 }],
+          creditNotDeducted: '0.00',
         },
       });
 

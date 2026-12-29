@@ -1,16 +1,18 @@
 <#
-External watchdog for mob04 (runs on a Windows PC, PowerShell 5.1). Gatus runs ON mob04 and
-cannot report mob04 being fully down; this can. See docs/Backend_design/07_CICD_DEPLOY.md 10.5.
+External watchdog for one host (runs on a Windows PC, PowerShell 5.1): mob04, or with -Name pi5 the
+shop's Pi. Gatus and Grafana run ON the host and cannot report it being fully down; this can. See docs/Backend_design/07_CICD_DEPLOY.md 10.5.
 
 Every run: GET <Url> (default https://172.30.58.20/health/ready), 10 s timeout.
  - 2nd consecutive failure  -> ONE Discord message "down since <time>"
  - first success after that -> ONE Discord message "back"
- - if discord.com is unreachable too, the PC is offline: not counted as a mob04 failure.
+ - if discord.com is unreachable too, the PC is offline: not counted as a failure of the host.
 Also, off-VM backup freshness (covers the pull task not running at all): newest pos_backup_<ts>.sql.gz under
 backups\mob04\*\ by the <ts> in its name older than -BackupStaleHours -> ONE message; ONE on recovery. Not checked in
-the first 30 min after boot (the pull task catches up a missed start then).
+the first 30 min after boot (the pull task catches up a missed start then). -BackupStaleHours 0 = not checked (the
+Pi's backups go to Drive, not through this PC).
 Missing bin\pos-ca.crt -> ERROR in the log + ONE Discord message (the task runs under conhost --headless, so an exit
 code alone is silent).
+-Name other than mob04 has its own files: bin\pos-ca-<Name>.crt, logs\watchdog-<Name>.log, state\watchdog-<Name>.json.
 Paths under -OpsRoot (layout: pc-ops-layout.ps1): secrets\webhook.txt, bin\pos-ca.crt, logs\watchdog.log,
 state\watchdog.json, backups\mob04\. Default root: $env:SRISURART_OPS_ROOT (the installers set it for the user), else
 D:\Beestation\Sri_POS\ops; the installer also passes the root in the task arguments.
@@ -19,6 +21,7 @@ TLS: private CA. A cert is accepted only if its chain is built with bin\pos-ca.c
 at that exact CA (thumbprint match). Certificate checks are never disabled.
 #>
 param(
+    [ValidatePattern('^[a-z0-9]+$')][string]$Name = 'mob04',
     [string]$Url = 'https://172.30.58.20/health/ready',
     [string]$OpsRoot = $(if ($env:SRISURART_OPS_ROOT) { $env:SRISURART_OPS_ROOT } else { 'D:\Beestation\Sri_POS\ops' }),
     [int]$TimeoutSec = 10,
@@ -26,10 +29,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$log = Join-Path $OpsRoot 'logs\watchdog.log'
-$stateFile = Join-Path $OpsRoot 'state\watchdog.json'
+$sfx = if ($Name -eq 'mob04') { '' } else { "-$Name" }
+$log = Join-Path $OpsRoot "logs\watchdog$sfx.log"
+$stateFile = Join-Path $OpsRoot "state\watchdog$sfx.json"
 $hookFile = Join-Path $OpsRoot 'secrets\webhook.txt'
-$caFile = Join-Path $OpsRoot 'bin\pos-ca.crt'
+$caFile = Join-Path $OpsRoot "bin\pos-ca$sfx.crt"
 
 function Log([string]$m) {
     try {
@@ -57,7 +61,7 @@ if (Test-Path $stateFile) {
     try {
         $j = Get-Content $stateFile -Raw | ConvertFrom-Json
         $st = @{ fails = [int]$j.fails; announced = [bool]$j.announced; since = $j.since; cfgAnnounced = [bool]$j.cfgAnnounced; bakAnnounced = [bool]$j.bakAnnounced }
-    } catch { Log 'WARN watchdog.json unreadable, reset' }
+    } catch { Log 'WARN state file unreadable, reset' }
 }
 function Save-State { $st | ConvertTo-Json -Compress | Set-Content -Path $stateFile -Encoding UTF8 }
 
@@ -72,7 +76,7 @@ function Announce-Once([string]$key, [bool]$bad, [string]$badMsg, [string]$okMsg
 
 # --- off-VM backup freshness (independent of mob04 being reachable) ---
 $upMin = ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalMinutes
-if ($upMin -ge 30) {
+if ($BackupStaleHours -gt 0 -and $upMin -ge 30) {
     $newestTs = Get-ChildItem -Path (Join-Path $OpsRoot 'backups\mob04\*\pos_backup_*.sql.gz') -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '^pos_backup_(\d{8}_\d{6}Z)\.sql\.gz$' } | ForEach-Object { $Matches[1] } | Sort-Object | Select-Object -Last 1
     $bakAgeH = if ($newestTs) {
@@ -88,10 +92,10 @@ if ($upMin -ge 30) {
 
 if (-not (Test-Path $caFile)) {
     Log "ERROR $caFile missing"
-    Announce-Once 'cfgAnnounced' $true ([char]::ConvertFromUtf32(0x1F534) + " mob04 watchdog cannot run: $caFile missing (from $env:COMPUTERNAME)") ''
+    Announce-Once 'cfgAnnounced' $true ([char]::ConvertFromUtf32(0x1F534) + " $Name watchdog cannot run: $caFile missing (from $env:COMPUTERNAME)") ''
     Save-State; exit 1
 }
-Announce-Once 'cfgAnnounced' $false '' ([char]::ConvertFromUtf32(0x2705) + ' mob04 watchdog config OK again')
+Announce-Once 'cfgAnnounced' $false '' ([char]::ConvertFromUtf32(0x2705) + " $Name watchdog config OK again")
 
 Add-Type -TypeDefinition @'
 using System;
@@ -120,7 +124,7 @@ public static class PinnedCa {
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 [Net.ServicePointManager]::ServerCertificateValidationCallback = [PinnedCa]::Callback
 
-function Test-Mob04 {
+function Test-Target {
     try {
         $r = [Net.HttpWebRequest]::Create($Url)
         $r.Timeout = $TimeoutSec * 1000; $r.ReadWriteTimeout = $TimeoutSec * 1000; $r.Proxy = $null
@@ -141,11 +145,11 @@ function Test-Internet {
     } catch { return $false }
 }
 
-$res = Test-Mob04
+$res = Test-Target
 if ($res.ok) {
     Log "OK $($res.why)"
     if ($st.announced) {
-        if (Send-Discord ([char]::ConvertFromUtf32(0x2705) + ' mob04 back')) { Log 'INFO recovery announced'; $st.fails = 0; $st.announced = $false; $st.since = $null }
+        if (Send-Discord ([char]::ConvertFromUtf32(0x2705) + " $Name back")) { Log 'INFO recovery announced'; $st.fails = 0; $st.announced = $false; $st.since = $null }
     } else { $st.fails = 0; $st.announced = $false; $st.since = $null }
 } elseif (-not (Test-Internet)) {
     Log "SKIP $($res.why) - discord.com unreachable too (this PC is offline); not counted"
@@ -154,7 +158,7 @@ if ($res.ok) {
     if (-not $st.since) { $st.since = (Get-Date -Format 's') }
     Log "FAIL $($res.why) (consecutive: $($st.fails))"
     if ($st.fails -ge 2 -and -not $st.announced) {
-        $msg = [char]::ConvertFromUtf32(0x1F534) + " mob04 /health/ready unreachable since $($st.since) (from $env:COMPUTERNAME)"
+        $msg = [char]::ConvertFromUtf32(0x1F534) + " $Name /health/ready unreachable since $($st.since) (from $env:COMPUTERNAME)"
         if (Send-Discord $msg) { $st.announced = $true; Log 'INFO down announced' }
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy-rehearsal.sh — the way a release reaches the shop, end to end, on a throwaway machine:
 #
-#   1. deploy the release that is live now (`:main` on GHCR, with ITS OWN playbook and compose files)
+#   1. deploy the newest release of main that has its images on GHCR, with ITS OWN playbook and compose files
 #   2. upgrade it to this checkout                       → its data is still there, and it sells
 #   3. deploy a release that is healthy but broken       → refused by the smoke test, rolled back by
 #      (login answers 500, worker crash-loops)             itself, the data untouched, and it sells
@@ -17,7 +17,7 @@
 # 🔴 Destroys /opt/pos and every srisurart-pos volume of the machine it runs on. It refuses to start
 # unless REHEARSAL_THROWAWAY_HOST=yes and neither exists yet.
 #
-# Needs: root, docker + compose, ansible-core, git, curl, openssl, python3, port 80/443 free, and the
+# Needs: root, systemd, docker + compose, ansible-core, git, curl, jq, openssl, python3, 127.0.0.1:80/443 free, and the
 # full git history. SERVER_IMAGE = an image built from this checkout (built here when unset).
 set -euo pipefail
 
@@ -41,9 +41,18 @@ mkdir -p "$WORK"
 # ── the live release and the two that follow it ───────────────────────────────────────────────────
 step "images and git history"
 pull() { for _ in 1 2 3; do docker pull -q "$1" && return 0; sleep 5; done; die "could not pull $1"; }
-pull "$SERVER:main"
-LIVE=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SERVER:main" | sed -n 's/^GIT_SHA=//p')
-[[ "$LIVE" =~ ^[0-9a-f]{40}$ ]] || die "$SERVER:main names no commit (GIT_SHA='$LIVE')"
+# For some 20 minutes after a merge the head of main has no images yet, and a docs commit never gets any.
+LIVE=
+for sha in $(git -C "$REPO" rev-list --first-parent --max-count 10 origin/main); do
+  if docker manifest inspect "$SERVER:$sha" >/dev/null && docker manifest inspect "$WEB:$sha" >/dev/null; then
+    LIVE="$sha"
+    break
+  fi
+  echo "no server and web image for $sha"
+done
+[[ -n "$LIVE" ]] || die "none of the last 10 commits on main has a server and a web image"
+echo "starting from $(git -C "$REPO" log -1 --format='%H %s' "$LIVE")"
+pull "$SERVER:$LIVE"
 pull "$WEB:$LIVE"
 if [[ -z "${SERVER_IMAGE:-}" ]]; then
   SERVER_IMAGE=rehearsal-server:new
@@ -51,7 +60,6 @@ if [[ -z "${SERVER_IMAGE:-}" ]]; then
 fi
 
 git clone --quiet --bare --no-hardlinks "$REPO" "$WORK/origin.git"
-git -C "$REPO" cat-file -e "$LIVE^{commit}" || die "the live release $LIVE is not in this clone's history"
 git -C "$WORK/origin.git" fetch --quiet "$REPO" "$LIVE"
 git clone --quiet --no-checkout "$WORK/origin.git" "$WORK/tree"
 cd "$WORK/tree"
@@ -76,6 +84,13 @@ DOCKERFILE
 
 # ── the host, as provision.yml and setup-mob04-runner.sh leave it ─────────────────────────────────
 step "host"
+# Some GitHub runners have a proxy of their own on 127.0.0.2:443, and "443:443" asks for port 443 of every
+# address: nginx could not start (seen 2026-12-29). So on this machine "every address" is 127.0.0.1.
+[[ ! -e /etc/docker/daemon.json ]] || cp /etc/docker/daemon.json "$WORK/daemon.json"
+[[ -s "$WORK/daemon.json" ]] || echo '{}' > "$WORK/daemon.json"
+jq '."default-network-opts".bridge."com.docker.network.bridge.host_binding_ipv4" = "127.0.0.1"' \
+  "$WORK/daemon.json" > /etc/docker/daemon.json
+systemctl restart docker
 getent group docker >/dev/null || groupadd docker
 id deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy
 usermod -aG docker deploy
@@ -122,16 +137,9 @@ pos_deploy() { # <auto|manual> <sha> [VAR=value ...]; the log is $WORK/deploy.lo
 must_deploy() {
   local rc=0
   pos_deploy "$@" || rc=$?
-  # Seen once in seven runs (2026-12-29): port 443 of a fresh runner was taken before our first nginx
-  # started. That is the machine, not the release, so only this message gets a second try; a release
-  # that binds a port twice fails that one too.
   if [[ "$rc" != 0 ]] && grep -q 'address already in use' "$WORK/deploy.log"; then
-    echo "::warning::a port of this machine is taken, trying once more. Who has it:"
+    echo "who has the port:"
     ss -ltnp '( sport = :80 or sport = :443 )'
-    docker ps -a --format '{{.Names}} {{.Status}} {{.Ports}}'
-    sleep 30
-    rc=0
-    pos_deploy "$@" || rc=$?
   fi
   [[ "$rc" == 0 ]] || { tail -n 80 "$WORK/deploy.log"; die "deploying $2 failed"; }
   [[ "$(cat "$APP/.current_sha")" == "$2" ]] || { tail -n 80 "$WORK/deploy.log"; die ".current_sha is not $2"; }
@@ -191,7 +199,7 @@ shop sell
 # ── 3 ─────────────────────────────────────────────────────────────────────────────────────────────
 step "3. a release that is healthy but broken"
 fingerprint > "$WORK/before"
-if pos_deploy auto "$BROKEN" SMOKE_GIVE_UP_SECONDS=60; then
+if pos_deploy auto "$BROKEN" SMOKE_GIVE_UP_SECONDS=0 SMOKE_PAUSE_SECONDS=5; then # still three rounds
   tail -n 40 "$WORK/deploy.log"
   die "a release with a dead worker and a broken login was accepted"
 fi
