@@ -25,22 +25,24 @@ class AppTheme {
       // Selected chips and segments.
       secondaryContainer: AppColors.navy,
       onSecondaryContainer: AppColors.white,
-      surface: AppColors.surfaceLight,
+      surface: AppColors.sheet,
       onSurface: AppColors.navy,
       onSurfaceVariant: AppTones.light.muted,
-      surfaceContainerLowest: AppColors.white,
-      // Filled fields and side panels sit on the page: not the same cream.
-      surfaceContainerLow: AppColors.surfaceLightAlt,
-      surfaceContainer: AppColors.white,
-      surfaceContainerHigh: AppColors.surfaceLightAlt,
-      surfaceContainerHighest: AppColors.surfaceLightStrong,
+      outline: AppColors.steelBlue,
+      outlineVariant: AppColors.gray200,
+      surfaceContainerLowest: AppColors.sheet,
+      // A filled block inside a sheet.
+      surfaceContainerLow: AppColors.gray100,
+      surfaceContainer: AppColors.sheet,
+      surfaceContainerHigh: AppColors.sheet, // dialogs
+      surfaceContainerHighest: AppColors.gray100,
       error: AppTones.light.danger,
       onError: AppColors.white,
     );
     return _base(
       scheme,
       AppTones.light,
-    ).copyWith(scaffoldBackgroundColor: AppColors.offWhite);
+    ).copyWith(scaffoldBackgroundColor: AppColors.page);
   }
 
   static ThemeData get dark {
@@ -53,7 +55,13 @@ class AppTheme {
       onSecondary: AppColors.navy,
       secondaryContainer: AppColors.gray300,
       onSecondaryContainer: AppColors.navy,
-      surface: AppColors.surfaceDark,
+      surface: AppColors.sheetDark,
+      outlineVariant: const Color(0xFF2C4E7A),
+      surfaceContainerLowest: AppColors.sheetDark,
+      surfaceContainerLow: AppColors.pageDark,
+      surfaceContainer: AppColors.sheetDark,
+      surfaceContainerHigh: AppColors.sheetDark, // dialogs
+      surfaceContainerHighest: const Color(0xFF1B4070),
       onSurfaceVariant: AppTones.dark.muted,
       error: AppTones.dark.danger,
       onError: AppColors.navyDeep,
@@ -61,7 +69,7 @@ class AppTheme {
     return _base(
       scheme,
       AppTones.dark,
-    ).copyWith(scaffoldBackgroundColor: AppColors.bgDark);
+    ).copyWith(scaffoldBackgroundColor: AppColors.pageDark);
   }
 
   static ThemeData _base(ColorScheme scheme, AppTones tones) {
@@ -94,11 +102,13 @@ class AppTheme {
     );
     // 48 px tall as painted. Standard density because desktop/web defaults to
     // compact, which takes 8 px off a button's minimum size.
-    const button = ButtonStyle(
+    final button = ButtonStyle(
+      shape: _rounded(8),
       minimumSize: WidgetStatePropertyAll(Size(64, 48)),
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.padded,
     );
+    final line = BorderSide(color: scheme.outlineVariant);
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
@@ -120,18 +130,53 @@ class AppTheme {
           foregroundColor: tones.onAction,
           disabledBackgroundColor: tones.disabledFill,
           disabledForegroundColor: tones.muted,
-        ).merge(button),
+        ).copyWith(shape: _rounded(10)).merge(button),
       ),
-      outlinedButtonTheme: const OutlinedButtonThemeData(style: button),
-      textButtonTheme: const TextButtonThemeData(style: button),
-      elevatedButtonTheme: const ElevatedButtonThemeData(style: button),
-      iconButtonTheme: const IconButtonThemeData(
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: button.copyWith(
+          side: const WidgetStatePropertyAll(BorderSide.none),
+          backgroundColor: WidgetStatePropertyAll(tones.quiet),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(style: button),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: button),
+      iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
-          minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+          shape: _rounded(8),
+          minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
           visualDensity: VisualDensity.standard,
           tapTargetSize: MaterialTapTargetSize.padded,
         ),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(shape: _rounded(8)),
+      ),
+      cardTheme: CardThemeData(color: scheme.surface, elevation: 0, shape: _box(10)),
+      dialogTheme: DialogThemeData(shape: _box(10)),
+      chipTheme: ChipThemeData(
+        backgroundColor: scheme.surface,
+        shape: _box(8),
+        side: line,
+      ),
+      dividerColor: scheme.outlineVariant,
+      dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
+      // Every table looks like the products table.
+      dataTableTheme: DataTableThemeData(
+        headingTextStyle: TextStyle(
+          fontFamily: 'Sarabun',
+          fontSize: 15,
+          color: tones.muted,
+        ),
+        headingRowHeight: 40,
+        dataRowMinHeight: 60,
+        dividerThickness: 1,
+      ),
     );
   }
+
+  static RoundedRectangleBorder _box(double radius) =>
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius));
+
+  static WidgetStatePropertyAll<OutlinedBorder> _rounded(double radius) =>
+      WidgetStatePropertyAll(_box(radius));
 }

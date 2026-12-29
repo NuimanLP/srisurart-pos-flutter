@@ -72,7 +72,7 @@ void main() {
 
         expect(find.byType(SyncStatusIndicator), findsOneWidget);
         expect(find.text('ออนไลน์'), findsOneWidget);
-        // Readable on the navy top bar.
+        // Readable on the navy rail.
         final label = tester.widget<Text>(find.text('ออนไลน์')).style!.color!;
         expect(
           (label.computeLuminance() + 0.05) /
@@ -106,13 +106,20 @@ void main() {
         }
 
         expect(find.byType(SyncStatusIndicator), findsOneWidget);
-        expect(find.text('ออฟไลน์ (ขายสำรอง) · ค้าง 2'), findsOneWidget);
+        // A word and the number waiting in the rail; in full after a tap.
+        expect(find.text('ออฟไลน์'), findsOneWidget);
+        expect(find.text('ค้าง 2'), findsOneWidget);
         expect(find.byType(SyncAlertBanner), findsWidgets);
         expect(
           find.text(
               'ออฟไลน์ (ขายสำรอง) — ระบบจะบันทึกรายการขายในเครื่อง และส่งข้อมูลไปยังเซิร์ฟเวอร์โดยอัตโนมัติเมื่อเชื่อมต่ออินเทอร์เน็ต'),
           findsOneWidget,
         );
+        await tester.tap(find.byType(SyncStatusIndicator));
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(find.text('ออฟไลน์ (ขายสำรอง) · ค้าง 2'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         for (var i = 0; i < 5; i++) {
@@ -135,7 +142,9 @@ void main() {
         }
 
         expect(find.byType(SyncStatusIndicator), findsOneWidget);
-        expect(find.text('กำลังส่งข้อมูล... (5)'), findsOneWidget);
+        expect(find.text('กำลังส่ง'), findsOneWidget);
+        expect(find.text('ค้าง 5'), findsOneWidget);
+        expect(find.bySemanticsLabel('กำลังส่งข้อมูล... (5)'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         for (var i = 0; i < 5; i++) {
@@ -146,7 +155,8 @@ void main() {
     });
 
     testWidgets(
-        'renders รอตรวจสอบ badge and banner when needsOwner > 0 and navigates on tap',
+        'counts on ร้านวันนี้ and shows a banner when needsOwner > 0, and the banner '
+        'opens the list',
         (tester) async {
       await tester.runAsync(() async {
         fakeSyncFacade.emitStatus(SyncStatus.online);
@@ -168,15 +178,15 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
 
-        expect(find.text('รอตรวจสอบ (1)'), findsOneWidget);
         expect(
-          find.text(
-              'มีรายการรอเจ้าของร้านตรวจสอบ (1 รายการ) — กดที่นี่เพื่อเข้าหน้าตรวจรายการ'),
+          find.descendant(of: find.byType(Badge), matching: find.text('1')),
           findsOneWidget,
         );
-
-        // Tap the badge in TopBar to navigate to OwnerReviewScreen
-        await tester.tap(find.text('รอตรวจสอบ (1)'));
+        final banner = find.text(
+          'มีรายการรอเจ้าของร้านตรวจสอบ (1 รายการ) — กดที่นี่เพื่อเข้าหน้าตรวจรายการ',
+        );
+        expect(banner, findsOneWidget);
+        await tester.tap(banner);
         for (var i = 0; i < 10; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
           await tester.pump(const Duration(milliseconds: 50));

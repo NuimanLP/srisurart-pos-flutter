@@ -4,7 +4,9 @@
 // payment step covers the pane.
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
 import '../../core/utils/product_image.dart';
@@ -14,6 +16,7 @@ import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
 import 'checkout_product_card.dart';
 import 'instant_keyboard_inset.dart';
+import 'page_controls.dart';
 
 /// The category chip that filters nothing.
 const allCategories = 'ทั้งหมด';
@@ -157,7 +160,7 @@ class CheckoutProductPane extends StatelessWidget {
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,
     );
-    return SizedBox(
+    final row = SizedBox(
       height: 52,
       child: ListView(
         scrollDirection: Axis.horizontal,
@@ -185,6 +188,20 @@ class CheckoutProductPane extends StatelessWidget {
           for (final c in categories) ...[const SizedBox(width: 8), chip(c)],
         ],
       ),
+    );
+    return Row(
+      children: [
+        Expanded(child: row),
+        // Not at the end of the scrolling row, where nobody would find it.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: PageChip(
+            key: const Key('checkout-vehicle-search'),
+            onTap: () => context.go(AppRoutes.vehicleSearch),
+            child: const Text('ค้นหารุ่น'),
+          ),
+        ),
+      ],
     );
   }
 

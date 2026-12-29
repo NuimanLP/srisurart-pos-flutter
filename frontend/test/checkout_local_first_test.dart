@@ -31,6 +31,7 @@ import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 
 import 'pull_sync_test.dart' show InMemoryTokenStorage;
 import 'support/checkout_actions.dart';
+import 'support/real_fonts.dart';
 
 const _t0 = '2026-09-20T10:00:00.000Z';
 const perPage = 200;
@@ -58,7 +59,8 @@ Map<String, dynamic> _wire(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
+  setUpAll(() async {
+    await loadRealFonts(); // how many chips fit the row
     SharedPreferences.setMockInitialValues({});
     GoogleFonts.config.allowRuntimeFetching = false;
     lowStockShownThisSession = true;
