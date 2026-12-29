@@ -259,6 +259,17 @@ PC `main` = GitHub `main` = Pi = `6b5d9f2df2955b292dba175ef6b073a28034a2a6` (#94
 
 **Cleaned up:** 43 branches on GitHub and this work's own branches, worktrees and containers on the PC; every SHA is in `ops/branches-deleted-2026-12-26.txt` on the PC. Older worktrees and branches that this work did not make are left alone.
 
+### 2026-12-30 07:00 `mob04` is out
+
+The owner asked why Discord shows several bots, then to take `mob04` out.
+
+- Two senders: Grafana on the Pi (one block per API instance; the 23:17 "Resolved" was our two restarts at 23:01 and 23:05) and the watchdog on the PC, which still watched `mob04`.
+- PC: "Srisurart pi5 watchdog" installed, two runs OK. "Srisurart mob04 watchdog" and "Srisurart mob04 backup pull" disabled, not deleted; 60 backup sets kept.
+- GitHub: the `mob04` job and the `target` input are gone from `deploy.yml`; the APK default is the Pi.
+- The Pi has nothing that names `mob04` (timers, Gatus and Prometheus settings checked).
+- Left for the owner: remove `mob04-pos` in Tailscale, the offline runner `mob04-demo` and the environment `demo` on GitHub.
+- iPad "server connection error": Tailscale on the iPad was off (last seen 25 days before); no request from it had reached the Pi.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
