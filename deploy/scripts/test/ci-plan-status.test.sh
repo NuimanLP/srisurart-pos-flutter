@@ -19,7 +19,7 @@ is() { # <server jobs> <flutter jobs> <path>...
   local s="$1" f="$2"; shift 2
   verdict "$*" "$s | $f" "$(printf '%s\n' "$@" | light server) | $(printf '%s\n' "$@" | light flutter)"
 }
-EVERY_S="lint audit unit ci-guards integration nginx-check deploy-rehearsal build-image"
+EVERY_S="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image"
 EVERY_F="analyze test coverage deps-audit codegen-check build-web"
 SERVER="lint unit integration" CLIENT="analyze test"
 is "$EVERY_S" "$EVERY_F" new-folder/anything.txt
@@ -33,7 +33,7 @@ is none "$CLIENT build-web" frontend/web/sw.js
 is ci-guards "$EVERY_F" .github/workflows/flutter.yml
 is "$EVERY_S" none .github/workflows/server.yml
 is "$SERVER" none server/src/sales/sales.service.ts
-is "lint unit ci-guards integration" none server/src/db/migrations/1788652800099-new.ts
+is "lint unit ci-guards integration schema-rollback" none server/src/db/migrations/1788652800099-new.ts
 is "lint audit unit integration deploy-rehearsal build-image" none server/Dockerfile
 is "ci-guards nginx-check deploy-rehearsal" none deploy/scripts/restore-db.sh
 is "ci-guards deploy-rehearsal" none deploy/ansible/deploy.yml
@@ -59,7 +59,7 @@ reads flutter test frontend "['\"]\.\./(docs|deploy|server)/[^'\"]+" 'frontend/t
 reads flutter build-web frontend "\.\./deploy/[A-Za-z0-9_./-]+" .github/workflows/flutter.yml
 reads server "unit integration" server/test "['\"\`]\.\./\.\./(docs|deploy|frontend)/[^'\"\`]+" 'server/test/*.ts'
 reads server "unit integration" server/src/x "['\"\`]\.\./\.\./\.\./(docs|deploy|frontend)/[^'\"\`]+" 'server/src/*.ts'
-reads server "ci-guards nginx-check" . "deploy/scripts/[A-Za-z0-9_./-]+\.sh" .github/workflows/server.yml
+reads server "ci-guards nginx-check schema-rollback" . "deploy/scripts/[A-Za-z0-9_./-]+\.sh" .github/workflows/server.yml
 [[ "$checked" -ge 15 ]] || { echo "FAIL - only $checked references found, the patterns no longer match"; fails=$((fails + 1)); }
 echo "ok   - $checked files read across folders checked"
 

@@ -20,7 +20,7 @@ workflow="$1"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 out="${GITHUB_OUTPUT:-/dev/stdout}"
 case "$workflow" in
-  server) ALL="lint audit unit ci-guards integration nginx-check deploy-rehearsal build-image publish-image" ;;
+  server) ALL="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image publish-image" ;;
   flutter) ALL="analyze test coverage deps-audit codegen-check build-web" ;;
   *) echo "usage: ci-plan.sh <server|flutter>"; exit 2 ;;
 esac
@@ -33,7 +33,7 @@ need() { local job; for job in "$@"; do plan[$job]=1; done; }
 light_jobs() {
   local f seen=0
   local server="lint unit integration" client="analyze test"
-  local every_server="lint audit unit ci-guards integration nginx-check deploy-rehearsal build-image"
+  local every_server="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image"
   local every_client="analyze test coverage deps-audit codegen-check build-web"
   # shellcheck disable=SC2086 # lists of job names, meant to split
   while IFS= read -r f; do
@@ -57,7 +57,7 @@ light_jobs() {
       deploy/web.Dockerfile) need $client build-web audit ;;
 
       # ── the server ──────────────────────────────────────────────────────────────────────────────
-      server/src/db/migrations/*) need $server ci-guards ;;
+      server/src/db/migrations/*) need $server ci-guards schema-rollback ;;
       server/package.json | server/pnpm-lock.yaml) need $server audit ;;
       server/Dockerfile | server/.dockerignore) need $server audit deploy-rehearsal build-image ;;
       server/docker-compose.yml | server/docker/*)
@@ -67,6 +67,7 @@ light_jobs() {
       # ── deploy and monitoring ───────────────────────────────────────────────────────────────────
       deploy/scripts/pos-deploy.sh | deploy/scripts/post-deploy-smoke.sh | deploy/scripts/backup-db.sh | \
         deploy/scripts/restore-db.sh | deploy/scripts/test/deploy-rehearsal.*) need ci-guards nginx-check deploy-rehearsal ;;
+      deploy/scripts/test/old-code-new-schema.sh) need ci-guards schema-rollback ;;
       deploy/scripts/*) need ci-guards nginx-check ;;
       deploy/ansible/* | deploy/compose/vm.override.yml) need ci-guards deploy-rehearsal ;;
       # `unit` reads the alert rules (server/src/metrics/alert-rules.spec.ts).
@@ -75,7 +76,7 @@ light_jobs() {
 
       # ── the workflows themselves ────────────────────────────────────────────────────────────────
       .github/workflows/server.yml) need $every_server ;;
-      .github/workflows/deploy.yml | .github/workflows/android-apk.yml | .github/actionlint.yaml | \
+      .github/workflows/deploy.yml | .github/workflows/android-apk.yml | .github/workflows/weekly.yml | .github/actionlint.yaml | \
         .github/dependabot.yml) need ci-guards ;;
 
       *)

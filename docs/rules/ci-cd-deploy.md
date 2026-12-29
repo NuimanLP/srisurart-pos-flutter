@@ -87,9 +87,13 @@
   gitleaks allowlists, is read from the PR **base**; a `.semgrepignore` anywhere but the root fails the
   job (Semgrep honours nested ones, so a PR could hide its own code); the marker check is
   case-insensitive and also catches the short form Semgrep accepts. Never put `${{ github.ref }}` (or other
-  `github.*` user-controlled context) inside `run:` — use `$GITHUB_REF` / an `env:` entry. Every
-  third-party action is pinned by commit SHA with a `# vX` comment (trivy binary via `version:`);
+  `github.*` user-controlled context) inside `run:` — use `$GITHUB_REF` / an `env:` entry. **Every action, also
+  `actions/*`, is pinned by commit SHA** with a `# vX.Y.Z` comment (trivy binary via `version:`);
   bump = `gh api repos/<o>/<r>/commits/<tag> --jq .sha`, version ≥ 2 weeks old.
+- **zizmor over `.github` (2026-12-29, `ci-guards`, offline)** keeps it that way, and refuses a checkout that leaves its token behind, an
+  expression inside `run:` and dangerous triggers. Wrong finding: `# zizmor: ignore[rule]` in place, with the reason; no config file that
+  switches a rule off. **Who tells us that a pinned action is bad?** Not Dependabot (no alerts for a SHA pin): `weekly.yml` asks
+  the advisories online every Sunday and compares each pin with its tag. Red there = bump by hand, all places at once.
 - In Actions expressions `0` is falsy: `cond && 0 || 1` is always `1` — use strings (`'0'`). This silently disabled the docs-only push skip until it was fixed (2026-10-01).
 - **Quality gates (2026-10-03, PRs #579/#581/#582 — table in `07_CICD_DEPLOY.md §2c`):**
   a UI write that can fail silently gets a surfacing catch — never an `_allowlist` entry
@@ -98,6 +102,12 @@
   migration is never edited — add a new one. 🔴 Two PRs green alone can be red
   together: #579 + #580 merged 29 s apart turned Flutter CI on `main` red (`2411ebf`,
   `a8a8080`) until #582 — after a gate lands, rebase open PRs before merging.
+- **Migrations must be additive: job `schema-rollback` (2026-12-29).** There are no down-migrations, so a rollback runs the old code on the
+  new schema. When migrations differ from the live release, `old-code-new-schema.sh` migrates with this commit and runs the end-to-end tests
+  **of `main`, with `main`'s code**. Red = do it in two releases (add now, remove later). On purpose: move `ROLLBACK_FLOOR` past the live
+  release, reinstall `pos-deploy` on the hosts; the check then stands aside. On `develop` such a pull request needs an admin merge.
+- **Web size budget (2026-12-29, `frontend/tool/web_budget.mjs`):** first visit, `main.dart.js`, icon font, and every file the service worker
+  precaches must exist. Raise a number in the pull request that needs it, with the reason. No budget on milliseconds: runners differ.
 - **IaC lint + web image scans (2026-10-13, released in `main` `21ad935` via PR #727):** `ci-guards` runs
   **ansible-lint** (`deploy/ansible/.ansible-lint`: profile `production`, offline; hash-pinned
   `deploy/ansible/lint-requirements.txt` on CPython 3.12 pinned by `actions/setup-python` + sha256-checked `ansible.posix`;
