@@ -27,6 +27,7 @@ import { ProductImageKey1788652805100 } from './migrations/1788652805100-Product
 import { SalePhotos1788652805200 } from './migrations/1788652805200-SalePhotos.js';
 import { RefreshFamilies1788652805300 } from './migrations/1788652805300-RefreshFamilies.js';
 import { ReviewItemProductCreated1788652805400 } from './migrations/1788652805400-ReviewItemProductCreated.js';
+import { QaProbe1788652805500 } from './migrations/1788652805500-QaProbe';
 
 /** Static list — no glob, so it survives the dist/ build unchanged. Append new migrations here. */
 export const MIGRATIONS = [
@@ -58,6 +59,7 @@ export const MIGRATIONS = [
   SalePhotos1788652805200,
   RefreshFamilies1788652805300,
   ReviewItemProductCreated1788652805400,
+  QaProbe1788652805500,
 ];
 
 /**
