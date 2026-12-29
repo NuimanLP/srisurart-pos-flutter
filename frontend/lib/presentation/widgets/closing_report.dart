@@ -58,6 +58,9 @@ class _ClosingData {
   /// bills, payment rows, top items and profit.
   final NetSales net;
 
+  /// The day's five best sellers, by the name the shop reads.
+  final List<({String name, int qty, double revenue})> topItems;
+
   /// The drawer check — [ShiftsRepository.drawerCash], the same number the
   /// cash-drawer screen shows and its cash-out refusal checks (by shift).
   final DrawerCash cash;
@@ -72,6 +75,7 @@ class _ClosingData {
   final List<QrAccountRow> qrAccounts;
   const _ClosingData({
     required this.net,
+    required this.topItems,
     required this.cash,
     required this.qrAccounts,
     required this.drawerToday,
@@ -212,8 +216,21 @@ Future<_ClosingData> _loadClosingData(BuildContext context) async {
       : DrawerCash.empty;
 
   final net = NetSales.of(lites.sales, lites.returns, settings.taxRate);
+  // Bills store the English name, empty for a Thai-only part.
+  final thaiName = {
+    for (final p in products)
+      if (p.nameTH.isNotEmpty) p.partNo: p.nameTH,
+  };
   return _ClosingData(
     net: net,
+    topItems: [
+      for (final t in net.topItems.take(5))
+        (
+          name: thaiName[t.partNo] ?? (t.name.isEmpty ? t.partNo : t.name),
+          qty: t.qty,
+          revenue: t.revenue,
+        ),
+    ],
     cash: cash,
     qrAccounts: qrAccountRows(net.qrByAccount, accounts),
     drawerToday: drawerToday,
@@ -259,8 +276,6 @@ class _ClosingReportState extends State<ClosingReport> {
   }
 
   // ── Closing math (ports ClosingReport.jsx, net of credit notes) ─────────
-  List<TopItem> _topItems(_ClosingData d) => d.net.topItems.take(5).toList();
-
   double _cashExpected(_ClosingData d) => d.cash.expected;
 
   double _cashActual() => double.tryParse(_cashCtl.text) ?? 0;
@@ -300,7 +315,7 @@ class _ClosingReportState extends State<ClosingReport> {
     final credit = d.net.credit;
     final profitResult = d.net.profit;
     final grossProfit = profitResult.profit;
-    final topItems = _topItems(d);
+    final topItems = d.topItems;
     final cashExpected = _cashExpected(d);
     final cashActual = _cashActual();
     final diff = cashActual - cashExpected;
@@ -579,7 +594,7 @@ class _ClosingReportState extends State<ClosingReport> {
     final profitResult = d.net.profit;
     final grossProfit = profitResult.profit;
     final profitDisclosure = costDisclosureLines(profitResult);
-    final topItems = _topItems(d);
+    final topItems = d.topItems;
     final cashExpected = _cashExpected(d);
     final cashActual = _cashActual();
     final diff = cashActual - cashExpected;
