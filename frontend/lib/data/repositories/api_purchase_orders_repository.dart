@@ -216,8 +216,9 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
     ])..where(db.poItems.poId.equals(id)))
         .map((r) => r.readTable(db.products).id)
         .get();
-    final figures =
-        await ReplyFigures.before(db, products: parts, again: attempt.again);
+    // One left out is pulled by the screen, which reads the products next.
+    final figures = attempt.figures ??=
+        await ReplyFigures.before(db, products: parts);
     final Object? res;
     try {
       res = await apiClient.post('/api/v1/purchase-orders/$id/receive', headers: attempt.headers);

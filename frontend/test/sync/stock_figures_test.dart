@@ -31,6 +31,7 @@ void main() {
   late ApiProductsRepository products;
   late ApiCustomersRepository customers;
   late ApiMechanicsRepository mechanics;
+  late ApiSalesRepository Function(AppDatabase) salesOf;
   late ApiSalesRepository sales;
   late ApiReturnsRepository returns;
   late ApiPurchaseOrdersRepository orders;
@@ -66,14 +67,20 @@ void main() {
       httpClient: wire,
       autoStartHealthProbe: false,
       docNumberService: numbers,
+      onPull: () => Future.wait([
+        products.syncFromServer(),
+        customers.syncFromServer(),
+        mechanics.syncFromServer(),
+      ]), // as repository_providers
     );
     products = ApiProductsRepository(db, api);
     customers = ApiCustomersRepository(db, api, syncService: sync);
     mechanics = ApiMechanicsRepository(db, api, syncService: sync);
-    sales = ApiSalesRepository(
+    salesOf = (db) => ApiSalesRepository(
       api: api, db: db, drift: SalesRepository(db), syncService: sync,
       docNumberService: numbers,
     );
+    sales = salesOf(db);
     returns = ApiReturnsRepository(
       api: api, db: db, drift: ReturnsRepository(db), syncService: sync,
       docNumberService: numbers,
@@ -119,8 +126,8 @@ void main() {
     db.products,
   )..where((t) => t.id.equals('p1'))).getSingle()).stock;
 
-  SaleInput bill([int qty = 1]) => SaleInput(
-    id: 'sale-1',
+  SaleInput bill([int qty = 1, String id = 'sale-1']) => SaleInput(
+    id: id,
     items: [SaleLineInput(productId: 'p1', name: 'p1', qty: qty, price: 100)],
     subtotal: 100.0 * qty,
     discount: 0,
@@ -275,7 +282,10 @@ void main() {
       final p = await (db.select(
         db.products,
       )..where((t) => t.id.equals('p1'))).getSingle();
-      return [p.stock, p.cost, p.price, c.points, c.totalSpend, m.creditBalance, m.totalSales];
+      return [
+        p.stock, p.cost, p.price, c.points, c.totalSpend, m.creditBalance,
+        m.totalSales, '${c.phone} ${m.phone}',
+      ];
     }
 
     List<Object> serverFigures() {
@@ -286,6 +296,7 @@ void main() {
         baht(server.products['p1']!['cost']),
         baht(server.products['p1']!['price']), c['points'] as int,
         baht(c['totalSpend']), baht(m['creditBalance']), baht(m['totalSales']),
+        '${c['phone']} ${m['phone']}',
       ];
     }
 
@@ -295,17 +306,20 @@ void main() {
       items: [ReturnLineInput(productId: 'p1', name: 'p1', qty: 1, price: 100)],
     );
 
-    test('a bill sent again is answered as the first time', () async {
-      net = (req) async => req.url.path.endsWith('/settle')
-          ? http.Response('', 503)
-          : await commitThen504(req);
-      await expectLater(sales.saveSale(bill()), throwsA(anything));
-      net = null;
-      await soldElsewhere();
-      await sales.resendUnclearSale('sale-1');
-      expect(await figures(), serverFigures());
-      expect(await db.select(db.sales).get(), hasLength(1));
-    });
+    for (final page in ['the same page', 'the page after a refresh']) {
+      test('a bill sent again by $page is answered as the first time', () async {
+        net = (req) async => req.url.path.endsWith('/settle')
+            ? http.Response('', 503)
+            : await commitThen504(req);
+        await expectLater(sales.saveSale(bill()), throwsA(anything));
+        net = null;
+        await soldElsewhere();
+        if (page != 'the same page') sales = salesOf(db);
+        await sales.resendUnclearSale('sale-1');
+        expect(await figures(), serverFigures());
+        expect(await db.select(db.sales).get(), hasLength(1));
+      });
+    }
 
     test('a refund sent again is answered as the first time', () async {
       await sales.saveSale(bill(3));
@@ -358,6 +372,58 @@ void main() {
         expect(await figures(), serverFigures());
       });
     }
+    // The clerk reads the figure after ลองอีกครั้ง: an old one is counted again.
+    final retries = {
+      ...others,
+      'a bill': () => sales.resendUnclearSale('sale-2'),
+      'a refund': () => returns.createReturn(back),
+    };
+    for (final MapEntry(key: what, value: run) in retries.entries) {
+      /// The first press: [post] is what the network does with it.
+      Future<void> firstPress(
+        Future<http.Response> Function(http.Request) post,
+      ) async {
+        await sales.saveSale(bill(3));
+        net = (req) async => req.url.path.endsWith('/settle')
+            ? http.Response('', 503)
+            : await post(req);
+        await expectLater(
+          what == 'a bill' ? sales.saveSale(bill(1, 'sale-2')) : run(),
+          throwsA(anything),
+        );
+      }
+
+      test('$what sent again, and no pull gets through', () async {
+        await firstPress(commitThen504);
+        net = (req) async =>
+            req.method == 'GET' ? await gone(req) : server.handle(req);
+        await run();
+        expect(await figures(), serverFigures());
+      });
+
+      test('the first press of $what was lost, and a pull came since', () async {
+        await firstPress((_) async => http.Response('', 504));
+        net = null;
+        await soldElsewhere();
+        await run();
+        await pumpEventQueue(); // bill, refund: the pull is not waited for
+        if (what == 'a delivery') await products.getAll(); // the screen does
+        expect(await figures(), serverFigures());
+      });
+
+      test('$what is saved although the pull after it fails', () async {
+        await firstPress((_) async => http.Response('', 504));
+        net = null;
+        await soldElsewhere();
+        net = (req) async =>
+            req.method == 'GET' ? await gone(req) : server.handle(req);
+        await run();
+        net = null;
+        await sync.pull(); // the next one
+        expect(await figures(), serverFigures());
+      });
+    }
+
     others.addAll({
       'a new price': () =>
           products.update('p1', const ProductsCompanion(price: Value(120))),
@@ -443,16 +509,16 @@ void main() {
 
     test('nothing in between: the answer is taken at once', () async {
       await sales.saveSale(bill(3));
-      expect(await figures(), [7, 60.0, 100.0, 30, 300.0, 300.0, 300.0]);
+      expect(await figures(), [7, 60.0, 100.0, 30, 300.0, 300.0, 300.0, 'null null']);
       await returns.createReturn(back);
-      expect(await figures(), [8, 60.0, 100.0, 20, 200.0, 200.0, 200.0]);
+      expect(await figures(), [8, 60.0, 100.0, 20, 200.0, 200.0, 200.0, 'null null']);
       await products.adjustStock('p1', 2, 'adjustment-in', null);
       await orders.receivePO('po-1');
       await products.update('p1', const ProductsCompanion(price: Value(120)));
       await mechanics.addCreditPayment(
         mechanicId: 'm1', amount: 50, paymentMethod: 'เงินสด',
       );
-      expect(await figures(), [15, 80.0, 120.0, 20, 200.0, 150.0, 200.0]);
+      expect(await figures(), [15, 80.0, 120.0, 20, 200.0, 150.0, 200.0, 'null null']);
     });
   });
 }

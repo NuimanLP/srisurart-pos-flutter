@@ -85,10 +85,12 @@
   one of the same name on each side). A note does not store the points it took, so what notes
   made before that rule left behind stays left behind (at most a point per note).
 - **Stock and running totals in the reply to any write may be older than what is here**: the stored
-  reply of the first press, or one that a pull has overtaken. `ReplyFigures` takes a figure only when the request
-  was sent once and the row has not changed since; otherwise the next pull brings it. An edit's reply is a whole
-  row: like a pull, it leaves alone what an unsent op has counted here. Never compare `updatedAt` for this: it is
-  when a transaction began, and Drift keeps whole seconds.
+  reply of the first press, or one that a pull has overtaken. `ReplyFigures` takes a figure only when the row has
+  not changed since the request was sent for the FIRST time, so keep it with the attempt
+  (`attempt.figures ??= …`). 🔴 A figure that was left out is pulled at once (`withheld`): a clerk who sees
+  "saved" with the old stock does it again. That pull never turns the write into an error. An edit's reply is a
+  whole row: like a pull, it leaves alone what an unsent op has counted here. Never compare `updatedAt` for this:
+  it is when a transaction began, and Drift keeps whole seconds.
 - **A queued op is `rejected` only when nothing can make it pass.** `refusedForGood`
   (`server/src/common/unstorable-input.ts`): SQLSTATE classes 22 and 23 but not 23505. 🔴 Everything
   else (deadlock, timeout, lost connection, a bug of ours) stays `retry`: a wrong "final" loses a sale.

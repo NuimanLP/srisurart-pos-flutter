@@ -91,6 +91,10 @@ class ApiCustomersRepository extends CustomersRepository {
   Future<void> syncFromServer({bool forceFull = false}) =>
       _pull.run(() => _pullPages(forceFull), own: forceFull);
 
+  /// After a write whose reply had a figure that was left out ([ReplyFigures]):
+  /// the write is done, so a failure is ignored, as in every pull.
+  Future<void> _pullNow() => _pull.run(() => _pullPages(false), own: true);
+
   Future<void> _pullPages(bool forceFull) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
@@ -412,8 +416,8 @@ class ApiCustomersRepository extends CustomersRepository {
       return;
     }
 
-    final figures =
-        await ReplyFigures.before(db, customer: id, again: attempt.again);
+    final figures = attempt.figures ??=
+        await ReplyFigures.before(db, customer: id);
     try {
       final res = await apiClient.patch(
         '/api/v1/customers/$id',
@@ -429,6 +433,7 @@ class ApiCustomersRepository extends CustomersRepository {
           }
         });
         _pendingUpdates.close(attempt);
+        if (figures.withheld) await _pullNow();
         return;
       }
       // Same as addCustomer: a 2xx that is not a customer is an unknown

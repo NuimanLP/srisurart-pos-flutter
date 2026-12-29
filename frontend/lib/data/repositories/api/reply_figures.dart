@@ -7,10 +7,11 @@
 // transaction began, not the order they ended in, and Drift keeps whole seconds.
 //
 // So the pull decides, whose cursor is the server's own. A figure of a reply is
-// taken only when nothing was written to that row since the request was sent, and
-// the request was sent once. Otherwise it is left out: whatever this write did to
-// the row is either in it by now or has a later `updatedAt` than the cursor, and
-// the next pull brings it.
+// taken only when nothing was written to that row since the request was sent for
+// the first time: then it is newer than what is here, a stored reply too.
+// Otherwise it is left out ([withheld]), and the caller pulls: what this write did
+// to the row is either in it by now or has a later `updatedAt` than the cursor.
+// 🔴 At once: a clerk who sees the old figure under "saved" does it again.
 
 import '../../db/database.dart';
 
@@ -21,16 +22,21 @@ class ReplyFigures {
   final Set<String> _products;
   final String? _customer, _mechanic;
 
-  /// The rows before the request, by id. Null when it had been sent before.
+  /// The rows before the request, by id. Null when that is not known.
   Map<String, Object>? _before;
 
-  /// Call it before the request is sent; [again] when that is not the first time.
+  /// A figure of the reply was left out: what is here may be older than the write.
+  bool get withheld => _withheld;
+  bool _withheld = false;
+
+  /// Call it before the request is sent for the first time, and keep it for the
+  /// next times. [again]: it was sent before, and what was here then is not known.
   static Future<ReplyFigures> before(
     AppDatabase db, {
     Iterable<String> products = const [],
     String? customer,
     String? mechanic,
-    required bool again,
+    bool again = false,
   }) async {
     final it = ReplyFigures._(db, products.toSet(), customer, mechanic);
     if (!again) it._before = await it._rows();
@@ -54,22 +60,26 @@ class ReplyFigures {
 
   /// Whether the reply's figure for the row [id] is to be taken. Call it in the
   /// transaction that writes it.
-  Future<bool> isNewest(String id) async =>
-      _before != null && _before![id] == (await _rows())[id];
+  Future<bool> isNewest(String id) async => _taken(id, await _rows());
+
+  bool _taken(String? id, Map<String, Object> now) {
+    final taken = _before != null && _before![id] == now[id];
+    if (!taken) _withheld = true;
+    return taken;
+  }
 
   /// [reply] of a sale or refund without the figures that may not be the newest.
   /// Call it in the transaction that writes them.
   Future<Map<String, dynamic>> newestOf(Map<String, dynamic> reply) async {
     final now = await _rows();
-    bool taken(Object? id) => _before != null && _before![id] == now[id];
     return {
       ...reply,
       'products': [
         for (final p in reply['products'] as List? ?? const [])
-          if (taken((p as Map)['id'])) p,
+          if (_taken((p as Map)['id'] as String?, now)) p,
       ],
-      if (!taken(_customer)) 'customerAfter': null,
-      if (!taken(_mechanic)) ...{
+      if (!_taken(_customer, now)) 'customerAfter': null,
+      if (!_taken(_mechanic, now)) ...{
         'mechanicAfter': null,
         'mechanicCreditBalanceAfter': null,
       },

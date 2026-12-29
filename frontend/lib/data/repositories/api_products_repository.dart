@@ -128,6 +128,10 @@ class ApiProductsRepository extends ProductsRepository {
   @override
   Stream<void> get caughtUp => _pull.caughtUp;
 
+  /// After a write whose reply had a figure that was left out ([ReplyFigures]):
+  /// the write is done, so a failure is ignored, as in every pull.
+  Future<void> _pullNow() => _pull.run(() => _pullPages(false, false), own: true);
+
   Future<void> _pullPages(bool forceFull, bool throwOnFailure) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
@@ -400,8 +404,7 @@ class ApiProductsRepository extends ProductsRepository {
     if (patch.minStock.present) body['minStock'] = patch.minStock.value;
     if (patch.compat.present) body['compat'] = patch.compat.value;
 
-    final figures =
-        await ReplyFigures.before(db, products: [id], again: false);
+    final figures = await ReplyFigures.before(db, products: [id]);
     final res = await rethrowCounterError(() => apiClient.patch('/api/v1/products/$id', body: body, headers: idempotencyKey()));
     if (res is Map) {
       final comp = _productToCompanion(Map<String, dynamic>.from(res));
@@ -413,6 +416,7 @@ class ApiProductsRepository extends ProductsRepository {
             : null;
         await db.into(db.products).insertOnConflictUpdate(_ownStock(comp, local));
       });
+      if (figures.withheld) await _pullNow();
       return true;
     }
     return true;
@@ -450,11 +454,8 @@ class ApiProductsRepository extends ProductsRepository {
     if (note != null) body['note'] = note;
 
     final attempt = _pendingAdjusts.of(jsonEncode([productId, delta, type, note]));
-    final figures = await ReplyFigures.before(
-      db,
-      products: [productId],
-      again: attempt.again,
-    );
+    final figures = attempt.figures ??=
+        await ReplyFigures.before(db, products: [productId]);
     final Object? res;
     try {
       res = await apiClient.post(
@@ -506,6 +507,7 @@ class ApiProductsRepository extends ProductsRepository {
     }
     // Closed only after the local apply: if it throws, the next press replays.
     _pendingAdjusts.close(attempt);
+    if (figures.withheld) await _pullNow();
   }
 
   /// URLs for this shop's pictures: the tenant the local cache belongs to

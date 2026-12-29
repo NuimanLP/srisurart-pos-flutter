@@ -121,6 +121,10 @@ class ApiMechanicsRepository extends MechanicsRepository {
   Future<void> syncFromServer({bool forceFull = false}) =>
       _pull.run(() => _pullPages(forceFull), own: forceFull);
 
+  /// After a write whose reply had a figure that was left out ([ReplyFigures]):
+  /// the write is done, so a failure is ignored, as in every pull.
+  Future<void> _pullNow() => _pull.run(() => _pullPages(false), own: true);
+
   Future<void> _pullPages(bool forceFull) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
@@ -318,7 +322,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
     if (patch.note.present) body['note'] = patch.note.value;
     if (patch.creditLimit.present) body['creditLimit'] = wireMoney(patch.creditLimit.value);
 
-    final figures = await ReplyFigures.before(db, mechanic: id, again: false);
+    final figures = await ReplyFigures.before(db, mechanic: id);
     final res = await _thaiErrors(
       () => apiClient.patch('/api/v1/mechanics/$id', body: body, headers: idempotencyKey()),
     );
@@ -331,6 +335,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
               guarded ? await _ownFigures(comp) : comp,
             );
       });
+      if (figures.withheld) await _pullNow();
       return;
     }
   }
@@ -488,11 +493,8 @@ class ApiMechanicsRepository extends MechanicsRepository {
       throw const CreditPaymentQueued();
     }
 
-    final figures = await ReplyFigures.before(
-      db,
-      mechanic: mechanicId,
-      again: attempt.again,
-    );
+    final figures = attempt.figures ??=
+        await ReplyFigures.before(db, mechanic: mechanicId);
     try {
       final res = await apiClient.post(
         '/api/v1/mechanics/$mechanicId/credit-payments',
@@ -506,6 +508,7 @@ class ApiMechanicsRepository extends MechanicsRepository {
         final row =
             await _applyPaymentSuccess(localId, mechanicId, wireAmt, note, res, figures);
         closeAttempt();
+        if (figures.withheld) await _pullNow();
         return row;
       }
     } on ApiException catch (e) {

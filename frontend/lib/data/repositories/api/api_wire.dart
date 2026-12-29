@@ -47,6 +47,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/network/server_error_resolver.dart';
 import '../../../core/utils/ids.dart';
 import '../../db/database.dart';
+import 'reply_figures.dart';
 
 /// Parses a `NUMERIC` as the API hands it back (`"1234.50"`, or a JSON number
 /// from a handler that skipped the string form). `null` → 0.
@@ -227,11 +228,10 @@ MovementRow movementRowFromWire(Map<String, dynamic> mv) => MovementRow(
 /// One attempt at a money/stock write: the id the endpoint is to record it
 /// under and the `Idempotency-Key` it is sent with.
 class PendingWrite {
-  const PendingWrite._({
+  PendingWrite._({
     required this.fingerprint,
     required this.id,
     required this.headers,
-    this.again = false,
   });
 
   /// What identifies "this same action, sent again". See [PendingWrites].
@@ -246,9 +246,8 @@ class PendingWrite {
   /// The `Idempotency-Key` header, minted once and reused on every retry.
   final Map<String, String> headers;
 
-  /// This is not the first time it is sent: the answer may be the stored one of
-  /// the first time ([ReplyFigures]).
-  final bool again;
+  /// What was here before it was sent for the first time.
+  ReplyFigures? figures;
 }
 
 /// The money/stock writes this device has sent and never got a verdict for.
@@ -280,10 +279,7 @@ class PendingWrites {
   PendingWrite of(String fingerprint) {
     final parked = _open[fingerprint];
     if (parked != null && DateTime.now().difference(parked.at) < _ttl) {
-      final PendingWrite(:id, :headers) = parked.write;
-      return PendingWrite._(
-        fingerprint: fingerprint, id: id, headers: headers, again: true,
-      );
+      return parked.write;
     }
     final write = PendingWrite._(
       fingerprint: fingerprint,
