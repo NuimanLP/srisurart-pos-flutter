@@ -316,8 +316,8 @@ never inline in `build`.
 rows, fewer columns on a narrow window) and the tapped row open in a `SidePane`: beside the table
 from 900 px, in place of the page below that (the list stays built behind it; the device's back
 button closes it). What belongs to one row is done in its `SidePane`; บิลทั้งหมด and คืนสินค้า share
-`BillTable` (`widgets/bill_table.dart`). A message over such a page goes through `listSnackBar`, so
-it does not cover the buttons of the open row.
+`BillTable` (`widgets/bill_table.dart`). On คืนสินค้า and ใบเสนอราคา, where the open row has
+its buttons pinned at the bottom, messages go through `listSnackBar`, which stays over the table.
 
 `lib/presentation/widgets/app_shell.dart` (`AppShell`) is the persistent nav
 frame (a dark rail from 760 px and no top bar, else a top bar and a Drawer). Contract-owned; a screen agent
@@ -487,6 +487,7 @@ confirmations through `showConfirm`, never `showDialog` ad-hoc for yes/no.
 | File | Public API | One-liner usage |
 |---|---|---|
 | `app_button.dart` | `AppButton({required String label, required VoidCallback? onPressed, AppButtonVariant variant = primary, IconData? icon, bool busy=false, bool fullWidth=false})`; named ctors `AppButton.secondary(...)`, `AppButton.danger(...)`; enum `AppButtonVariant { primary, secondary, danger }` | `AppButton(label: 'บันทึก', onPressed: _save, icon: Icons.save)` |
+| `list_page.dart` | `ListPage({controls, filters, list, detail, onCloseDetail})`, `FilterRow`, `SheetTable`, `NameCell`, `AmountCell`, `QuietText`, `SidePane`, `PaneBody`, `PaneRow`, `PaneLine`, `PaneTotal`, `ChoiceButton`, `listSnackBar` | see the head of the file |
 | `app_card.dart` | `AppCard({String? title, Widget? trailing, required Widget child, EdgeInsetsGeometry padding = EdgeInsets.all(16)})` | `AppCard(title: 'สรุป', child: ...)` |
 | `app_text_field.dart` | `AppTextField({String? label, hint, TextEditingController? controller, String? initialValue, ValueChanged<String>? onChanged, VoidCallback? onSubmitted, bool numeric=false, autofocus=false, enabled=true, String? errorText, Widget? suffix, TextInputAction? textInputAction, int? maxLines=1})`; named ctor `AppTextField.numeric(...)` (decimal keyboard, digit/`.` filter) | `AppTextField.numeric(label: 'ราคา', controller: _price)` |
 | `payment_step.dart` | `PaymentStep({total, method, onMethodChanged, cashText, onCashChanged, onConfirm, onBack, mechanic, accounts, selectedAccount, onAccountSelected, submitting})` — values in, callbacks out; `onConfirm` is `Future<void> Function()?` and further presses are ignored until it completes; takes the physical keyboard for cash (Enter never confirms, F9 does what the confirm button does; a scan is the screen's `ScanCatcher`'s, which puts the amount back); also `PaymentMethod`, `cashChange()`, `quickCashAmounts()` | checkout's payment step |

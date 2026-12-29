@@ -692,10 +692,11 @@ class _RefundDetailState extends State<_RefundDetail> {
   @override
   void initState() {
     super.initState();
-    _refundedFuture = context.read<SalesRepository>().getRefundedQty(
-      widget.sale.sale.id,
-    );
+    _refundedFuture = _lookUp();
   }
+
+  Future<Map<String, int>> _lookUp() =>
+      context.read<SalesRepository>().getRefundedQty(widget.sale.sale.id);
 
   @override
   Widget build(BuildContext context) {
@@ -704,7 +705,10 @@ class _RefundDetailState extends State<_RefundDetail> {
     return FutureBuilder<Map<String, int>>(
       future: _refundedFuture,
       builder: (context, snap) {
-        final refunded = snap.data ?? const <String, int>{};
+        // Null until it is known what was given back before: then nothing can be
+        // chosen. Not known is not "nothing returned yet".
+        final known = snap.connectionState == ConnectionState.done;
+        final refunded = known ? snap.data : null;
         final items = widget.refundItems();
         final (subtotal: sub, discount: disc, :total) = widget.refundMoney(
           items,
@@ -766,8 +770,12 @@ class _RefundDetailState extends State<_RefundDetail> {
                   isDegraded: widget.isDegraded,
                   soldOffline: s.soldOffline,
                   isVoided: s.voided,
-                  onSubmit: () => widget.onSubmit(refunded),
-                  onVoid: () => widget.onVoid(refunded),
+                  onSubmit: refunded == null
+                      ? null
+                      : () => widget.onSubmit(refunded),
+                  onVoid: refunded == null
+                      ? null
+                      : () => widget.onVoid(refunded),
                   onVoidOffline: widget.onVoidOffline,
                 ),
               ],
@@ -776,13 +784,26 @@ class _RefundDetailState extends State<_RefundDetail> {
               // Photo evidence (API build only; nothing without it).
               SalePhotoStrip(saleId: s.id),
               if (salePhotosRepositoryOf(context) != null) const Divider(),
+              if (known && snap.hasError)
+                EmptyState(
+                  icon: Icons.error_outline,
+                  message: 'โหลดข้อมูลไม่สำเร็จ: ${snap.error}',
+                  action: OutlinedButton.icon(
+                    onPressed: () => setState(() {
+                      _refundedFuture = _lookUp();
+                    }),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('ลองใหม่อีกครั้ง'),
+                  ),
+                ),
               for (final (k, i) in widget.sale.items.indexed) ...[
                 if (k > 0) const Divider(),
                 _ItemRow(
                   item: i,
-                  refundedQty: refunded[i.productId] ?? 0,
+                  refundedQty: refunded == null
+                      ? null
+                      : refunded[i.productId] ?? 0,
                   current: widget.refundQtys[i.productId] ?? 0,
-                  refundedLoaded: snap.connectionState == ConnectionState.done,
                   onSetQty: widget.onSetQty,
                 ),
               ],
@@ -807,25 +828,24 @@ class _RefundDetailState extends State<_RefundDetail> {
 /// it how many come back.
 class _ItemRow extends StatelessWidget {
   final SaleItemRow item;
-  final int refundedQty;
+
+  /// Null while it is not known.
+  final int? refundedQty;
   final int current;
-  // False until the already-refunded qty has loaded — "คืนได้อีก" would
-  // otherwise flash the full sold qty on a partly returned bill.
-  final bool refundedLoaded;
   final void Function(String pid, int val, int max) onSetQty;
 
   const _ItemRow({
     required this.item,
     required this.refundedQty,
     required this.current,
-    required this.refundedLoaded,
     required this.onSetQty,
   });
 
   @override
   Widget build(BuildContext context) {
-    final remaining = item.qty - refundedQty;
-    final fully = remaining <= 0;
+    final back = refundedQty;
+    final remaining = back == null ? null : item.qty - back;
+    final fully = remaining != null && remaining <= 0;
     return Opacity(
       opacity: fully ? 0.5 : 1,
       child: Padding(
@@ -848,10 +868,10 @@ class _ItemRow extends StatelessWidget {
             QuietText(
               [
                 'ขายไป ${item.qty} × ${baht(item.price)}',
-                if (refundedQty > 0) 'คืนแล้ว $refundedQty',
+                if (back != null && back > 0) 'คืนแล้ว $back',
                 if (fully)
                   'คืนหมดแล้ว'
-                else if (refundedLoaded)
+                else if (remaining != null)
                   'คืนได้อีก $remaining',
               ].join(' · '),
               maxLines: 2,
@@ -861,7 +881,6 @@ class _ItemRow extends StatelessWidget {
               productId: item.productId,
               current: current,
               remaining: remaining,
-              fully: fully,
               onSetQty: onSetQty,
             ),
           ],
@@ -874,15 +893,15 @@ class _ItemRow extends StatelessWidget {
 class _QtyStepper extends StatefulWidget {
   final String productId;
   final int current;
-  final int remaining;
-  final bool fully;
+
+  /// Null while it is not known: the stepper is off.
+  final int? remaining;
   final void Function(String pid, int val, int max) onSetQty;
 
   const _QtyStepper({
     required this.productId,
     required this.current,
     required this.remaining,
-    required this.fully,
     required this.onSetQty,
   });
 
@@ -916,8 +935,9 @@ class _QtyStepperState extends State<_QtyStepper> {
 
   @override
   Widget build(BuildContext context) {
-    final canDec = !widget.fully && widget.current > 0;
-    final canInc = !widget.fully && widget.current < widget.remaining;
+    final remaining = widget.remaining ?? 0;
+    final canDec = remaining > 0 && widget.current > 0;
+    final canInc = widget.current < remaining;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -934,14 +954,14 @@ class _QtyStepperState extends State<_QtyStepper> {
                 onTap: () => widget.onSetQty(
                   widget.productId,
                   widget.current - 1,
-                  widget.remaining,
+                  remaining,
                 ),
               ),
               SizedBox(
                 width: 44,
                 child: TextField(
                   controller: _ctl,
-                  enabled: !widget.fully,
+                  enabled: remaining > 0,
                   textAlign: TextAlign.center,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -956,7 +976,7 @@ class _QtyStepperState extends State<_QtyStepper> {
                   onChanged: (v) => widget.onSetQty(
                     widget.productId,
                     int.tryParse(v) ?? 0,
-                    widget.remaining,
+                    remaining,
                   ),
                 ),
               ),
@@ -966,22 +986,22 @@ class _QtyStepperState extends State<_QtyStepper> {
                 onTap: () => widget.onSetQty(
                   widget.productId,
                   widget.current + 1,
-                  widget.remaining,
+                  remaining,
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(width: 10),
-        QuietText('/ ${widget.remaining}'),
+        if (widget.remaining != null) QuietText('/ $remaining'),
         const SizedBox(width: 14),
         AppButton.secondary(
           label: 'คืนหมด',
           onPressed: canInc
               ? () => widget.onSetQty(
                   widget.productId,
-                  widget.remaining,
-                  widget.remaining,
+                  remaining,
+                  remaining,
                 )
               : null,
         ),
@@ -1023,8 +1043,9 @@ class _Summary extends StatelessWidget {
   final bool isDegraded;
   final bool soldOffline;
   final bool isVoided;
-  final VoidCallback onSubmit;
-  final VoidCallback onVoid;
+  /// Null while it is not known what was given back before.
+  final VoidCallback? onSubmit;
+  final VoidCallback? onVoid;
   final VoidCallback onVoidOffline;
 
   const _Summary({
