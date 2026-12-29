@@ -1079,6 +1079,24 @@ void main() {
       },
     );
 
+    test('a voided bill is refused offline: its money went back already', () async {
+      final repo = offlineRepo((_) async => fail('no online call'));
+      await seedDevice();
+      await openShift();
+      await db.update(db.sales).write(const SalesCompanion(voided: Value(true)));
+      sync.recordNonVerdictWrite();
+
+      await expectLater(
+        () => repo.createReturn(oneBack),
+        throwsA(
+          isA<PosException>().having((e) => e.code, 'code', 'SALE_VOIDED'),
+        ),
+      );
+      expect(await db.select(db.returns).get(), isEmpty);
+      expect(await ops(), isEmpty);
+      expect(await stock(), 3);
+    });
+
     test('a cash refund with no open drawer is refused offline', () async {
       final repo = offlineRepo((_) async => fail('no online call'));
       await seedDevice();
