@@ -106,6 +106,14 @@
   new schema. When migrations differ from the live release, `old-code-new-schema.sh` migrates with this commit and runs the end-to-end tests
   **of `main`, with `main`'s code**. Red = do it in two releases (add now, remove later). On purpose: move `ROLLBACK_FLOOR` past the live
   release, reinstall `pos-deploy` on the hosts; the check then stands aside. On `develop` such a pull request needs an admin merge.
+- **Browser tests: job `e2e` (2026-12-29, `frontend/e2e/`, Playwright).** The web build of this commit against the real API, Postgres and
+  nginx: sale, refund, unknown barcode, stopped server, second tab, new release, late or broken answers. Runs for `main`, and when `frontend/e2e/`
+  changes. **Everything that finds something on a screen is in `app.mjs`**, by the Thai words a clerk reads: a changed label is changed
+  there. Results are read from Postgres, not from the screen. No retry; a red run leaves trace, screenshot and stack log as an artifact.
+  WebKit (the iPad's engine) reports without blocking until it has 20 clean runs in a row; then delete its `continue-on-error`.
+  On a PC: the commands of the job, with your own `E2E_WEB_DIR`; port 18443, project `e2e`.
+- **`web-shell` (`frontend/web_test/`):** `web/index.html` and `web/sw.js` alone in Chromium and WebKit, about a minute; also on `develop` when
+  one of them changes. Put a test there when it needs no Flutter, in `frontend/e2e/` when it needs the app or the server.
 - **Web size budget (2026-12-29, `frontend/tool/web_budget.mjs`):** first visit, `main.dart.js`, icon font, and every file the service worker
   precaches must exist. Raise a number in the pull request that needs it, with the reason. No budget on milliseconds: runners differ.
 - **IaC lint + web image scans (2026-10-13, released in `main` `21ad935` via PR #727):** `ci-guards` runs

@@ -128,27 +128,11 @@ void main() {
       indexContent = indexFile.readAsStringSync();
     });
 
-    test('registers service worker and wires update notification prompt', () {
-      expect(indexContent, contains("navigator.serviceWorker.register('sw.js')"));
-      expect(indexContent, contains('controllerchange'));
-      expect(indexContent, contains('skipWaiting'));
+    // What the notice does is tested in real browsers: web_test/update_notice.spec.mjs.
+    test('the update notice has its Thai text and both buttons', () {
       expect(indexContent, contains('มีแอปพลิเคชันเวอร์ชันใหม่ ต้องการอัปเดตหรือไม่?'));
       expect(indexContent, contains('อัปเดตเลย'));
       expect(indexContent, contains('ไว้ก่อน'));
-    });
-
-    test('a first visit is not reloaded when the worker takes over', () {
-      final handler = indexContent.substring(
-        indexContent.indexOf("addEventListener('controllerchange'"),
-      );
-      expect(
-        indexContent,
-        contains('let hadController = !!navigator.serviceWorker.controller;'),
-      );
-      expect(
-        handler.indexOf('if (!hadController)'),
-        lessThan(handler.indexOf('window.location.reload()')),
-      );
     });
 
     test('requests persistent storage on boot (F8)', () {

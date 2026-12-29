@@ -20,7 +20,7 @@ is() { # <server jobs> <flutter jobs> <path>...
   verdict "$*" "$s | $f" "$(printf '%s\n' "$@" | light server) | $(printf '%s\n' "$@" | light flutter)"
 }
 EVERY_S="lint audit unit ci-guards integration nginx-check deploy-rehearsal schema-rollback build-image"
-EVERY_F="analyze test coverage deps-audit codegen-check web-bundle build-web e2e"
+EVERY_F="analyze test coverage deps-audit codegen-check web-bundle build-web web-shell e2e"
 SERVER="lint unit integration" CLIENT="analyze test"
 is "$EVERY_S" "$EVERY_F" new-folder/anything.txt
 is "$EVERY_S" "$EVERY_F" docs/status.md deploy/brand-new/config.yml
@@ -29,7 +29,8 @@ is "$EVERY_S" "$EVERY_F" ""
 is none none docs/status.md CLAUDE.md
 is none "$CLIENT" frontend/lib/main.dart
 is none "$CLIENT codegen-check" frontend/lib/data/db/tables.dart
-is none "$CLIENT web-bundle build-web" frontend/web/sw.js
+is none "$CLIENT web-bundle build-web web-shell" frontend/web/sw.js
+is none web-shell frontend/web_test/update_notice.spec.mjs
 is none "web-bundle e2e" frontend/e2e/app.mjs
 is ci-guards "$EVERY_F" .github/workflows/flutter.yml
 is "$EVERY_S" none .github/workflows/server.yml

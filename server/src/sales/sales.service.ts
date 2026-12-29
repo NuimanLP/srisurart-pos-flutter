@@ -13,6 +13,7 @@ import { DocNumberService } from '../documents/doc-number.service.js';
 import { TenantCache } from '../infra/tenant-cache.service.js';
 import { ShiftsService } from '../shifts/shifts.service.js';
 import { ReviewItemsService } from '../review-items/review-items.service.js';
+import { enqueueAfterCommit } from '../queue/enqueue-after-commit.js';
 import { JOB_SALE_CREATED, QUEUE_SALE_POST } from '../queue/queue.constants.js';
 import type { CreateSale, SaleLine, SaleWrite } from './sales.dto.js';
 import { QR_PAYMENT_METHOD } from '../payment-accounts/payment-accounts.rules.js';
@@ -348,28 +349,14 @@ export class SalesService {
     onTransactionCommit(() => this.metrics.recordDocument('sale'));
 
     if (this.salePostQueue) {
-      const queue = this.salePostQueue;
       const productIds = demands.map((d) => d.productId);
       const saleId = dto.id;
-      onTransactionCommit(async () => {
-        try {
-          await queue.add(
-            JOB_SALE_CREATED,
-            {
-              tenantId,
-              correlationId: saleId,
-              saleId,
-              receiptNo,
-              productIds,
-            },
-            {
-              jobId: `sale-created:${tenantId}:${saleId}`,
-            },
-          );
-        } catch {
-          // Worker/queue failure must not fail an already committed transaction
-        }
-      });
+      enqueueAfterCommit(
+        this.salePostQueue,
+        JOB_SALE_CREATED,
+        { tenantId, correlationId: saleId, saleId, receiptNo, productIds },
+        `sale-created:${tenantId}:${saleId}`,
+      );
     }
 
     return {

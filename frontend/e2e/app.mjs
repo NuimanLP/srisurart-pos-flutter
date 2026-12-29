@@ -83,15 +83,20 @@ export async function pieces(page) {
   return found && Number(found[1]);
 }
 
+/** Presses เปิดร้าน with 1,000 baht in the drawer; what comes of it is for the caller. */
+export async function openShift(page) {
+  await goTo(page, '/cash-drawer');
+  await button(page, '฿1,000').click();
+  await button(page, 'เปิดร้าน').click();
+}
+
 /** A browser that was never here → an enrolled till, logged in, shift open, on an empty bill. */
 export async function startTill(page, shop) {
   await openApp(page);
   await enrol(page, shop.posCode);
   await logIn(page, shop);
   await seeStock(page, 20);
-  await goTo(page, '/cash-drawer');
-  await button(page, '฿1,000').click();
-  await button(page, 'เปิดร้าน').click();
+  await openShift(page);
   await see(page, /ปิดลิ้นชัก/);
   await goTo(page, '/');
   await expect.poll(() => pieces(page)).toBe(0);

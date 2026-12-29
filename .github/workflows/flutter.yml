@@ -333,6 +333,27 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 14 }}
 
+  web-shell:
+    name: web page and service worker (Chromium + WebKit)
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: contains(needs.changes.outputs.jobs, ' web-shell ')
+    # web/index.html and web/sw.js without Flutter: does a till that stays open hear of a new release?
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend/web_test
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium webkit
+      - run: timeout --kill-after=10 330 npx playwright test
+
   e2e:
     name: browser tests (${{ matrix.browser }})
     runs-on: ubuntu-latest
@@ -527,7 +548,7 @@ jobs:
   flutter-ci-status:
     name: flutter-ci-status
     runs-on: ubuntu-latest
-    needs: [changes, analyze, test, coverage, deps-audit, codegen-check, web-bundle, build-web, e2e]
+    needs: [changes, analyze, test, coverage, deps-audit, codegen-check, web-bundle, build-web, web-shell, e2e]
     # #39: this is the only Flutter-side required check. It must report
     # on every PR, also one that needs none of the jobs above, and a skipped required check counts as
     # passed (07_CICD_DEPLOY.md §2 rule 4). So: `always()`, and ci-status.sh says no by itself.
