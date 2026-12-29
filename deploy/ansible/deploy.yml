@@ -15,6 +15,9 @@
 #    'nginx -s reload' -- would leave the OLD config running; same mechanism and fix as #148's
 #    Prometheus/Grafana recreate below)
 # 8. Verifies overall deployment health via GET /health/ready through Nginx
+# 8b. Smoke tests the running release (deploy/scripts/post-deploy-smoke.sh, read-only): the served web
+#     files, a refused login, and that api/worker/bull-board stay up. A failure here fails the deploy
+#     while .current_sha still names the previous release, so pos-deploy.sh rolls back to it
 # 9. Records deployed SHA in /opt/pos/.current_sha
 # 10. Warns when provision.yml has not prepared this release (node-textfile/ missing, or the installed
 #     backup-db.sh differs from this release's), copies the monitoring config, brings up the overlay
@@ -525,9 +528,31 @@
         validate_certs: false
         status_code: 200
       register: cluster_ready
-      retries: 15
+      # 3 minutes: the shop's Raspberry Pi answered 502 for at least 45 s after a cold start
+      # (2026-12-29), and the old limit was exactly 45 s. A host that is ready passes at once.
+      retries: 60
       delay: 3
       until: cluster_ready.status == 200
+
+    # Readiness only says that api, Postgres and Redis talk to each other. A release with a crash-looping
+    # worker, and one whose login answered 500, both passed it and were recorded as good. The script
+    # says what it reads, how it retries on a slow host and why its login attempts are harmless.
+    # `script` runs this release's copy on the host, like backup-db.sh above.
+    # `-e skip_smoke=true` is for a deploy by hand only, when the smoke itself is what is broken.
+    - name: Smoke test the running release (read-only)
+      ansible.builtin.script:
+        cmd: "{{ repo_root }}/deploy/scripts/post-deploy-smoke.sh"
+      environment:
+        IMAGE_TAG: "{{ image_tag }}"
+        APP_DIR: "{{ app_dir }}"
+      register: smoke
+      changed_when: false
+      when: not (skip_smoke | default(false) | bool)
+
+    - name: Warn that the smoke test left something unproven
+      ansible.builtin.debug:
+        msg: "{{ smoke.stdout_lines | select('search', '::warning::') | list }}"
+      when: "'::warning::' in smoke.stdout | default('')"
 
     - name: Record deployed SHA in .current_sha
       ansible.builtin.copy:

@@ -24,6 +24,31 @@
   (or the check fails), a DB-only `backup-db.sh` (`BACKUP_VOLUMES=0`, shipped to the VM with `ansible.builtin.script` because `/opt/pos/scripts`
   is stale until `provision.yml`) into `/opt/pos/backups-pre-migrate/` (sibling of `backups/`, 30 days, no offsite). A failed dump stops the deploy before
   any container/schema change. 🔴 It is the only undo for a migration (no down-migrations); restoring is an owner decision and loses every write after the dump (07 §7).
+- **Post-deploy smoke (2026-12-29):** `deploy.yml` runs `deploy/scripts/post-deploy-smoke.sh` on the host after
+  `/health/ready` and **before** `.current_sha` is written, so a release that is healthy but broken rolls back by itself
+  (before: a crash-looping worker and a login answering 500 were both recorded as good). Read-only: served web files =
+  the web image's, login of an invented user → 401, two lists without a token → 401, `api-1..3`/`worker`/`bull-board` on this
+  image and up for 30 s. The checks that failed are repeated for 3 minutes, so a slow Pi passes. Takes effect with the next
+  release (no reinstall of `/usr/local/bin/pos-deploy`). 🔴 Keep the invented user name random per attempt: the server
+  limits logins per name across all addresses, so a fixed name could be used up from outside and good releases would
+  roll back. Only HTTP 429 to the end = a warning (`UNPROVEN`, log in once by hand), no
+  rollback; a wrong answer (500, a list open without a token) is remembered until the same check passes. Escape hatch when the
+  smoke itself is wrong: a deploy by hand with `-e skip_smoke=true`.
+- **Deploy rehearsal (job `deploy-rehearsal` in `server.yml`, 2026-12-29):** `deploy/scripts/test/deploy-rehearsal.sh` deploys the
+  live release (`:main`, its own playbook) on the runner, upgrades it to the checkout, deploys a healthy-but-broken release
+  that must roll back, then backs up, destroys the host's stack and volumes, redeploys and restores, comparing every table's
+  checksum, the money/stock sums and the stored files, and selling a part after each step. Runs on a PR that touches
+  the deploy, compose, schema or boot-config paths (filter `deploy`) and on every code push; `publish-image` needs it. 🔴 It
+  destroys `/opt/pos` and all `srisurart-pos` volumes of its machine — never run it on a host or a PC with a stack.
+  A new required `.env` key fails it on purpose: the live hosts lack that key too, so add it there first, then to the script.
+- **Restore (`restore-db.sh`, fixed 2026-12-29):** give it the dump and keep the run's whole set in one directory
+  (`pos_backup_<ts>.sql.gz`, `pos_images_<ts>.tar.gz`, `pos_sale_photos_<ts>.tar.gz` + `.sha256`): it restores the database, starts the
+  app and unpacks the two archives (adds files, never deletes). A pre-migrate dump has no archives; it says so.
+  Before the fix it ended with `compose start`, which fails on every deployed host (`missing dependency migrate`: the playbook runs
+  migrate with `run --rm`) and left the shop down after a good restore. 🔴 Hosts keep the old copy in `/opt/pos/scripts` until
+  `provision.yml` runs; with the old copy, start the app by hand: `cd /opt/pos && IMAGE_TAG=$(cat .current_sha) docker compose
+  -f docker-compose.yml -f vm.override.yml up -d --no-deps api-1 api-2 api-3 worker bull-board`.
+  🔴 In no backup: `/opt/pos/.env` and volume `certs-ca` (lost = a new CA and every APK rebuilt) — keep one copy of each off the host.
 - **Secret scan = gitleaks** (job `secrets` in `server.yml`, 2026-10-01): never path-gated,
   scans the commits each PR/push adds (`-v --redact`), and `server-ci-status` requires its
   `success`. Allowlists live in `.gitleaks.toml` (placeholder patterns) and

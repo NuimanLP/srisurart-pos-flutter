@@ -41,7 +41,7 @@
   legacy `.json` ≤ 10 MB, the nginx limit is raised only on the two import locations; ZIP entries are whitelisted and capped).
   🔴 **`backup-db.sh` also archives the volume as `pos_images_<ts>.tar.gz`, but a CD deploy does not update
   `/opt/pos/scripts`** — install it by hand (`sudo install -o deploy -g deploy -m 0755`) or via `provision.yml`, else backups
-  silently omit images; **`restore-db.sh` does not restore images yet**. Never `down -v` (the images are not in `pg_dump`).
+  silently omit images; `restore-db.sh` unpacks that archive too since 2026-12-29 (keep it beside the dump). Never `down -v` (the images are not in `pg_dump`).
 - **Sale photo evidence (owner request 2026-10-12, PR #698; design + API contract `docs/Backend_design/10_SALE_PHOTO_EVIDENCE.md`
   §4, which binds both sides — change §4 first, in its own PR):** optional, **after payment** (receipt button
   `ถ่ายรูปหลักฐานสินค้า`), ≤ 5 photos per bill, **online-only v1** (photos live in memory while the sheet is open; a failed
@@ -63,8 +63,8 @@
   wait — the 5th gets 503 `IMAGE_BUSY` + `Retry-After`, the backup import is never refused); sale photos cap input at 2048² and preview at 1600 px. 🔴 `backup-db.sh` writes
   `pos_sale_photos_<ts>.tar.gz` **through the worker container** (a failed exec = `::error::` + non-zero exit) — install it on
   the VM only **after** the deploy that ships a worker with `/app/sale-photos`; installed on `mob04` 2026-10-12 (sha256
-  `e70debda…`, previous copy `.backup-db.sh.prev-ec31121`). Not in the owner backup ZIP; `restore-db.sh` does not restore
-  them. Open owner items: PDPA customer notice, the `agent ร่าง` strings, the X1 real-device trial.
+  `e70debda…`, previous copy `.backup-db.sh.prev-ec31121`). Not in the owner backup ZIP; `restore-db.sh` restores
+  them since 2026-12-29 (archive beside the dump). Open owner items: PDPA customer notice, the `agent ร่าง` strings, the X1 real-device trial.
 - **Camera barcode scan (owner request 2026-10-12, PR #697):** one shared `BarcodeScanButton` (`mobile_scanner` 7.4.2) on
   products search, the checkout scan field (goes through `_submitBarcode` → `_handleBarcode`, the same path as typing / a USB
   scanner) and the create-PO search (adds a line only on an exact part number). Matches `partNo` only — there is no barcode

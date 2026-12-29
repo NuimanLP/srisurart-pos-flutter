@@ -2,7 +2,8 @@
 # Tests for deploy/scripts/restore-db.sh: psql runs with ON_ERROR_STOP=1, the app services are
 # stopped before the restore and started only after verification, a failed restore leaves them
 # stopped with the start command printed, and a target-database argument is refused.
-# Runs against a stub `docker` binary: no Docker or Postgres needed.
+# Runs against a stub `docker` binary: no Docker or Postgres needed. The real thing (compose, dump,
+# image and photo volumes) runs in deploy-rehearsal.sh.
 # Usage: deploy/scripts/test/restore-db.test.sh
 # RESTORE_SCRIPT overrides the script under test (used to prove the test fails on the old script).
 set -uo pipefail
@@ -20,9 +21,14 @@ cat > "$STUBS/docker" <<'STUB'
 echo "docker $*" >> "$STUB_LOG"
 all="$*"
 case "$all" in
-  *"ps --status running --services"*) printf 'postgres\napi-1\napi-2\nworker\nnginx\n'; exit 0 ;;
+  *"ps --status running --services"*)
+    [ "${STUB_NONE_RUNNING:-0}" = 1 ] && { echo postgres; exit 0; }
+    printf 'postgres\napi-1\napi-2\nworker\nnginx\n'; exit 0 ;;
   *"ps --services"*) printf 'postgres\napi-1\napi-2\nworker\nnginx\n'; exit 0 ;;
-  *" stop "*|*" start "*) exit 0 ;;
+  *" stop "*|*" up -d "*) exit 0 ;;
+  # What compose answers on a real host: deploys run migrate with `run --rm`, so it has no container.
+  *" start "*) echo 'service "api-1" is missing dependency migrate' >&2; exit 1 ;;
+  *" run --rm "*" tar "*) cat > /dev/null; exit "${STUB_TAR_FAIL:-0}" ;;
   *"SHOW statement_timeout"*) echo " 25s"; exit 0 ;;
   *"SHOW idle_in_transaction_session_timeout"*) echo " 5s"; exit 0 ;;
   *" -c "*) echo " 3"; exit 0 ;;
@@ -66,10 +72,10 @@ lacks() { ! grep -q -- "$1" "$LOG"; }
 run_restore 0
 check "good restore exits 0" test "$rc" -eq 0
 check "good restore stops api-1 api-2 worker (only running app services)" test "$(calls ' stop api-1 api-2 worker')" = 1
-check "good restore starts the same services again" test "$(calls ' start api-1 api-2 worker')" = 1
+check "good restore starts the same services again" test "$(calls ' up -d --no-deps api-1 api-2 worker')" = 1
 stop_line="$(grep -n ' stop api-1' "$WORK/calls.log" | head -1 | cut -d: -f1)"
 dump_line="$(grep -n 'ON_ERROR_STOP=1' "$WORK/calls.log" | head -1 | cut -d: -f1)"
-start_line="$(grep -n ' start api-1' "$WORK/calls.log" | head -1 | cut -d: -f1)"
+start_line="$(grep -n ' up -d --no-deps api-1' "$WORK/calls.log" | head -1 | cut -d: -f1)"
 check "order: stop < restore < start" test "${stop_line:-9}" -lt "${dump_line:-0}" -a "${dump_line:-9}" -lt "${start_line:-0}"
 check "good restore prints core table row counts" has "Restored rows in tenants"
 check "good restore never touches postgres/nginx lifecycle" test "$(calls ' stop .*postgres')" = 0
@@ -77,8 +83,8 @@ check "good restore never touches postgres/nginx lifecycle" test "$(calls ' stop
 # 2. SQL error: non-zero exit, services left stopped, start command printed, never started.
 run_restore 1
 check "failed restore exits non-zero" test "$rc" -ne 0
-check "failed restore does not start the services" test "$(calls ' start ')" = 0
-check "failed restore prints the start command" has "start api-1 api-2 worker"
+check "failed restore does not start the services" test "$(calls ' up -d ')" = 0
+check "failed restore prints the start command" has "up -d --no-deps api-1 api-2 worker"
 check "failed restore does not claim success" lacks "Succeeded"
 
 # 3. a target-database argument is refused before anything runs.
@@ -95,6 +101,37 @@ check "corrupt archive is refused" test "$rc" -ne 0
 check "corrupt archive stops nothing" test "$(calls ' stop ')" = 0
 check "corrupt archive never reaches psql" test "$(calls 'ON_ERROR_STOP')" = 0
 DUMP="$GOOD_DUMP"
+
+# 5. app services already stopped (the run after a failed one): never a silent "Succeeded".
+STUB_NONE_RUNNING=1 run_restore 0
+check "restore with the app already stopped says it started nothing" has "No app service was running"
+
+# 6. the image and photo archives of the same backup run are unpacked, after the app is up again.
+SET="$WORK/set"
+mkdir -p "$SET"
+DUMP="$SET/pos_backup_20990101_000000Z.sql.gz"
+cp "$GOOD_DUMP" "$DUMP"
+run_restore 0
+check "a dump without archives restores and says so" test "$rc" -eq 0
+check "a dump without archives names what is missing" has "product-images volume will NOT be restored"
+for kind in images sale_photos; do
+  (cd "$SET" && tar -czf "pos_${kind}_20990101_000000Z.tar.gz" -C "$STUBS" . \
+    && sha256sum "pos_${kind}_20990101_000000Z.tar.gz" > "pos_${kind}_20990101_000000Z.tar.gz.sha256")
+done
+run_restore 0
+check "a full set exits 0" test "$rc" -eq 0
+check "product images are unpacked" test "$(calls ' run --rm .* tar worker .* /app/product-images')" = 1
+check "sale photos are unpacked" test "$(calls ' run --rm .* tar worker .* /app/sale-photos')" = 1
+up_line="$(grep -n ' up -d ' "$WORK/calls.log" | head -1 | cut -d: -f1)"
+tar_line="$(grep -n ' tar worker ' "$WORK/calls.log" | head -1 | cut -d: -f1)"
+check "files are unpacked after the app is up" test "${up_line:-9999}" -lt "${tar_line:-0}"
+STUB_TAR_FAIL=1 run_restore 0
+check "a failed unpack exits non-zero" test "$rc" -ne 0
+check "a failed unpack does not claim success" lacks "Succeeded"
+printf 'junk' >> "$SET/pos_sale_photos_20990101_000000Z.tar.gz"
+run_restore 0
+check "a damaged archive is refused" test "$rc" -ne 0
+check "a damaged archive stops nothing" test "$(calls ' stop ')" = 0
 
 if [ "$fails" -ne 0 ]; then
   echo "$fails check(s) failed"
