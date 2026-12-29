@@ -79,7 +79,7 @@ describe('input Postgres refuses', () => {
   const breakCustomer = async (body: string) => {
     await admin.query(`CREATE OR REPLACE FUNCTION test_refuse() RETURNS trigger LANGUAGE plpgsql AS
       $f$ BEGIN IF NEW.tenant_id = '${TENANT}' AND NEW.name = 'bad' THEN ${body} END IF; RETURN NEW; END $f$`);
-    await admin.query(`CREATE TRIGGER test_refuse BEFORE INSERT ON customers FOR EACH ROW EXECUTE FUNCTION test_refuse()`);
+    await admin.query(`CREATE OR REPLACE TRIGGER test_refuse BEFORE INSERT ON customers FOR EACH ROW EXECUTE FUNCTION test_refuse()`);
     return async () => {
       await admin.query(`DROP TRIGGER test_refuse ON customers`);
       await admin.query(`DROP FUNCTION test_refuse()`);
