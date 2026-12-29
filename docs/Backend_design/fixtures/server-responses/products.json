@@ -1,0 +1,16 @@
+{
+ "id": "00000000-0000-7000-8000-000000000001",
+ "partNo": "PN-9",
+ "name": "pad",
+ "nameTH": "ผ้าเบรก",
+ "category": "เบรก",
+ "brand": "Bx",
+ "price": "45.50",
+ "cost": "30.25",
+ "stock": 7,
+ "minStock": 2,
+ "compat": "Vios",
+ "imageKey": "0123456789abcdef0123456789abcdef",
+ "updatedAt": "2026-09-20T10:00:00.000Z",
+ "deletedAt": "2026-09-21T11:00:00.000Z"
+}
