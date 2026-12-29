@@ -63,9 +63,12 @@ void main() {
   final dialog = find.byKey(const Key('unclear-sale'));
   final banner = find.byKey(const Key('unclear-sale-banner'));
 
+  /// Until nothing has moved for three rounds. While a request is held something
+  /// may turn for ever: then 20 rounds.
   Future<void> wait(WidgetTester tester) async {
-    for (var i = 0; i < 20; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+    for (var i = 0, quiet = 0; i < 20 && quiet < 3; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      quiet = tester.binding.hasScheduledFrame ? 0 : quiet + 1;
       await tester.pump(const Duration(milliseconds: 50));
     }
   }
