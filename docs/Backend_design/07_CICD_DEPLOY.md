@@ -222,6 +222,7 @@ file/line/rule/fingerprint แต่ค่าถูกปิด). ประว�
 | ansible-lint (2026-10-13) | `ci-guards`, `working-directory: deploy/ansible` · `deploy/ansible/.ansible-lint` = `profile: production`, `offline: true` · ติดตั้งจาก `deploy/ansible/lint-requirements.txt` (`pip --require-hashes --no-deps --only-binary :all:`, ansible-lint 26.9.0 / ansible-core 2.21.4 — เก่ากว่า 2 สัปดาห์) + `ansible.posix` 2.2.2 จาก tarball ของ Galaxy เทียบ sha256 | playbook ทุกไฟล์ใน `deploy/ansible/` (ไม่ระบุไฟล์ — playbook ใหม่ถูก lint เอง) | แก้ที่ playbook จริง · ที่แก้ไม่ได้อย่างมีเหตุผล: `# noqa: <rule> <เหตุผล>` บนบรรทัดนั้น · **ไม่มี `skip_list`/`warn_list`** · ⚠️ การแก้ lint ใน `deploy.yml` พิสูจน์ได้ด้วย deploy จริง + `.current_sha` เท่านั้น (ไม่ใช่ CI, ไม่ใช่ `--check`) |
 | Trivy config — web Dockerfile (2026-10-13) | `audit` (`scan-type: config`, `scan-ref: deploy/web.Dockerfile`, HIGH/CRITICAL, trivy binary pin `v0.76.1`, action pin ด้วย SHA) | misconfiguration ของ Dockerfile web (scan `fs` ของ `server/` ไม่เห็นไฟล์นี้) · Compose ไม่ถูก scan เพราะ Trivy ไม่มี check สำหรับ Compose | แก้ Dockerfile · DS-0002 (รันเป็น root): `USER 65534:65534` ใน image **แต่** `web-sync` ใน `vm.override.yml` ตั้ง `user: "0:0"` ชัด ๆ (เขียน volume `web` ที่ไฟล์เป็นของ root) — deploy **ยังไม่ rootless**, ไม่อ้างว่า harden · ห้าม `.trivyignore` |
 | Trivy image — web (2026-10-13) | `build-web` ใน `flutter.yml` — รันบน PR ที่แตะ `frontend/**` หรือ `deploy/web.Dockerfile` ด้วย (build + smoke + scan, **ไม่ upload/login/push**) และบน `main`/dispatch ก่อน push | CVE HIGH/CRITICAL ที่แก้ได้ใน image web | bump digest ของ busybox · ⚠️ busybox ไม่มีฐานข้อมูล package → Trivy แทบไม่มี OS package ให้เทียบ CVE — gate นี้ครอบคลุมจริงเมื่อ base เปลี่ยนเป็น distro · ⚠️ ที่ scan คือ image **linux/amd64** ที่ `docker build` ใน job · ตัวที่ push เป็น buildx build ใหม่ของ Dockerfile เดียวกัน (COPY อย่างเดียว) — ครึ่ง **arm64 ไม่ถูก scan** |
+| Trivy — image ที่เราไม่ได้ build (2026-12-29) | `image-scan` ใน `server.yml` (**ทางไป `main` เท่านั้น**) และ `weekly.yml` · `deploy/scripts/scan-images.sh` อ่าน image ที่ pin ไว้ใน `server/docker-compose.yml` + `deploy/compose/monitoring.yml` แบบ arm64 | CVE HIGH/CRITICAL ที่มีตัวแก้ใน nginx, postgres, redis, etcd, Prometheus, Grafana ฯลฯ ที่ยังไม่มีใครเขียนเหตุผลไว้ | bump digest · หรือถ้าช่องโหว่นั้นมาไม่ถึงเรา เขียนหนึ่งบรรทัดใน `deploy/image-findings.txt` (image, CVE, package, วันที่ต้องดูใหม่, เหตุผล) — CRITICAL ต้องระบุ id เสมอ · เลยวันที่แล้วแดงใน `weekly.yml` เท่านั้น ไม่ขวางการปล่อย · ⚠️ ตัว server ของ postgres/redis ถูก compile ใน image จึงไม่มี package ให้ Trivy เห็น — job แจ้ง (notice) เมื่อ tag มี build ใหม่กว่า |
 
 `ci-guards` บน PR รันเมื่อ `.github/workflows/**`, `deploy/scripts/**`, `deploy/ansible/**` หรือ `server/src/db/migrations/**` เปลี่ยน · บน push ขึ้น `main` รันทุก commit ที่มี code (ข้ามเฉพาะ docs ล้วน — กติกาข้อ 2) และขั้นเทียบ migration ข้ามไปเพราะไม่มี base ให้เทียบ · `workflow_dispatch` รันเสมอ · `server-ci-status` ต้องการผลของมัน.
 ✅ **ปิดแล้ว 2026-12-29** (`deploy/scripts/ci-plan.sh`) — เดิม: filter `frontend` ของ `flutter.yml` ดู `fixtures/client-requests/**` แต่**ไม่ดู** `docs/Backend_design/fixtures/drawer-cash/**` (อ่านโดย `frontend/test/drawer_cash_out_limit_test.dart`) — PR ที่แก้แค่ fixture นั้นไม่รัน `flutter test` (ฝั่ง server ยังรันเพราะ `integration` รันทุก PR).
@@ -473,7 +474,7 @@ RAM < 7168 MiB = เตือน · **profile `vm` (`mob04`) = รายงา�
    deploy fail · ตามด้วย task ที่ยิง `kv/range` แบบไม่มี credential จาก container ใหม่ ต้องได้ **400** (200 = auth ปิด)
 6. rolling: `up -d --no-deps api-1` → รอ healthy → `api-2` → `api-3` → `worker`, `bull-board`
 7. `docker compose run --rm web-sync` — copy `/web` จาก image web ลง volume `web` ที่ Nginx mount อ่าน
-   (แบบเดียวกับ `certgen`) · Nginx ยังเป็น `nginx:1.30.6-alpine` + `server/docker/nginx/nginx.conf` เดิม ·
+   (แบบเดียวกับ `certgen`) · Nginx ยังเป็น `nginx:1.30.9-alpine` + `server/docker/nginx/nginx.conf` เดิม ·
    🔴 **รันหลัง API ทุกตัวเป็น release ใหม่แล้ว** (ต่อจาก `worker`/`bull-board` ในข้อ 6, 2026-09-28) — web ใหม่
    คู่ API เก่าอาจเรียก endpoint/field ที่ยังไม่มี ส่วน web เก่าคู่ API ใหม่เป็นกรณีที่ server ต้องรับอยู่แล้ว
    (outbox ของ build เก่าที่ offline) · ห้ามย้ายกลับไปก่อน `migrate` · **ไม่ล้าง volume ก่อน copy**: ทุกไฟล์
@@ -1096,7 +1097,7 @@ build ด้วย `--dart-define=USE_API_WRITES=true --dart-define=API_BASE_URL
 
 `server/test/k6/README.md` เป็น runbook เต็ม; ที่นี่คือสิ่งที่ต่อเข้า Ansible/compose จริง
 
-* **เส้นทาง:** Prometheus ใน `deploy/compose/monitoring.yml` เปิด `--web.enable-remote-write-receiver`
+* **เส้นทาง:** Prometheus ใน `deploy/compose/monitoring.yml` เปิด `--web.enable-remote-write-receiver` ได้เมื่อ `.env` สั่ง
   (endpoint จริงของ Prometheus คือ `POST /api/v1/write`) แต่ **ไม่ publish port ใหม่ใด ๆ** — เข้าถึงได้
   ทางเดียวคือผ่าน `location = /prometheus-remote-write/api/v1/write` ใน
   `server/docker/nginx/nginx.conf` ซึ่งเป็น **exact match บน path เดียว ไม่ใช่ prefix** (proxy แค่
@@ -1115,18 +1116,11 @@ build ด้วย `--dart-define=USE_API_WRITES=true --dart-define=API_BASE_URL
     (`deploy/ansible/deploy.yml`: อยู่ใน task "Ensure backing datastores, htpasswd-gen
     and etcd are running" ซึ่งมาก่อน task "Validate the copied Nginx configuration"/
     "Recreate Nginx" เสมอ — ไม่งั้น `auth_basic_user_file` จะหาไฟล์ไม่เจอ)
-* 🔴 **receiver เปิดค้างถาวร ไม่มี toggle อัตโนมัติระหว่างช่วงที่ไม่ได้ยิง k6** — `--web.enable-
-  remote-write-receiver` เป็น flag คงที่ใน `monitoring.yml`'s `command:` list ของ compose ปิด/เปิด
-  แบบมี env var ตรง ๆ ไม่ได้ง่าย ๆ (compose ไม่รองรับ "ใส่ arg นี้เมื่อเงื่อนไขจริง" ในลิสต์ ต้องมี
-  wrapper script ถึงจะทำแบบนั้นได้ — สโคปนี้ไม่ทำ) **เกตจริงคือ Nginx** (allowlist + Basic Auth
-  ด้านบน) ไม่ใช่ตัว flag ของ Prometheus เอง — endpoint เปิดอยู่ตลอดแต่ยิงไม่ถึงถ้าไม่ผ่านทั้งสองชั้นนั้น
-  วิธี "ปิด" ระหว่างช่วงพักการทดสอบที่ทำได้จริงตอนนี้:
-  1. **หมุน credential** — รัน `htpasswd-gen` ใหม่ด้วย `K6_REMOTE_WRITE_BASIC_AUTH_PASSWORD` ค่าใหม่
-     ใน `.env`/`DEMO_ENV_FILE` แล้ว re-deploy (บังคับให้ container เก่าที่ยังมีรหัสเดิมใช้งานไม่ได้)
-  2. **ถอด flag ออกจริง** — ลบบรรทัด `--web.enable-remote-write-receiver` ออกจาก
-     `deploy/compose/monitoring.yml` แล้ว deploy ใหม่ (Prometheus recreate ตามปกติของ block
-     monitoring ใน `deploy.yml`) — วิธีนี้ปิด endpoint จริง ไม่ใช่แค่ปิดกั้นที่ Nginx แต่ต้องแก้โค้ด
-     แล้ว deploy ทุกครั้งที่จะเปิด/ปิด จึงไม่เหมาะกับรอบทดสอบสั้น ๆ บ่อย ๆ — ใช้ทาง (1) สำหรับงานประจำวัน
+* **receiver ปิดเป็นค่าเริ่มต้น (2026-12-29)** — เดิมเปิดค้าง และบน Pi พอร์ตของ Prometheus เข้าถึงได้จากทั้ง tailnet โดยไม่ต้อง
+  login จึงเขียนค่าปลอมเข้าไปได้ (เช่น "backup ยังสด") · เปิดเฉพาะวันที่ยิง k6: ใส่
+  `PROMETHEUS_REMOTE_WRITE_FLAG=--web.enable-remote-write-receiver` ใน `.env` แล้ว recreate `prometheus`
+  (คำสั่งอยู่ใน `server/test/k6/README.md`) · เสร็จแล้วเอาบรรทัดออกและ recreate อีกครั้ง · ปิดอยู่ = push ได้ `404`
+  เกตของ Nginx (allowlist + Basic Auth) ยังเหมือนเดิม · ทดสอบทั้งสองสถานะใน `monitoring-alerting.test.sh`
 
 ---
 
