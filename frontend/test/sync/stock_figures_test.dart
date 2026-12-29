@@ -221,4 +221,83 @@ void main() {
       expect(asked.length, lessThan(3));
     });
   });
+
+  group('an answer is older than what is here', () {
+    /// Another device sells, and this one hears of it.
+    Future<void> soldElsewhere() async {
+      server.setStock('p1', 4);
+      server.sellElsewhere(customer: 'c1', mechanic: 'm1');
+      await products.syncFromServer();
+      await customers.syncFromServer();
+      await mechanics.syncFromServer();
+    }
+
+    Future<List<Object>> figures() async {
+      final c = await db.select(db.customers).getSingle();
+      final m = await db.select(db.mechanics).getSingle();
+      return [await stock(), c.points, c.totalSpend, m.creditBalance, m.totalSales];
+    }
+
+    List<Object> serverFigures() {
+      final c = server.customers['c1']!, m = server.mechanics['m1']!;
+      double baht(Object? wire) => double.parse('$wire');
+      return [
+        server.products['p1']!['stock'] as int, c['points'] as int,
+        baht(c['totalSpend']), baht(m['creditBalance']), baht(m['totalSales']),
+      ];
+    }
+
+    const back = ReturnInput(
+      saleId: 'sale-1',
+      refundMethod: 'หักจากเครดิต',
+      items: [ReturnLineInput(productId: 'p1', name: 'p1', qty: 1, price: 100)],
+    );
+
+    test('a bill sent again is answered as the first time', () async {
+      net = (req) async => req.url.path.endsWith('/settle')
+          ? http.Response('', 503)
+          : await commitThen504(req);
+      await expectLater(sales.saveSale(bill()), throwsA(anything));
+      net = null;
+      await soldElsewhere();
+      await sales.resendUnclearSale('sale-1');
+      expect(await figures(), serverFigures());
+      expect(await db.select(db.sales).get(), hasLength(1));
+    });
+
+    test('a refund sent again is answered as the first time', () async {
+      await sales.saveSale(bill(3));
+      net = commitThen504;
+      await expectLater(returns.createReturn(back), throwsA(anything));
+      net = null;
+      await soldElsewhere();
+      await returns.createReturn(back);
+      expect(await figures(), serverFigures());
+      expect(server.notes, hasLength(1));
+    });
+
+    for (final (what, run) in [
+      ('bill', () => sales.saveSale(bill())),
+      ('refund', () => returns.createReturn(back)),
+    ]) {
+      test('a pull overtakes the answer to a $what', () async {
+        if (what == 'refund') await sales.saveSale(bill(3));
+        net = (req) async {
+          net = null;
+          final answer = server.handle(req);
+          await soldElsewhere();
+          return answer;
+        };
+        await run();
+        expect(await figures(), serverFigures());
+      });
+    }
+
+    test('nothing in between: the answer is taken at once', () async {
+      await sales.saveSale(bill(3));
+      expect(await figures(), [7, 30, 300.0, 300.0, 300.0]);
+      await returns.createReturn(back);
+      expect(await figures(), [8, 20, 200.0, 200.0, 200.0]);
+    });
+  });
 }
