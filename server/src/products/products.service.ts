@@ -425,7 +425,7 @@ export class ProductsService {
         tenantId,
         userId: actor.userId,
         deviceId: actor.deviceId,
-        action: 'product.price',
+        action: 'product.price_change',
         entity: 'product',
         entityId: id,
         before,

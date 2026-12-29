@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -83,8 +83,8 @@ describe('audit rows for money and deletions', () => {
     expect((await call('patch', `/products/${product}`, { price: '1.00', cost: '5.00', name: 'Pad 3' })).status).toBe(200);
 
     expect(await audits()).toEqual([
-      { action: 'product.price', entity: 'product', entity_id: product, ...by(), before: { price: '1000.00' }, after: { price: '1.00' } },
-      { action: 'product.price', entity: 'product', entity_id: product, ...by(), before: { cost: '600.00' }, after: { cost: '5.00' } },
+      { action: 'product.price_change', entity: 'product', entity_id: product, ...by(), before: { price: '1000.00' }, after: { price: '1.00' } },
+      { action: 'product.price_change', entity: 'product', entity_id: product, ...by(), before: { cost: '600.00' }, after: { cost: '5.00' } },
     ]);
   });
 
@@ -188,6 +188,33 @@ describe('audit rows for money and deletions', () => {
       { action: 'drawer.entry', entity: 'drawer_entry', entity_id: cashIn.body.data.id, ...by(), before: null, after: { shiftId: cashIn.body.data.shiftId, type: 'in', amount: '500.00' } },
       { action: 'drawer.entry', entity: 'drawer_entry', entity_id: out.body.data.id, ...by(), before: null, after: { shiftId: out.body.data.shiftId, type: 'out', amount: '100.00' } },
     ]);
+  });
+
+  it('work done offline: one row, naming the till that sent it, also when it is sent twice', async () => {
+    const token = `money-audit-${randomUUID()}`;
+    await t.admin.query(`UPDATE devices SET token_hash = $1 WHERE tenant_id = $2::uuid AND id = $3`, [
+      createHash('sha256').update(token).digest('hex'),
+      TENANT,
+      shop.posDeviceId,
+    ]);
+    const id = randomUUID();
+    const op = {
+      opId: randomUUID(),
+      idempotencyKey: `k-${id}`,
+      type: 'drawer.entry',
+      payload: { id, type: 'out', amount: '40.00', note: 'ลูกค้าลับ', createdAt: new Date().toISOString() },
+    };
+    for (let i = 0; i < 2; i++) {
+      const res = await request(t.app.getHttpServer())
+        .post('/api/v1/sync/push')
+        .set('X-Device-Token', token)
+        .send({ outboxRemaining: 0, ops: [op] });
+      expect(res.status).toBe(200);
+    }
+    const rows = await audits();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ action: 'drawer.entry', entity_id: id, device_id: shop.posDeviceId, after: { type: 'out', amount: '40.00' } });
+    expect(rows[0].user_id).toBeTruthy();
   });
 
   it('tax settings, not the shop\'s address', async () => {

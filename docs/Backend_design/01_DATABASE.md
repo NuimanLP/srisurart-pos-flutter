@@ -455,6 +455,21 @@ CREATE TABLE audit_log (
 CREATE INDEX idx_audit_tenant_time ON audit_log (tenant_id, created_at DESC);
 ```
 
+**การแก้ไขเรื่องเงินที่ลง `audit_log` (2026-12-29)** — ทรานแซกชันเดียวกับการแก้ ใส่ user + device เสมอ และเฉพาะเมื่อค่าเปลี่ยนจริง:
+
+| `action` | เมื่อ | `before` → `after` |
+|---|---|---|
+| `product.price_change` | ราคาหรือต้นทุนเปลี่ยนจากหน้าแก้ไขสินค้า | `price` / `cost` เฉพาะตัวที่เปลี่ยน |
+| `product.delete` · `customer.delete` · `mechanic.delete` | ลบสำเร็จครั้งแรก | สินค้า: ราคา ต้นทุน สต็อก · คน: ไม่มี (มีแค่ id) |
+| `return.create` | รับคืน | เลข CN, บิล, ยอดคืน, วิธีคืน, กะ, บิลถูก void ไหม |
+| `mechanic.credit_limit` | ตั้งหรือแก้วงเงิน | วงเงินเก่า → ใหม่ |
+| `mechanic.credit_payment` · `…_overpayment` | รับชำระหนี้ (เกินยอดค้างใช้ชื่อหลัง) | เลข CP, ยอด, หนี้ก่อนและหลัง |
+| `drawer.entry` | เงินเข้า/ออกลิ้นชัก | กะ, ประเภท, ยอด |
+| `settings.update` | `taxRate` `taxId` `branchNo` | เฉพาะตัวที่เปลี่ยน |
+
+🔴 **ห้ามใส่ชื่อ เบอร์โทร หรือข้อความที่พิมพ์เอง** (เหตุผลคืนของ, note ของลิ้นชัก): แถวใน `audit_log` ลบไม่ได้ · ข้อความอยู่ในแถวของเอกสารนั้นแล้ว ·
+การขายไม่ลงแถว เพราะบิลบอกคนขายและเครื่องอยู่แล้ว · PO รับของ, ปรับสต็อก, void มีแถวอยู่เดิม
+
 > ### ⚠️ `change_log` มีบั๊ก cursor ที่ต้องรู้ก่อนใช้
 > `BIGSERIAL` จ่ายเลข **ตอน INSERT ไม่ใช่ตอน COMMIT** — transaction ที่ได้ `server_seq = 100`
 > อาจ commit **ทีหลัง** ตัวที่ได้ 101 ดังนั้นเครื่องที่ pull ไปถึง 101 แล้วขอ `> 101`
