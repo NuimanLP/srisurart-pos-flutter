@@ -19,6 +19,7 @@ import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/parked_repository.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
+import 'package:srisurart_pos/data/repositories/shifts_repository.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
@@ -29,9 +30,11 @@ import 'package:srisurart_pos/presentation/widgets/checkout_bill_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_product_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
+import 'package:srisurart_pos/presentation/widgets/receipt_view.dart';
 
 import 'pull_sync_test.dart' show InMemoryTokenStorage;
 import 'support/checkout_actions.dart';
+import 'support/fake_sales_server.dart';
 import 'support/real_fonts.dart';
 
 const _t0 = '2026-09-20T10:00:00.000Z';
@@ -115,6 +118,7 @@ void main() {
         final list = req.url.pathSegments.last;
         asked.add(list);
         await answer.future;
+        if (req.method == 'POST') return FakeSalesServer().handle(req);
         if (list == 'mechanics') await mechanicsAnswer?.future;
         final all = server[list] ?? const <Map<String, dynamic>>[];
         final after = req.url.queryParameters['afterId'];
@@ -607,6 +611,42 @@ void main() {
       expect(asked, containsAll(['settings', 'payment-accounts']));
       expect(asked, isNot(contains('sales')));
       expect(asked, isNot(contains('returns')));
+    });
+  });
+
+  // Whoever adds one here lets every customer wait for it.
+  testWidgets('opening it, coming back to it and selling: how many requests', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      await ShiftsRepository(db).openShift(500);
+      answer.complete();
+      await wait(tester);
+      const lists = [
+        'products', 'categories', 'customers', 'mechanics', 'settings',
+        'payment-accounts',
+      ];
+      expect(asked, unorderedEquals(lists));
+      asked.clear();
+      onSellScreen.value = false;
+      await wait(tester);
+      onSellScreen.value = true;
+      await wait(tester);
+      expect(asked, unorderedEquals(lists));
+      asked.clear();
+      await scan(tester, 'PN-3');
+      expect(asked, isEmpty, reason: 'a scan');
+      await openPayment(tester, PaymentMethod.qr);
+      await tester.tap(paymentConfirm);
+      await wait(tester);
+      expect(find.byType(ReceiptView), findsOneWidget);
+      expect(
+        asked,
+        unorderedEquals([
+          'payment-accounts', 'sales', // then what the sale has changed
+          'products', 'customers', 'mechanics', 'settings',
+        ]),
+      );
     });
   });
 

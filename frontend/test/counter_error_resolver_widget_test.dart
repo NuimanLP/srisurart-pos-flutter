@@ -69,9 +69,14 @@ class _StubShiftsRepo extends ShiftsRepository {
   }
 
   @override
-  Future<DrawerEntryRow> addDrawerEntry(String type, double amount, [String? note]) async {
+  Future<DrawerEntryRow> addDrawerEntry(
+    String type,
+    double amount,
+    String? note, {
+    Object? action,
+  }) async {
     if (errorToThrow != null) throw errorToThrow!;
-    return super.addDrawerEntry(type, amount, note);
+    return super.addDrawerEntry(type, amount, note, action: action);
   }
 }
 

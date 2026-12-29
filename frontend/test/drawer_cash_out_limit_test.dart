@@ -26,6 +26,7 @@ import 'package:srisurart_pos/core/network/api_exception.dart';
 import 'package:srisurart_pos/core/utils/dates.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api/api_shifts_repository.dart';
+import 'package:srisurart_pos/data/repositories/api/api_wire.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
 import 'package:srisurart_pos/data/repositories/shifts_repository.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
@@ -45,10 +46,11 @@ class _CountingShifts extends ShiftsRepository {
   Future<DrawerEntryRow> addDrawerEntry(
     String type,
     double amount,
-    String? note,
-  ) {
+    String? note, {
+    Object? action,
+  }) {
     addCalls++;
-    return super.addDrawerEntry(type, amount, note);
+    return super.addDrawerEntry(type, amount, note, action: action);
   }
 }
 
@@ -416,6 +418,88 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       GoogleFonts.config.allowRuntimeFetching = false;
       await initializeDateFormatting('th', null);
+    });
+
+    testWidgets('no answer, pressed again after eleven minutes: the same entry '
+        'until the form is edited or answered', (tester) async {
+      tester.view.physicalSize = const Size(1800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(() => PendingWrites.now = DateTime.now);
+      var clock = DateTime.now();
+      PendingWrites.now = () => clock;
+
+      final sent = <String>[];
+      var answers = false;
+      final repo = ApiShiftsRepository(
+        api: ApiClient(
+          baseUrl: 'http://example.com',
+          httpClient: MockClient((req) async {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            sent.add(body['id'] as String);
+            if (!answers) return http.Response('<html>504</html>', 504);
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  ...body,
+                  'shiftId': 'sh',
+                  'createdAt': clock.toUtc().toIso8601String(),
+                },
+              }),
+              201,
+            );
+          }),
+        ),
+        db: db,
+        drift: shifts,
+      );
+
+      await tester.runAsync(() async {
+        await shifts.openShift(1000, id: 'sh');
+        await tester.pumpWidget(
+          MultiRepositoryProvider(
+            providers: [
+              ...repositoryProviders(db),
+              RepositoryProvider<ShiftsRepository>.value(value: repo),
+            ],
+            child: const MaterialApp(home: Scaffold(body: CashDrawerScreen())),
+          ),
+        );
+        await tester.pumpAndSettle(const Duration(milliseconds: 200));
+
+        Future<void> type(String amount) => tester.enterText(
+          find.widgetWithText(TextField, 'จำนวนเงิน'),
+          amount,
+        );
+        Future<void> pressLater() async {
+          clock = clock.add(const Duration(minutes: 11));
+          await tester.tap(find.text('+ เพิ่ม'));
+          await tester.pumpAndSettle();
+        }
+
+        await type('50');
+        await pressLater();
+        // Reading what he typed is not an edit.
+        await tester.tap(find.widgetWithText(TextField, 'จำนวนเงิน'));
+        await pressLater();
+        expect(sent, hasLength(2));
+        expect(sent[1], sent[0]);
+
+        await type('');
+        await type('50');
+        await pressLater();
+        expect(sent[2], isNot(sent[0]), reason: 'typed anew');
+
+        answers = true;
+        await pressLater();
+        expect(sent[3], sent[2]);
+        await type('50');
+        await pressLater();
+        expect(sent[4], isNot(sent[3]), reason: 'the last one was answered');
+        expect(await entryCount(), 2);
+      });
     });
 
     testWidgets('refuses an over-limit cash-out without calling the repo', (

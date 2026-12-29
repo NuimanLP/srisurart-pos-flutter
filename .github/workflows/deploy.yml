@@ -68,6 +68,9 @@ jobs:
     # going to deploy never reaches the self-hosted runner or the `deploy-demo` concurrency slot.
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # did both CI workflows pass?
     if: >-
       github.repository == 'NuimanLP/srisurart-pos-flutter' && (
         (github.event_name == 'workflow_run'
@@ -145,7 +148,18 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           SHA: ${{ steps.sha.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Images alone do not say the commit is good: the other workflow may be red, or still running.
+          if [[ "$EVENT" == "workflow_run" ]]; then
+            green=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&branch=main&event=push" \
+              --jq '[.workflow_runs[] | select(.conclusion == "success") | .name | select(. == "Server CI" or . == "Flutter CI")] | unique | length')
+            if [[ "$green" != 2 ]]; then
+              echo "::notice::Not deploying $SHA: Server CI and Flutter CI are not both green for it. The one that turns green last triggers the deploy."
+              echo "images_ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           rc=0
           deploy/scripts/verify-ghcr-tags.sh "$SHA" || rc=$?
           if [[ "$rc" == 0 ]]; then

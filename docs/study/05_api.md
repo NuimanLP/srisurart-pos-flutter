@@ -873,7 +873,7 @@ flowchart TB
     subgraph FE["📱 ฝั่งแอป (Dart)"]
         C1["api_wire.dart<br/>wireMoney, isVerdict, PendingWrites"]
         C2["server_error_resolver.dart<br/>code → ไทย"]
-        T1["api_repository_contract_test.dart<br/>sync_fixtures_test.dart"]
+        T1["api_repository_contract_test.dart<br/>sync_service_contract_test.dart"]
     end
     subgraph BE["🖥️ ฝั่ง server (TS)"]
         S1["envelope.interceptor.ts<br/>http-exception.filter.ts"]
@@ -940,7 +940,7 @@ batch.no-active-user-403.json       batch.stop-at-retry.json
 
 ผู้ใช้ไฟล์เหล่านี้ (ตรวจด้วย grep):
 - ฝั่ง server: `server/test/sync-push-fixtures.e2e-spec.ts`
-- ฝั่งแอป: `frontend/test/sync/sync_fixtures_test.dart`, `frontend/test/sync/sync_service_contract_test.dart`, `frontend/test/sync_service_test.dart`
+- ฝั่งแอป: `frontend/test/sync/sync_service_contract_test.dart`, `frontend/test/sync_service_test.dart`
 
 **ทำไมเวิร์ก:** lane B (engine ในแอป) กับ lane C (server) ทดสอบกับ **ไฟล์เดียวกัน** โดยไม่ต้องรอกัน
 ถ้าใครจะเปลี่ยนรูปร่าง ต้องแก้ fixture → test อีกฝั่งแดงทันที → ต้องคุยกัน
@@ -1137,7 +1137,7 @@ curl -k -i https://localhost/metrics      # → 404 จาก Nginx (ตั้�
 - **ปัญหาที่มันแก้:** lane B กับ lane C ต้องทำงานขนานกันโดยไม่ต้องรอ และต้องรู้ทันทีเมื่อเข้าใจไม่ตรงกัน
 - **ทำไมเลือกท่านี้:** เทียบกับ OpenAPI — fixture บรรยาย **พฤติกรรม** ได้ (replay-by-key, stop-at-retry) ซึ่ง schema บรรยายไม่ได้
 - **ดียังไง / ราคา:** เร็ว ถูก · ราคา: ครอบเฉพาะเคสที่มีไฟล์ — เคสที่ไม่มี fixture (online→push) หลุดได้
-- **อยู่ตรงไหน:** `docs/Backend_design/fixtures/sync-push/` (18 ไฟล์), `server/test/sync-push-fixtures.e2e-spec.ts`, `frontend/test/sync/sync_fixtures_test.dart`
+- **อยู่ตรงไหน:** `docs/Backend_design/fixtures/sync-push/` (18 ไฟล์), `server/test/sync-push-fixtures.e2e-spec.ts`, `frontend/test/sync/sync_service_contract_test.dart`
 
 ### 10. Seam / facade (`SyncFacade`)
 

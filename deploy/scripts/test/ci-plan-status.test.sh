@@ -80,6 +80,15 @@ for workflow in server flutter; do
   done
 done
 
+# No release image before every other job has its say: a job the publisher does not wait for can turn red
+# after the push. build-web looks only at its direct needs; publish-image needs all that build-image needs.
+needs_of() { sed -n "/^  $2:\$/,/^    steps:/s/^    needs: \[\(.*\)\]\$/\1/p" ".github/workflows/$1.yml" | tr -d ' ' | tr ',' '\n'; }
+waits() { # <workflow> <publisher> <its needs>
+  verdict "$2 waits for every job" "" "$(comm -23 <(needs_of "$1" "$1-ci-status" | grep -vx "$2" | sort) <(sort -u <<<"$3") | xargs)"
+}
+waits flutter build-web "$(needs_of flutter build-web)"
+waits server publish-image "$(needs_of server publish-image; needs_of server build-image)"
+
 # ── the level, by event ───────────────────────────────────────────────────────────────────────────
 mkdir "$WORK/bin" "$WORK/repo"
 cat > "$WORK/bin/gh" <<'STUB'
