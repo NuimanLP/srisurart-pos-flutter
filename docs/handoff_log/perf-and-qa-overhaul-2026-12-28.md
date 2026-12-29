@@ -136,6 +136,11 @@ The new look goes to the Pi first; the rest of the QA work follows in a release 
 - #887 merged into `develop` as `1ae3d10f`: restore starts the shop again, smoke test after a deploy, rehearsal. **Not** in tonight's release. The old `restore-db.sh` stays on the Pi until `provision.yml` runs; with it, start the app by hand after a restore (`docs/rules/ci-cd-deploy.md`).
 - Before the release: merge the three branches into `feat/new-look`, look at the pictures of every screen, run the whole client suite here, then PR to `main`, CI, backup, Pi.
 
+**State 2026-12-29 18:55**
+- Sell screen and payment step (`d3b27c04`) read in full by the orchestrator: prices, discount, parked bills, unclear bills and the payment rules are as before; only the look changed. Still open there: special cases, tests.
+- mechanics done and committed on `feat/new-look-lists`; products and money screens are written but not committed yet.
+- #890 (server and queue bugs) read and found right; merges into `develop` when green, after the new look. #891, #892, #894, #895 are throwaway PRs B uses to prove the new checks: close them and delete their `qa-b/*` branches at the end.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
