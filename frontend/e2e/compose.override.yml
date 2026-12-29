@@ -1,0 +1,7 @@
+# The stack of the browser tests: docker compose -p e2e -f server/docker-compose.yml -f <this file>
+services:
+  nginx:
+    restart: "no"
+    ports: !override ["127.0.0.1:18443:443"]
+    # The web build under test; the upgrade test swaps the files in this folder.
+    volumes: ["${E2E_WEB_DIR:?}:/usr/share/nginx/html:ro"]
