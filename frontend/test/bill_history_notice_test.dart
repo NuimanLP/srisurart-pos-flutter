@@ -21,6 +21,7 @@ import 'package:srisurart_pos/presentation/screens/mechanics_screen.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/screens/reports_screen.dart';
 import 'package:srisurart_pos/presentation/screens/returns_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/list_page.dart';
 import 'package:srisurart_pos/presentation/widgets/bill_history_notice.dart';
 import 'package:srisurart_pos/presentation/widgets/closing_report.dart';
 import 'package:srisurart_pos/presentation/widgets/device_role_banner.dart';
@@ -167,7 +168,10 @@ void main() {
     await settle(tester);
     // The bill's line, with its quantity to give back.
     expect(find.textContaining('Pad'), findsWidgets);
-    final line = find.textContaining('Pad').evaluate().first;
+    final line = find
+        .descendant(of: find.byType(SidePane), matching: find.text('Pad'))
+        .evaluate()
+        .single;
 
     server.sell('two one', DateTime.now());
     server.intercept = (req) async => req.url.path.endsWith('returns')
@@ -181,7 +185,8 @@ void main() {
     await settle(tester);
     expect(find.text('RC-two one'), findsOneWidget);
     expect(tester.widget<TextField>(search).controller!.text, 'one');
-    expect(find.textContaining('Pad').evaluate().first, same(line));
+    expect(line.mounted, isTrue); // the open bill was not built anew
+    expect(find.text('Pad').evaluate(), contains(same(line)));
   });
 
   testWidgets('another period, or coming back to the app, brings new bills', (
@@ -309,7 +314,7 @@ void main() {
     expect(find.text(billHistoryIncomplete), findsNothing);
     await tester.enterText(find.byType(TextField).first, 'buyer');
     await settle(tester);
-    await tester.drag(find.text('ลูกค้า 5'), const Offset(0, -900));
+    await tester.drag(find.text('ลูกค้า 5'), const Offset(0, -1100));
     await settle(tester);
     expect(find.text('ลูกค้า 30'), findsOneWidget);
     expect(find.text('77'), findsNothing);

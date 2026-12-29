@@ -183,7 +183,9 @@ void main() {
       final repo = ApiQuotesRepository(db, ApiClient(httpClient: client));
       await pumpQuotesScreen(tester, db, repo, pending);
 
-      await tester.tap(find.byTooltip('ลบ'));
+      await tester.tap(find.text('ลูกค้าทดสอบ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ลบใบเสนอราคา'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('ตกลง'));
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
@@ -214,8 +216,10 @@ void main() {
       );
       await pumpQuotesScreen(tester, db, QuotesRepository(db), pending);
 
-      expect(find.text('ดู'), findsOneWidget, reason: 'the row is shown');
-      expect(find.byTooltip('ลบ'), findsNothing);
+      await tester.tap(find.text('ลูกค้าทดสอบ'));
+      await tester.pumpAndSettle();
+      expect(find.text('ดู'), findsOneWidget, reason: 'the quote is open');
+      expect(find.textContaining('ลบ'), findsNothing);
     });
   });
 
@@ -240,6 +244,8 @@ void main() {
       );
       addTearDown(() => tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('net.nfet.printing'), null));
+      await tester.tap(find.text('ลูกค้าทดสอบ'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('ดู'));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 50));
