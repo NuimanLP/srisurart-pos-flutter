@@ -313,7 +313,7 @@ void main() {
     expect(find.text(billHistoryIncomplete), findsNothing);
     await tester.enterText(find.byType(TextField).first, 'buyer');
     await settle(tester);
-    await tester.drag(find.text('ลูกค้า 5'), const Offset(0, -900));
+    await tester.drag(find.text('ลูกค้า 5'), const Offset(0, -1100));
     await settle(tester);
     expect(find.text('ลูกค้า 30'), findsOneWidget);
     expect(find.text('77'), findsNothing);

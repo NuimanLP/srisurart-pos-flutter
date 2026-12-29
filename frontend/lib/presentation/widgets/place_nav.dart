@@ -76,7 +76,7 @@ const List<NavPlace> navPlaces = [
   // agent ร่าง — owner approval
   NavPlace(Icons.people_outlined, 'ลูกค้า·ช่าง', [
     NavScreen(AppRoutes.mechanics, 'ช่าง', ownControls: true),
-    NavScreen(AppRoutes.customers, 'ลูกค้า'),
+    NavScreen(AppRoutes.customers, 'ลูกค้า', ownControls: true),
   ]),
   // agent ร่าง — owner approval
   NavPlace(Icons.storefront_outlined, 'ร้านวันนี้', [

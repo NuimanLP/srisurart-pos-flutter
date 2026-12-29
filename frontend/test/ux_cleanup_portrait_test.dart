@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:srisurart_pos/presentation/widgets/list_page.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
@@ -51,8 +52,10 @@ Future<void> _pump(
 void main() {
   testWidgets('ลูกค้า: แก้ไข and ลบ are on screen in portrait', (tester) async {
     await _pump(tester, const CustomersScreen());
-    for (final label in ['แก้ไข', 'ลบ']) {
-      expect(find.text(label), findsNWidgets(3));
+    await tester.tap(find.byType(NameCell).first); // they are in the open row
+    await tester.pumpAndSettle();
+    for (final label in ['แก้ไข', 'ลบลูกค้า']) {
+      expect(find.text(label), findsOneWidget);
       for (final e in find.text(label).evaluate()) {
         final box = e.renderObject! as RenderBox;
         final right = box.localToGlobal(box.size.topRight(Offset.zero)).dx;

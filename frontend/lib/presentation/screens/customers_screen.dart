@@ -1,8 +1,10 @@
 // CustomersScreen — ลูกค้า: customer registry + loyalty points.
 //
 // Behaviour parity port of pos/CustomersScreen.jsx:
-//  • Top bar: total-customers stat, total-spend stat, search box, + เพิ่มลูกค้า.
-//  • Table: รหัส / ชื่อ / เบอร์โทร / ที่อยู่ / แต้ม / ยอดซื้อรวม / จำนวนบิล / actions.
+//  • The page (ListPage): search box, + เพิ่มลูกค้า, how many customers, total spend.
+//  • Table: ชื่อ (+ รหัส) / เบอร์โทร / ที่อยู่ / แต้ม / จำนวนบิล / ยอดซื้อรวม; fewer
+//    columns on a narrow window.
+//  • The open customer, beside it: everything known, แก้ไข, ลบลูกค้า.
 //  • Search filters by name (EN/TH), phone, code (case-insensitive).
 //  • Add / edit modal (ชื่อ TH/EN, เบอร์โทร, ที่อยู่); save validates a name.
 //  • Delete with a confirm that warns when the customer has bills.
@@ -13,23 +15,25 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:drift/drift.dart' show Value;
 
 import '../../core/network/server_error_resolver.dart';
-import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/customers_repository.dart';
 import '../../data/repositories/sales_repository.dart';
 import '../widgets/app_button.dart';
-import '../widgets/app_card.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/bill_history_notice.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/lazy_data_table.dart';
+import '../widgets/list_page.dart';
 import '../widgets/loading_view.dart';
+import '../widgets/page_controls.dart';
 import '../widgets/search_field.dart';
 import '../widgets/sync_status_builder.dart';
+import '../widgets/thai_format.dart';
 
 class CustomersScreen extends StatefulWidget {
   const CustomersScreen({super.key});
@@ -39,7 +43,8 @@ class CustomersScreen extends StatefulWidget {
 }
 
 class _CustomersScreenState extends State<CustomersScreen> {
-  String _search = '';
+  final _search = TextEditingController();
+  String? _selectedId;
   // Created in initState/_refresh — never inline in build — so a rebuild
   // (e.g. typing in the search box) doesn't refetch.
   late Future<List<CustomerRow>> _dataFuture;
@@ -51,6 +56,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
   void initState() {
     super.initState();
     _dataFuture = _loadData();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   Future<List<CustomerRow>> _loadData() async {
@@ -71,7 +82,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   });
 
   List<CustomerRow> _filter(List<CustomerRow> all) {
-    final q = _search.toLowerCase();
+    final q = _search.text.toLowerCase();
     if (q.isEmpty) return all;
     return all.where((c) {
       return c.name.toLowerCase().contains(q) ||
@@ -140,46 +151,130 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   ),
                 );
               }
-              final customers = snap.data!;
-              final filtered = _filter(customers);
-              final totalSpend = customers.fold<double>(
-                0,
-                (s, c) => s + c.totalSpend,
-              );
-              return Column(
-                children: [
-                  _TopBar(
-                    customerCount: customers.length,
-                    totalSpend: totalSpend,
-                    onSearch: (v) => setState(() => _search = v),
-                    onAdd: () => _openEditor(),
-                  ),
-                  Expanded(
-                    // A search with no match is not "no customers yet".
-                    child: filtered.isEmpty
-                        ? (customers.isEmpty
-                              ? const EmptyState(
-                                  icon: Icons.people_outline,
-                                  message: 'ยังไม่มีลูกค้า',
-                                )
-                              : const EmptyState(
-                                  icon: Icons.person_search_outlined,
-                                  message: 'ไม่พบลูกค้าที่ค้นหา',
-                                ))
-                        : _CustomersTable(
-                            customers: filtered,
-                            billCountByCustomer: _billCount,
-                            onEdit: (c) => _openEditor(customer: c),
-                            onDelete: _handleDelete,
-                            isDegraded: isDegraded,
-                          ),
-                  ),
-                ],
-              );
+              return _buildPage(snap.data!, isDegraded);
             },
           );
         },
       )),
+    );
+  }
+
+  Widget _buildPage(List<CustomerRow> customers, bool isDegraded) {
+    final filtered = _filter(customers);
+    final totalSpend = customers.fold<double>(0, (s, c) => s + c.totalSpend);
+    final selected = customers.where((c) => c.id == _selectedId).firstOrNull;
+    void close() => setState(() => _selectedId = null);
+    return ListPage(
+      controls: PageControls(
+        search: SearchField(
+          hint: 'ค้นหาลูกค้า / เบอร์โทร…',
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+        ),
+        actions: [
+          AppButton(
+            label: 'เพิ่มลูกค้า',
+            icon: Icons.add,
+            onPressed: () => _openEditor(),
+          ),
+        ],
+      ),
+      filters: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        child: Text(
+          'ลูกค้าทั้งหมด ${thaiInt(customers.length)} · ยอดขายรวม ${baht(totalSpend)}',
+          style: AppType.name,
+        ),
+      ),
+      list: _table(
+        filtered,
+        // A search with no match is not "no customers yet".
+        customers.isEmpty
+            ? const EmptyState(
+                icon: Icons.people_outline,
+                message: 'ยังไม่มีลูกค้า',
+              )
+            : const EmptyState(
+                icon: Icons.person_search_outlined,
+                message: 'ไม่พบลูกค้าที่ค้นหา',
+              ),
+      ),
+      detail: selected == null
+          ? null
+          : _CustomerDetail(
+              customer: selected,
+              billCount: _billCount[selected.id] ?? 0,
+              onClose: close,
+              onEdit: () => _openEditor(customer: selected),
+              onDelete: isDegraded
+                  ? null
+                  : () => _handleDelete(selected, _billCount[selected.id] ?? 0),
+            ),
+      onCloseDetail: close,
+    );
+  }
+
+  Widget _table(List<CustomerRow> rows, Widget empty) {
+    bool full(double width) => width >= 900;
+    DataColumn number(String label, double width) => DataColumn(
+      label: Text(label),
+      numeric: true,
+      columnWidth: lazyColumnWidth(context, width),
+    );
+    return SheetTable(
+      empty: empty,
+      columns: (width) => [
+        const DataColumn(label: Text('ชื่อ'), columnWidth: FlexColumnWidth(3)),
+        if (full(width)) ...[
+          DataColumn(
+            label: const Text('เบอร์โทร'),
+            columnWidth: lazyColumnWidth(context, 118),
+          ),
+          const DataColumn(
+            label: Text('ที่อยู่'),
+            columnWidth: FlexColumnWidth(2),
+          ),
+          number('แต้ม', 84),
+          number('จำนวนบิล', 90),
+        ],
+        number('ยอดซื้อรวม', 146),
+      ],
+      rowCount: rows.length,
+      row: (i, width) {
+        final c = rows[i];
+        final bills = _billCount[c.id] ?? 0;
+        return DataRow(
+          selected: c.id == _selectedId,
+          onSelectChanged: (_) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            setState(() => _selectedId = c.id);
+          },
+          cells: [
+            DataCell(
+              NameCell(
+                _nameOf(c),
+                second: [
+                  c.code,
+                  if (!full(width) && (c.phone ?? '').isNotEmpty) c.phone!,
+                  if (c.name.isNotEmpty && c.name != _nameOf(c)) c.name,
+                ].join(' · '),
+              ),
+            ),
+            if (full(width)) ...[
+              DataCell(QuietText(c.phone ?? '')),
+              DataCell(QuietText(c.address ?? '', maxLines: 2)),
+              DataCell(QuietText(thaiInt(c.points))),
+              DataCell(QuietText(thaiInt(bills))),
+            ],
+            DataCell(
+              AmountCell(
+                baht(c.totalSpend),
+                under: full(width) ? null : '${thaiInt(bills)} บิล',
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -194,401 +289,81 @@ class _CustomersScreenState extends State<CustomersScreen> {
   );
 }
 
-class _TopBar extends StatelessWidget {
-  final int customerCount;
-  final double totalSpend;
-  final ValueChanged<String> onSearch;
-  final VoidCallback onAdd;
+/// The Thai name, or the other one: only one of the two has to be filled in.
+String _nameOf(CustomerRow c) => c.nameTH.isNotEmpty ? c.nameTH : c.name;
 
-  const _TopBar({
-    required this.customerCount,
-    required this.totalSpend,
-    required this.onSearch,
-    required this.onAdd,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final divider = theme.dividerColor;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: divider)),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final stats = [
-            _Stat(value: '$customerCount', label: 'ลูกค้าทั้งหมด'),
-            const SizedBox(width: 28),
-            _Stat(value: baht(totalSpend), label: 'ยอดขายรวม'),
-          ];
-          final search = SearchField(
-            hint: 'ค้นหาลูกค้า / เบอร์โทร…',
-            onChanged: onSearch,
-          );
-          final addButton = AppButton(
-            label: 'เพิ่มลูกค้า',
-            icon: Icons.add,
-            onPressed: onAdd,
-          );
-          // Wide (>= AppBreakpoints.customersTopBarRow, 900dp): the original
-          // single row — un-flexed stats, fixed 260px search, one Spacer
-          // pushing the search + button flush right. Narrower widths stack.
-          if (constraints.maxWidth >= AppBreakpoints.customersTopBarRow) {
-            return Row(
-              children: [
-                ...stats,
-                const Spacer(),
-                SizedBox(width: 260, child: search),
-                const SizedBox(width: 16),
-                addButton,
-              ],
-            );
-          }
-          // Narrow (phone, small tablet): stack the stats row above a full-width search +
-          // button so nothing overflows horizontally.
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Wrap: a large spend figure (or 2x–3x zoom) drops the second
-              // stat to its own line instead of overflowing.
-              Wrap(
-                spacing: 28,
-                runSpacing: 8,
-                children: [stats.first, stats.last],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: search),
-                  const SizedBox(width: 16),
-                  addButton,
-                ],
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  final String value;
-  final String label;
-  const _Stat({required this.value, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-            height: 1,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.secondary,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CustomersTable extends StatelessWidget {
-  final List<CustomerRow> customers;
-  final Map<String, int> billCountByCustomer;
-  final ValueChanged<CustomerRow> onEdit;
-  final void Function(CustomerRow, int) onDelete;
-  final bool isDegraded;
-
-  const _CustomersTable({
-    required this.customers,
-    required this.billCountByCustomer,
+/// Everything known about one customer.
+class _CustomerDetail extends StatelessWidget {
+  const _CustomerDetail({
+    required this.customer,
+    required this.billCount,
+    required this.onClose,
     required this.onEdit,
     required this.onDelete,
-    this.isDegraded = false,
   });
 
-  // Below this width the multi-column table (~900px) can't fit: iPad portrait
-  // scrolled แก้ไข / ลบ off the right edge. Cards instead.
-  static const double _tableBreakpoint = 900;
+  final CustomerRow customer;
+  final int billCount;
+  final VoidCallback onClose;
+  final VoidCallback onEdit;
+
+  /// Null while the server is away.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < _tableBreakpoint) {
-          return _buildCardList(context);
-        }
-        return _buildTable(context);
-      },
-    );
-  }
-
-  Widget _buildTable(BuildContext context) {
-    final theme = Theme.of(context);
-    final headerStyle = theme.textTheme.labelMedium?.copyWith(
-      fontWeight: FontWeight.w700,
-      color: theme.colorScheme.secondary,
-    );
-    TableColumnWidth w(double min, double fraction) =>
-        lazyColumnWidth(context, min, fraction);
-    return LazyDataTable(
-      headingTextStyle: headerStyle,
-      columnSpacing: 28,
-      horizontalMargin: 18,
-      minWidth: 960,
-      columns: [
-        DataColumn(label: const Text('รหัส'), columnWidth: w(98, .09)),
-        const DataColumn(label: Text('ชื่อ'), columnWidth: FlexColumnWidth()),
-        DataColumn(label: const Text('เบอร์โทร'), columnWidth: w(124, .12)),
-        DataColumn(label: const Text('ที่อยู่'), columnWidth: w(180, .17)),
-        DataColumn(label: const Text('แต้ม'), columnWidth: w(74, .07)),
-        DataColumn(label: const Text('ยอดซื้อรวม'), columnWidth: w(118, .11)),
-        DataColumn(label: const Text('จำนวนบิล'), columnWidth: w(98, .1)),
-        DataColumn(label: const Text(''), columnWidth: w(200, .15)),
-      ],
-      rowCount: customers.length,
-      rowBuilder: (i) {
-        final c = customers[i];
-        return _buildRow(context, theme, c, billCountByCustomer[c.id] ?? 0);
-      },
-    );
-  }
-
-  Widget _buildCardList(BuildContext context) {
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: customers.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (context, i) {
-        final c = customers[i];
-        return _buildCard(context, c, billCountByCustomer[c.id] ?? 0);
-      },
-    );
-  }
-
-  Widget _buildCard(BuildContext context, CustomerRow c, int billCount) {
-    final theme = Theme.of(context);
-    final monoStyle = theme.textTheme.bodySmall?.copyWith(
-      color: AppTones.of(context).muted,
-      fontFamily: 'monospace',
-    );
-    final labelStyle = theme.textTheme.labelSmall?.copyWith(
-      color: theme.colorScheme.secondary,
-    );
-    final numStyle = theme.textTheme.titleMedium?.copyWith(
-      fontWeight: FontWeight.w700,
-    );
-
-    Widget metric(String label, String value) {
-      return Column(
+    final c = customer;
+    Widget row(String label, String value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+        spacing: 16,
         children: [
-          Text(label, style: labelStyle),
-          const SizedBox(height: 2),
-          Text(value, style: numStyle),
-        ],
-      );
-    }
-
-    return AppCard(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(c.code, style: monoStyle),
-                    const SizedBox(height: 4),
-                    Text(
-                      c.nameTH,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (c.name.isNotEmpty)
-                      Text(
-                        c.name,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.secondary,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if ((c.phone ?? '').isNotEmpty)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.phone_outlined,
-                      size: 16,
-                      color: theme.colorScheme.secondary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(c.phone!, style: theme.textTheme.bodyMedium),
-                  ],
-                ),
-            ],
-          ),
-          if ((c.address ?? '').isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              c.address!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.secondary,
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          // One line on a tablet; on a phone the buttons drop under the numbers.
-          SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 24,
-              runSpacing: 4,
-              children: [
-                Wrap(
-                  spacing: 24,
-                  runSpacing: 8,
-                  children: [
-                    metric('แต้ม', '${c.points}'),
-                    metric('ยอดซื้อรวม', baht(c.totalSpend)),
-                    metric('จำนวนบิล', '$billCount'),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton.icon(
-                      onPressed: () => onEdit(c),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('แก้ไข'),
-                    ),
-                    const SizedBox(width: 6),
-                    TextButton.icon(
-                      onPressed: isDegraded
-                          ? null
-                          : () => onDelete(c, billCount),
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      label: const Text('ลบ'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppTones.of(context).danger,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+          QuietText(label),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: AppType.second.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
         ],
       ),
     );
-  }
-
-  DataRow _buildRow(
-    BuildContext context,
-    ThemeData theme,
-    CustomerRow c,
-    int billCount,
-  ) {
-    final monoStyle = theme.textTheme.bodySmall?.copyWith(
-      color: AppTones.of(context).muted,
-      fontFamily: 'monospace',
-    );
-    final numStyle = theme.textTheme.titleMedium?.copyWith(
-      fontWeight: FontWeight.w700,
-    );
-    return DataRow(
-      cells: [
-        DataCell(Text(c.code, style: monoStyle)),
-        DataCell(
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                c.nameTH,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              if (c.name.isNotEmpty)
-                Text(
-                  c.name,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.secondary,
-                  ),
-                ),
-            ],
+    return SidePane(
+      title: _nameOf(c),
+      subtitle: [
+        c.code,
+        if (c.name.isNotEmpty && c.name != _nameOf(c)) c.name,
+      ].join(' · '),
+      onClose: onClose,
+      child: ListView(
+        key: ValueKey(c.id),
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+        children: [
+          PaneTotal('ยอดซื้อรวม', baht(c.totalSpend)),
+          const SizedBox(height: 8),
+          row('จำนวนบิล', thaiInt(billCount)),
+          row('แต้ม', thaiInt(c.points)),
+          if ((c.phone ?? '').isNotEmpty) row('เบอร์โทร', c.phone!),
+          if ((c.address ?? '').isNotEmpty) row('ที่อยู่', c.address!),
+          const SizedBox(height: 14),
+          AppButton.secondary(
+            label: 'แก้ไข',
+            icon: Icons.edit_outlined,
+            fullWidth: true,
+            onPressed: onEdit,
           ),
-        ),
-        DataCell(Text(c.phone ?? '')),
-        DataCell(
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 160),
-            child: Text(
-              c.address ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.secondary,
-              ),
+          const SizedBox(height: 14),
+          TextButton(
+            onPressed: onDelete,
+            style: TextButton.styleFrom(
+              foregroundColor: AppTones.of(context).danger,
             ),
+            child: const Text('ลบลูกค้า'),
           ),
-        ),
-        DataCell(
-          Text('${c.points}', style: numStyle),
-        ),
-        DataCell(Text(baht(c.totalSpend), style: numStyle)),
-        DataCell(
-          Center(child: Text('$billCount', style: theme.textTheme.bodyLarge)),
-        ),
-        DataCell(
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextButton(
-                onPressed: () => onEdit(c),
-                child: const Text('แก้ไข'),
-              ),
-              const SizedBox(width: 6),
-              TextButton(
-                onPressed: isDegraded ? null : () => onDelete(c, billCount),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppTones.of(context).danger,
-                ),
-                child: const Text('ลบ'),
-              ),
-            ],
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

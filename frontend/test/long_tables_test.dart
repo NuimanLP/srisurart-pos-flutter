@@ -227,7 +227,7 @@ void main() {
     }),
     (tester) async {
       expect(find.textContaining('Customer ').evaluate().length, bounded);
-      expect(find.text('$_n'), findsOneWidget); // ลูกค้าทั้งหมด
+      expect(find.textContaining('ลูกค้าทั้งหมด 2,000 ·'), findsOneWidget);
       expect(find.text('ลูกค้า 1999'), findsNothing);
       await search(tester, 'C11999');
       expect(find.text('ลูกค้า 1999'), findsOneWidget);
