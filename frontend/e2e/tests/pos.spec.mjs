@@ -104,6 +104,13 @@ test('a second tab is locked out; a piece somebody else took is not sold again',
   expect(sales(shop)).toBe('0|0');
 });
 
+test('the program file fails to load once: the till opens all the same', async ({ page }) => {
+  let asked = 0;
+  await page.route('**/main.*.dart.js', (route) => (asked++ === 0 ? route.abort() : route.fallback()));
+  await openApp(page);
+  expect(asked).toBe(2);
+});
+
 test('a new release: the open till is asked first, then runs it', async ({ page, browserName }) => {
   test.skip(!process.env.E2E_OLD_WEB, 'needs the web files of the live release');
   const served = process.env.E2E_WEB_DIR;
