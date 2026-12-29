@@ -157,6 +157,13 @@ How it runs:
 - The engineer of the products screen designs the photo flow first, then builds it on `feat/add-by-photo`.
 - #890 merged into `develop` as `756baea1` (its fuzz: 6,688 requests, no 500 left). #899 (update notice) reviewed, merges when green.
 
+**State 20:10, 2026-12-29**
+- **New look:** all four parts merged into `feat/new-look` (`d2aa84ec`), release [PR 902](https://github.com/NuimanLP/srisurart-pos-flutter/pull/902) into `main` open, full CI running there (this PC was at 99 % CPU, so the full run is GitHub's). Diffs read for drawer, reports, returns, bills, mechanics, bulk delete: same rules, same sums; the profit in the reports is the closing report's `NetSales`. Dark mode looked at on all screens. Still to come in: the return-quantity fix on `feat/new-look-lists`.
+- **Merged into `develop`:** #890 (`756baea1`), #893 new CI checks (`b781cb2c`: zizmor, the live release on the new schema, web size budget, weekly job), #899 update notice.
+- **Incident:** the durability reviewer listed "key names only" from `/opt/pos/.env` on the Pi with `cut`; the JWT private key spans lines, so it was printed into the session transcript on this PC and sent to the model. Not in git, not in a file of ours. Whoever has it can sign logins, but must first reach the Pi (Tailscale only). Reviewers may no longer open files with secrets. The owner was asked for the key change (new pair made on the Pi, never printed; all tills log in once more); **no answer yet**.
+- **Add a product by photo:** design approved (camera, price, count, card, save, camera again; cost is a line on the card; a shutter tap, no automatic shot), being built on `feat/add-by-photo`.
+- Known, for after the new look: a new till whose product list answers 502 says "ไม่พบสินค้า" and "ออนไลน์".
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
