@@ -147,6 +147,10 @@
         - backup-db.sh
         # the recovery half of #288 -- useless on the day it is needed if it lives only in the repo
         - restore-db.sh
+        # data checksums for a database created without them
+        - pg-checksums.sh
+        # power-cut settings; host-setup.sh switches them on, this copy is for `status` and `off STEP`
+        - pi-durability.sh
         # step 2.2 of the #184 RSS runbook invokes this by absolute path
         - measure-container-rss.sh
 

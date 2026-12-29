@@ -287,6 +287,9 @@ services:
     environment:
       POSTGRES_DB: pos
       POSTGRES_USER: postgres
+      # Read only when the volume is empty: a new host starts with data checksums. An existing one is
+      # switched by deploy/scripts/pg-checksums.sh.
+      POSTGRES_INITDB_ARGS: --data-checksums
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POS_APP_PASSWORD: ${POS_APP_PASSWORD:?POS_APP_PASSWORD is required}
     volumes:

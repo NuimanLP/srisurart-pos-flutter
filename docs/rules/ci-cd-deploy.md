@@ -74,6 +74,12 @@
   `provision.yml` runs; with the old copy, start the app by hand: `cd /opt/pos && IMAGE_TAG=$(cat .current_sha) docker compose
   -f docker-compose.yml -f vm.override.yml up -d --no-deps api-1 api-2 api-3 worker bull-board`.
   🔴 In no backup: `/opt/pos/.env` and volume `certs-ca` (lost = a new CA and every APK rebuilt) — keep one copy of each off the host.
+- 🔴 **The Pi's data disk hid its write cache (found 2026-12-29).** The USB bridge reports no caching page, so Linux assumed
+  "write through" and sent **no flush at all**: `fsync` came back while the data was only in the disk's RAM, and a power cut could
+  lose bills the till had shown as saved. `pi-durability.sh on flush` fixes it for that one disk (by serial) — a **new or swapped
+  USB disk needs `host-setup.sh` / `on flush` again**. Never put the disk to `write back` without `check` first: a bridge that
+  fails a flush makes ext4 abort its journal. See it work: `pi-durability.sh status`, flush count above 0. `status`, `on STEP`,
+  `off STEP`: tutorial §4.0. Data checksums: `pg-checksums.sh` (new databases have them).
 - **Secret scan = gitleaks** (job `secrets` in `server.yml`, 2026-10-01): never path-gated,
   scans the commits each PR/push adds (`-v --redact`), and `server-ci-status` requires its
   `success`. Allowlists live in `.gitleaks.toml` (placeholder patterns) and
