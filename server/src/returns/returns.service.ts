@@ -15,6 +15,7 @@ import { TenantCache } from '../infra/tenant-cache.service.js';
 import { ShiftsService } from '../shifts/shifts.service.js';
 import { enqueueAfterCommit } from '../queue/enqueue-after-commit.js';
 import { JOB_RETURN_CREATED, QUEUE_SALE_POST } from '../queue/queue.constants.js';
+import { creditNotDeductedOf, flagCreditNotDeducted } from '../review-items/credit-not-deducted.js';
 import { saleNotFound } from '../sales/sale-reads.service.js';
 import {
   MOVEMENT_COLUMNS,
@@ -84,6 +85,8 @@ export interface CreateReturnResult extends ReturnWithItems {
   mechanicCreditBalanceAfter: string | null;
   /** All four running totals `reverseMechanic` moved; null when the bill names none. */
   mechanicAfter: MechanicAfter | null;
+  /** What a refund off the tab could not take off, because the tab held less; else `0.00`. */
+  creditNotDeducted: string;
 }
 
 /** The parent bill, locked, with everything the reversal needs off it. */
@@ -327,6 +330,17 @@ export class ReturnsService {
       money,
     );
     const mechanicCreditBalanceAfter = mechanicAfter?.creditBalance ?? null;
+    const creditNotDeducted =
+      dto.refundMethod === DEDUCT_FROM_CREDIT && mechanic !== null
+        ? await flagCreditNotDeducted(manager, tenantId, mechanic.credit_balance, money.refundTotalSatang, {
+            refId: returnId,
+            mechanicId: sale.mechanic_id!,
+            mechanicName: sale.mechanic_name,
+            receiptNo: sale.receipt_no,
+            saleId: dto.saleId,
+            cnNo,
+          })
+        : '0.00';
 
     const saleVoided = await this.autoVoid(manager, tenantId, dto.saleId, sold);
 
@@ -388,6 +402,7 @@ export class ReturnsService {
       customerAfter,
       mechanicCreditBalanceAfter,
       mechanicAfter,
+      creditNotDeducted,
     };
   }
 
@@ -513,6 +528,7 @@ export class ReturnsService {
             },
       mechanicCreditBalanceAfter: mechanicAfter?.creditBalance ?? null,
       mechanicAfter,
+      creditNotDeducted: await creditNotDeductedOf(manager, tenantId, returnId),
     };
   }
 
@@ -810,7 +826,7 @@ export class ReturnsService {
   }
 
   /**
-   * Takes the mechanic's row lock before any product is touched, and reads the two
+   * Takes the mechanic's row lock before any product is touched, and reads the
    * running totals the reversal needs as they stand under it.
    *
    * No row is not an error: `sales.mechanic_id` is a foreign key, so a bill naming
@@ -820,13 +836,13 @@ export class ReturnsService {
     manager: EntityManager,
     tenantId: string,
     mechanicId: string | null,
-  ): Promise<{ total_discount: string; total_credit: string } | null> {
+  ): Promise<{ total_discount: string; total_credit: string; credit_balance: string } | null> {
     if (mechanicId === null) return null;
     const rows = (await manager.query(
-      `SELECT total_discount, total_credit FROM mechanics
+      `SELECT total_discount, total_credit, credit_balance FROM mechanics
         WHERE tenant_id = $1::uuid AND id = $2 FOR UPDATE`,
       [tenantId, mechanicId],
-    )) as { total_discount: string; total_credit: string }[];
+    )) as { total_discount: string; total_credit: string; credit_balance: string }[];
     return rows.length === 0 ? null : rows[0];
   }
 

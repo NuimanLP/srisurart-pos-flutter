@@ -1,5 +1,6 @@
 import type { ModuleRef } from '@nestjs/core';
 import { getQueueToken } from '@nestjs/bullmq';
+import type { Redis } from 'ioredis';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ALL_QUEUES } from '../queue/queue.constants.js';
 import { MetricsService } from './metrics.service.js';
@@ -25,10 +26,14 @@ function callsOf(tokens: Map<string | symbol, unknown>, name: string): number {
     .getJobCounts.mock.calls.length;
 }
 
-function start(counts: (name: string) => Promise<Record<string, number>>) {
+function start(
+  counts: (name: string) => Promise<Record<string, number>>,
+  shops: () => string[] = () => [],
+) {
   const metrics = new MetricsService();
   const ref = fakeModuleRef(counts);
-  new RuntimeMetricsService(metrics, () => POOL, ref.moduleRef).onModuleInit();
+  const redis = { hvals: async () => shops() } as unknown as Redis;
+  new RuntimeMetricsService(metrics, () => POOL, ref.moduleRef, redis).onModuleInit();
   return { metrics, ...ref };
 }
 
@@ -42,6 +47,27 @@ describe('RuntimeMetricsService', () => {
     const text = await metrics.metrics();
     expect(text).toContain('pos_db_pool_connections{state="idle"} 4');
     expect(text).toContain('pos_db_pool_max_connections 5');
+  });
+
+  it('reports the shop compared longest ago, the latest change, and no sample when Redis is silent', async () => {
+    const books = (checkedAt: number, changedAt: number, check: string, count: number) =>
+      JSON.stringify({ checkedAt, changedAt, differences: [{ check, count, off: '1.00' }] });
+    const values = (text: string) => text.match(/^pos_books_\S+ \d+$/gm) ?? [];
+
+    // 21 = a shift closed without a count: normal, not counted.
+    let shops = () => [books(100, 0, '13 tab', 2), books(200, 150, '21 shift', 5)];
+    const { metrics } = start(async () => ({}), () => shops());
+    expect(values(await metrics.metrics())).toEqual([
+      'pos_books_checked_timestamp_seconds 100',
+      'pos_books_changed_timestamp_seconds 150',
+      'pos_books_differences 2',
+    ]);
+    shops = () => [];
+    expect(values(await metrics.metrics())).toContain('pos_books_checked_timestamp_seconds 0');
+    shops = () => {
+      throw new Error('Command timed out');
+    };
+    expect(values(await metrics.metrics())).toEqual([]);
   });
 
   it('looks up every queue non-strictly and reads the four states from each', async () => {

@@ -2,13 +2,19 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import type { Job, Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
+import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { LOGGER } from '../../infra/logger.provider.js';
+import { REDIS_QUEUE } from '../../infra/redis.module.js';
 import { IDEMPOTENCY_TTL_SECONDS } from '../../idempotency/idempotency.service.js';
+import { checkBooks } from '../../books/books-check.js';
+import { comparedShops, forgetBooks, saveBooks } from '../../books/books-check.store.js';
 import {
+  JOB_BOOKS_CHECK,
   JOB_IDEM_CLEANUP,
   JOB_QUOTES_PURGE,
   QUEUE_MAINTENANCE,
+  type BaseJobPayload,
   type IdemCleanupJobPayload,
   type QuotesPurgeJobPayload,
 } from '../queue.constants.js';
@@ -23,6 +29,7 @@ export class MaintenanceProcessor extends WorkerHost {
     private readonly tenantJobRunner: TenantJobRunner,
     @Inject(LOGGER) private readonly logger: Logger,
     @InjectQueue(QUEUE_MAINTENANCE) private readonly maintenanceQueue: Queue,
+    @Inject(REDIS_QUEUE) private readonly redis: Redis,
   ) {
     super();
   }
@@ -40,6 +47,10 @@ export class MaintenanceProcessor extends WorkerHost {
 
     if (name === JOB_QUOTES_PURGE) {
       return this.handleQuotesPurge(job as Job<QuotesPurgeJobPayload>);
+    }
+
+    if (name === JOB_BOOKS_CHECK) {
+      return this.handleBooksCheck(job as Job<BaseJobPayload>);
     }
 
     this.logger.warn({ jobName: name }, 'Unknown job name in maintenance queue');
@@ -102,6 +113,43 @@ export class MaintenanceProcessor extends WorkerHost {
       'Idempotency key cleanup fanned out to every tenant',
     );
     return { fannedOut: tenants.length };
+  }
+
+  /**
+   * Nightly: does every total still equal what it is made of (`checkBooks`)? One job per shop, like
+   * the cleanup above. Numbers only in the log, no names and no document numbers.
+   */
+  private async handleBooksCheck(job: Job<BaseJobPayload>): Promise<unknown> {
+    const tenantId = job.data?.tenantId;
+
+    if (!tenantId) {
+      const tenants: Array<{ id: string }> = await this.dataSource.query('SELECT id FROM tenants ORDER BY id');
+      const ids = new Set(tenants.map((t) => t.id));
+      const gone = (await comparedShops(this.redis)).filter((id) => !ids.has(id));
+      await forgetBooks(this.redis, gone);
+      const parent = job.id ?? 'adhoc';
+      await this.maintenanceQueue.addBulk(
+        tenants.map((t) => ({
+          name: JOB_BOOKS_CHECK,
+          data: { tenantId: t.id, correlationId: `books-check-${parent}` },
+          opts: { jobId: `books-check-${parent}-${t.id}` },
+        })),
+      );
+      return { fannedOut: tenants.length };
+    }
+
+    const run = await this.tenantJobRunner.runWithTenantContext(job, checkBooks);
+    if (run.skipped || !run.result) {
+      await forgetBooks(this.redis, [tenantId]);
+      return run;
+    }
+    const { changed, before } = await saveBooks(this.redis, tenantId, run.result);
+    if (changed) {
+      this.logger.warn({ tenantId, before, after: run.result }, 'books.check: the differences changed');
+    } else {
+      this.logger.info({ tenantId, differences: run.result }, 'books.check: no change');
+    }
+    return { changed, differences: run.result };
   }
 
   private async handleQuotesPurge(job: Job<QuotesPurgeJobPayload>): Promise<unknown> {

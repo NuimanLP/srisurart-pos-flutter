@@ -347,4 +347,59 @@ describe('owner import: POST /backup/import (e2e)', () => {
     expect(busy.status).toBe(409);
     expect(await count('import_jobs')).toBe(0);
   });
+
+  describe('a bill or credit note whose money is missing or wrong', () => {
+    const P = testId('money-p');
+    const BILL = testId('money-bill');
+    const NOTE = testId('money-note');
+    /** A whole bill of 100 and a whole credit note on it, changed by [bill] and [note]. */
+    const file = (bill: Json, note: Json = {}): Json => ({
+      __meta: { version: 2 },
+      sa_products: [{ id: P, partNo: 'M-1', name: 'x', price: 100, stock: 5 }],
+      sa_sales: [{
+        id: BILL, receiptNo: 'RC-1', date: '2026-06-01T03:00:00.000Z', subtotal: 100, discount: 0, total: 100,
+        items: [{ productId: P, name: 'x', qty: 1, price: 100 }], ...bill,
+      }],
+      sa_returns: [{
+        id: NOTE, cnNo: 'CN-1', saleId: BILL, date: '2026-06-01T04:00:00.000Z', refundSubtotal: 100, refundDiscount: 0,
+        refundTotal: 100, items: [{ productId: P, name: 'x', qty: 1, price: 100 }], ...note,
+      }],
+    });
+    const NONE = undefined;
+
+    // `undefined` = the field is not in the file at all.
+    it.each<[string, Json, Json, string[], string[]]>([
+      ['no subtotal', { subtotal: NONE, discount: 10, total: 90 }, {}, ['100.00', '10.00', '90.00'], ['100.00', '0.00', '100.00']],
+      ['only a total', { subtotal: NONE, discount: NONE }, {}, ['100.00', '0.00', '100.00'], ['100.00', '0.00', '100.00']],
+      ['no discount', { discount: NONE, total: 90 }, {}, ['100.00', '10.00', '90.00'], ['100.00', '0.00', '100.00']],
+      ['no money at all', { subtotal: NONE, discount: NONE, total: NONE }, { refundSubtotal: NONE, refundDiscount: NONE, refundTotal: NONE },
+        ['0.00', '0.00', '0.00'], ['0.00', '0.00', '0.00']],
+      ['a note without a subtotal', {}, { refundSubtotal: NONE, refundDiscount: 5, refundTotal: 95 }, ['100.00', '0.00', '100.00'], ['100.00', '5.00', '95.00']],
+      ['a note without a discount', {}, { refundDiscount: NONE, refundTotal: 95 }, ['100.00', '0.00', '100.00'], ['100.00', '5.00', '95.00']],
+      ['more discount than goods', { discount: 130, total: 0 }, { refundDiscount: 130, refundTotal: -30 }, ['100.00', '130.00', '0.00'], ['100.00', '130.00', '-30.00']],
+      ['two satang of rounding', { subtotal: 1.1, total: 1.08 }, { refundSubtotal: 1.1, refundTotal: 1.08 }, ['1.10', '0.00', '1.08'], ['1.10', '0.00', '1.08']],
+    ])('imports: %s', async (_name, bill, note, billMoney, noteMoney) => {
+      await importOk(file(bill, note));
+      const [s] = await fixture.admin.query(`SELECT subtotal, discount, total FROM sales WHERE id = $1`, [BILL]);
+      const [r] = await fixture.admin.query(`SELECT refund_subtotal, refund_discount, refund_total FROM returns WHERE id = $1`, [NOTE]);
+      expect([Object.values(s), Object.values(r)]).toEqual([billMoney, noteMoney]);
+    }, 60000);
+
+    it.each<[string, Json, Json, string]>([
+      ['a bill that does not add up', { total: 40 }, {}, `sales:${BILL}.total`],
+      ['a bill without a total', { total: NONE }, {}, `sales:${BILL}.total`],
+      ['a bill three satang off', { subtotal: 1.1, total: 1.07 }, {}, `sales:${BILL}.total`],
+      ['a negative discount', { discount: -10, total: 110 }, {}, `sales:${BILL}.discount`],
+      ['a negative total', { subtotal: 0, total: -0.01 }, {}, `sales:${BILL}.total`],
+      ['a negative line price', { items: [{ productId: P, name: 'x', qty: 1, price: -100 }] }, {}, `saleItems:${BILL}:1.price`],
+      ['a note that does not add up', {}, { refundTotal: 40 }, `returns:${NOTE}.refundTotal`],
+      ['a negative price on a note', {}, { items: [{ productId: P, name: 'x', qty: 1, price: -100 }] }, `returnItems:${NOTE}:1.price`],
+    ])('refuses, by name and before anything is written: %s', async (_name, bill, note, named) => {
+      const res = await post(ownerToken, file(bill, note));
+      expect(res.status, JSON.stringify(res.body)).toBe(400);
+      expect(res.body.error.message).toContain(named);
+      expect(await count('import_jobs')).toBe(0);
+      expect(await count('sales')).toBe(0);
+    });
+  });
 });

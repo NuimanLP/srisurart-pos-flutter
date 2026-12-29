@@ -279,6 +279,7 @@ describe('replayProbeOf (08 §8.3 step 2, before the parser)', () => {
       id: testId('s1'),
       totalSatang: 10000,
       receiptNo: 'RC01-2569-09-0001',
+      lines: null,
     });
   });
 
