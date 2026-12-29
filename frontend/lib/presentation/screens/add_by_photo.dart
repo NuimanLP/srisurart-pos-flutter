@@ -648,7 +648,6 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
       return;
     }
     try {
-      await repo.setImage(product.id, jpeg);
     } catch (_) {
       // It may have landed anyway (a pull wrote its key meanwhile).
       if ((await repo.getById(product.id))?.imageKey != null) return;
