@@ -9,7 +9,7 @@ export default defineConfig({
   // One at a time: a test stops the API, another swaps the web files. No retry: a test that passes on
   // the second try has found something.
   workers: 1,
-  retries: 0,
+  retries: 0, repeatEach: 20,
   timeout: 120_000,
   globalTimeout: 8 * 60_000,
   expect: { timeout: 30_000 },

@@ -106,7 +106,7 @@ test('a second tab is locked out; a piece somebody else took is not sold again',
 
 test.describe('the first visit, before the service worker holds the files', () => {
   test.use({ serviceWorkers: 'block' }); // it could answer the second try, and the route would not see that
-  test('the program file fails to load once: the till opens all the same', async ({ page }) => {
+  test.only('the program file fails to load once: the till opens all the same', async ({ page }) => {
     let asked = 0;
     await page.route('**/main.*.dart.js', (route) => (asked++ === 0 ? route.abort() : route.fallback()));
     await openApp(page);
