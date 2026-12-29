@@ -51,6 +51,7 @@ async function openTill(page) {
   build = 'old';
   await page.goto(url);
   await workerIsReady(page);
+  await expect(notice(page)).toBeHidden();
   await page.evaluate(() => { window.openBill = true; });
 }
 const billIsStillOpen = (page) => page.evaluate(() => window.openBill === true);
@@ -121,8 +122,12 @@ test('"ไว้ก่อน" keeps quiet for hours, not for ever', async ({ pag
 
 test('a new worker that takes over by itself does not reload the page', async ({ page }) => {
   await openTill(page);
+  await page.reload();
+  await page.evaluate(() => { window.openBill = true; });
   build = 'new';
-  await page.evaluate(async () => {
+  const reloads = await page.evaluate(async () => {
+    let asked = 0;
+    navigation.addEventListener('navigate', () => { asked++; });
     const registration = await navigator.serviceWorker.getRegistration();
     const changed = new Promise((resolve) =>
       navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
@@ -134,7 +139,10 @@ test('a new worker that takes over by itself does not reload the page', async ({
     });
     await registration.update();
     await changed;
+    // Chromium reports a reload inside location.reload(), WebKit in the task after it.
+    await new Promise((resolve) => setTimeout(resolve));
+    return asked;
   });
-  await workerIsReady(page);
+  expect(reloads).toBe(0);
   expect(await billIsStillOpen(page)).toBe(true);
 });

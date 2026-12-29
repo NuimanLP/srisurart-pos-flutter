@@ -298,8 +298,8 @@
         if (worker) worker.addEventListener('statechange', showIfUpdateWaits);
       }
 
-      // WebKit (iPad) does not look for a new sw.js when the page is reloaded, and no
-      // browser does while a till stays open all day, so the page asks by itself.
+      // A browser looks for a new sw.js when a page is opened or reloaded. A till that
+      // stays open all day does neither, so the page asks by itself.
       function lookForUpdate() {
         reg.update().catch(() => {}).then(showIfUpdateWaits);
       }
