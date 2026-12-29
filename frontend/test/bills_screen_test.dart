@@ -483,7 +483,8 @@ void main() {
     final texts = _receiptTexts(t);
     expect(texts, containsAll(['2 x ฿123.45', '฿246.9', '-฿6.9', '฿240']));
     expect(texts, isNot(contains('Renamed')));
-    expect(texts.join(), isNot(contains('999')));
+    // With ฿: the random part of a receipt number can hold 999 too.
+    expect(texts.join(), isNot(contains('฿999')));
     expect(texts, contains('ชำระ (เงินสด)'));
     expect(texts, isNot(contains('เงินทอน')));
 

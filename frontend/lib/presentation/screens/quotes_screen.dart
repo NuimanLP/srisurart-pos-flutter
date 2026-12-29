@@ -428,6 +428,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
       ),
       list: _table(
         _applyFilter(all),
+        selected?.quote.id,
         isDegraded,
         EmptyState(
           icon: Icons.request_quote_outlined,
@@ -452,10 +453,15 @@ class _QuotesScreenState extends State<QuotesScreen> {
     );
   }
 
-  Widget _table(List<QuoteWithItems> rows, bool isDegraded, Widget empty) {
+  Widget _table(
+    List<QuoteWithItems> rows,
+    String? selectedId,
+    bool isDegraded,
+    Widget empty,
+  ) {
     bool full(double width) => width >= 900;
     // The open quote has the button too: one at a time.
-    bool sell(double width) => width >= 560 && _selectedId == null;
+    bool sell(double width) => width >= 560 && selectedId == null;
     return SheetTable(
       empty: empty,
       columns: (width) => [
@@ -489,7 +495,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
         final qi = rows[i];
         final q = qi.quote;
         return DataRow(
-          selected: q.id == _selectedId,
+          selected: q.id == selectedId,
           onSelectChanged: (_) {
             FocusManager.instance.primaryFocus?.unfocus();
             setState(() => _selectedId = q.id);
