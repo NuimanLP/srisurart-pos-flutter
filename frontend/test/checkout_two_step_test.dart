@@ -205,6 +205,7 @@ void main() {
       e.cart.add(p);
       await settle(tester);
       await tester.enterText(checkoutSearch, p.partNo);
+      await openBillDiscount(tester);
       await tester.enterText(find.widgetWithText(TextField, '0'), '5');
       await settle(tester);
       final total = baht(p.price * 2 - 5);
@@ -217,7 +218,7 @@ void main() {
       expect(find.byType(PaymentStep), findsNothing);
       expect(bill(e), [(p.id, 2)]);
       expect(typed(tester), p.partNo);
-      expect(find.text('ชำระเงิน  $total'), findsOneWidget);
+      expect(find.text('ชำระเงิน $total'), findsOneWidget);
       expect(e.sales.inputs, isEmpty);
 
       await openPayment(tester);
@@ -324,7 +325,7 @@ void main() {
           await tester.enterText(checkoutSearch, q);
           await settle(tester);
           expect(
-            find.byKey(Key('pos-card-image-${first.id}')),
+            find.byKey(Key('pos-card-${first.id}')),
             findsOneWidget,
             reason: q,
           );
@@ -370,7 +371,7 @@ void main() {
   ) async {
     await run(tester, (e) async {
       final [a, b, ...] = inStock(e);
-      await tester.tap(find.byKey(Key('pos-card-image-${a.id}')));
+      await tester.tap(find.byKey(Key('pos-card-${a.id}')));
       await settle(tester);
       FocusManager.instance.primaryFocus?.unfocus();
       await settle(tester);
@@ -388,6 +389,7 @@ void main() {
       e.cart.add(a);
       await settle(tester);
       // Enter in the discount box closes it: nothing has the focus.
+      await openBillDiscount(tester);
       final discount = find.widgetWithText(TextField, '0');
       await tester.enterText(discount, '5');
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -427,6 +429,7 @@ void main() {
         final a = inStock(e).firstWhere((p) => p.partNo != '8850001');
         e.cart.add(a);
         await settle(tester);
+        await openBillDiscount(tester);
         final field = find.widgetWithText(TextField, '0');
         await tester.tap(field);
         await tester.enterText(field, '3');
@@ -436,7 +439,7 @@ void main() {
         expect(bill(e), [(a.id, 1), (b.id, 1)]);
         expect(find.text('ส่วนลด'), findsOneWidget);
         expect(
-          find.text('ชำระเงิน  ${baht(a.price + b.price - 3)}'),
+          find.text('ชำระเงิน ${baht(a.price + b.price - 3)}'),
           findsOneWidget,
         );
       },

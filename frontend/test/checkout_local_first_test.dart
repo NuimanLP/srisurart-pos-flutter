@@ -24,6 +24,7 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/page_controls.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_bill_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_product_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
@@ -236,7 +237,7 @@ void main() {
       await wait(tester);
       expect(asked, contains('products'));
       expect(find.text('PN-0'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'เบรก'), findsOneWidget);
+      expect(find.widgetWithText(PageChip, 'เบรก'), findsOneWidget);
     });
   });
 
@@ -522,7 +523,9 @@ void main() {
       }
 
       Future<void> clear() async {
-        await tester.tap(find.byKey(const Key('mechanic-chip-clear')));
+        await tester.tap(find.byKey(const Key('mechanic-change')));
+      await wait(tester);
+      await tester.tap(find.byKey(const Key('mechanic-chip-clear')));
         await wait(tester);
       }
 
@@ -542,6 +545,8 @@ void main() {
       await tester.tap(find.byKey(const Key('pick-mechanic')));
       await wait(tester);
       await tester.tap(find.widgetWithText(ListTile, 'ช่างชัย'));
+      await wait(tester);
+      await tester.tap(find.byKey(const Key('mechanic-change')));
       await wait(tester);
       await tester.tap(find.byKey(const Key('mechanic-chip-clear')));
       await wait(tester);
@@ -1112,7 +1117,6 @@ void main() {
         find.byType(CheckoutProductPane),
       );
       expect(pane.categories, contains('หมวด 11'));
-      expect(pane.categoryColors, contains('หมวด 11'));
       expect(asked.where((a) => a == 'categories'), hasLength(1));
     });
   });
