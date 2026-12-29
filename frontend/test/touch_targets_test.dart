@@ -190,8 +190,11 @@ void main() {
             )
             .first;
         expectHit48(tester, qtyFinder(Icons.add));
-        expectHit48(tester, qtyFinder(Icons.delete_outline)); // qty 1
+        expectHit48(tester, qtyFinder(Icons.remove));
+        expectHit48(tester, find.byKey(Key('cart-remove-${p.id}')));
 
+        expectHit48(tester, find.byKey(const Key('discount-open')));
+        await openBillDiscount(tester);
         final toggle = find.byKey(const Key('discountModeToggle'));
         expect(toggle, findsOneWidget);
         expect(tester.getSize(toggle).height, greaterThanOrEqualTo(48));
@@ -209,13 +212,16 @@ void main() {
   }
 
   testWidgets(
-    'checkout: the selected-mechanic chip clear button is >=48',
+    'checkout: what changes or takes off the picked mechanic is >=48',
     (tester) async {
       await pumpCheckout(tester, const Size(1800, 2600), (_, _, db) async {
         final mech = (await db.select(db.mechanics).get()).first;
         final label = mech.nameTH ?? mech.name;
         expectHit48(tester, find.byKey(const Key('pick-customer')));
         await pickBillMechanic(tester, label);
+        expectHit48(tester, find.byKey(const Key('mechanic-change')));
+        await tester.tap(find.byKey(const Key('mechanic-change')));
+        await tester.pumpAndSettle(const Duration(milliseconds: 100));
         expectHit48(tester, find.byKey(const Key('mechanic-chip-clear')));
       });
     },

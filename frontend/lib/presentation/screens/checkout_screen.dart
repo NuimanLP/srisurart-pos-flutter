@@ -51,6 +51,7 @@ import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/ids.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/product_image.dart';
@@ -164,7 +165,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   StreamSubscription<void>? _caughtUpSub;
 
   List<String>? _categories;
-  Map<String, String> _catColors = const {};
   List<ParkedSaleRow> _parked = const [];
 
   late Future<List<CustomerRow>> _customersFuture;
@@ -245,14 +245,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (mounted && _categories == null) setState(() => _categories = here);
       final cats = await repo.getCategories();
       if (!mounted) return;
-      setState(() {
-        _categories = cats;
-        _catColors = {
-          for (final c in cats) c: ProductsRepository.catColor(c, cats),
-        };
-      });
+      setState(() => _categories = cats);
     } catch (_) {
-      // No chips or no colours: search still finds everything.
+      // No chips: search still finds everything.
     }
   }
 
@@ -1955,7 +1950,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget _scaffold(List<CartLine> cart, bool paying) {
     final products = _products;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
       body: products == null
           ? Center(
               child: _loadError == null
@@ -1969,7 +1963,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     const NotPosDeviceBanner(),
                     _noShiftBanner(),
                     _unclearBanner(),
-                    _lowStockBanner(products),
                     Expanded(
                       child: LayoutBuilder(
                         builder: (context, box) {
@@ -2011,9 +2004,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Expanded(child: _payOver(paying, _productPane(products, cart))),
-      const VerticalDivider(width: 1),
       SizedBox(
-        width: (width * 0.48).clamp(340.0, 424.0),
+        width: (width * 0.38).clamp(340.0, 412.0),
         child: _billPane(products, cart, paying),
       ),
     ],
@@ -2067,11 +2059,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         length: 2,
         child: Column(
           children: [
-            TabBar(
-              tabs: [
-                const Tab(text: 'สินค้า'),
-                Tab(child: _cartTabLabel(cart)),
-              ],
+            // Square blocks on the page, as every switcher.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: TabBar(
+                indicator: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                labelColor: Theme.of(context).colorScheme.onPrimary,
+                labelStyle: AppType.name,
+                splashBorderRadius: BorderRadius.circular(8),
+                tabs: [
+                  const Tab(text: 'สินค้า'),
+                  Tab(child: _cartTabLabel(cart)),
+                ],
+              ),
             ),
             Expanded(
               child: TabBarView(
@@ -2107,7 +2112,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         onSearchSubmitted: _submitSearch,
         onCameraScan: _onScan,
         categories: _categories,
-        categoryColors: _catColors,
         category: _category,
         onCategory: (c) => setState(() => _category = c),
         favorites: _favorites,
@@ -2125,7 +2129,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         },
         // Phone width: the bill (and its warning) is the other tab, so a
         // refusal from a card tap ('สต็อกไม่พอ…') is shown here too.
-        notice: !_twoPane && _priceWarning != null ? _shortNotice() : null,
+        notices: [
+          if (!_twoPane && _priceWarning != null) _shortNotice(),
+          ?_lowStockBanner(products),
+        ],
       );
 
   Widget _billPane(
@@ -2259,12 +2266,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         const Flexible(child: Text('ตะกร้า', overflow: TextOverflow.ellipsis)),
+        // In sight from the products, too.
+        if (_parked.isNotEmpty)
+          Text(' · พัก ${_parked.length}'), // agent ร่าง — owner approval
         if (pieces > 0) ...[
           const SizedBox(width: 6),
           Badge(
             key: const Key('cart-tab-count'),
-            backgroundColor: Theme.of(context).colorScheme.primary,
-            textColor: Theme.of(context).colorScheme.onPrimary,
+            backgroundColor: AppColors.low,
+            textColor: AppColors.onLow,
             label: Text('$pieces'),
           ),
         ],
@@ -2368,29 +2378,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
-            onPressed: onPressed,
-            child: Text(button),
-          ),
+          OutlinedButton(onPressed: onPressed, child: Text(button)),
         ],
       ),
     );
   }
 
   // ── LowStock banner (once per session) ──
-  Widget _lowStockBanner(List<ProductRow> products) {
-    if (lowStockShownThisSession || _lowStockDismissed) {
-      return const SizedBox.shrink();
-    }
+  Widget? _lowStockBanner(List<ProductRow> products) {
+    if (lowStockShownThisSession || _lowStockDismissed) return null;
     final buckets = lowStockBuckets(products);
-    if (buckets.out.isEmpty && buckets.low.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (buckets.out.isEmpty && buckets.low.isEmpty) return null;
     return LowStockBanner(
       outOfStock: buckets.out,
       lowStock: buckets.low,
-      catColors: _catColors,
       onClose: () {
         lowStockShownThisSession = true;
         setState(() => _lowStockDismissed = true);
@@ -2406,7 +2407,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// The message box where room is short: over the cards (phone width) and
   /// over the payment step.
   Widget _shortNotice() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+    padding: const EdgeInsets.fromLTRB(14, 0, 12, 12),
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 60),
       child: SingleChildScrollView(child: _warningBanner()),

@@ -298,7 +298,7 @@ never inline in `build`.
 
 | File (`lib/presentation/screens/`) | Class | Route path (AppRoutes) | Sub-views OWNED by this screen agent |
 |---|---|---|---|
-| `checkout_screen.dart` | `CheckoutScreen` | `/` (`checkout`, home) | Receipt modal (+ `ถ่ายรูปหลักฐานสินค้า` button → `SalePhotoSheet`, `widgets/sale_photo_sheet.dart`), LowStockAlert, parked bills, `UnclearSaleDialog` + its banner (a bill whose answer was lost), save-quote, mechanic override. Two steps (UX stage C): the bill beside the products (from `AppBreakpoints.checkoutTwoPane` of its own width; below it two tabs), then `PaymentStep` over the products with the bill read-only beside it. This file owns the state and the rules; its widgets take values and callbacks: `checkout_product_pane.dart` (one box for scan + `ProductSearchIndex` search, chips, grid), `checkout_product_card.dart`, `checkout_bill_pane.dart` (total and buttons pinned), `checkout_cart_line.dart`, `checkout_party_picker.dart`. Every scan goes through `_onScan` (see `scan_keys.dart` below); a sale never starts from it |
+| `checkout_screen.dart` | `CheckoutScreen` | `/` (`checkout`, home) | Receipt modal (+ `ถ่ายรูปหลักฐานสินค้า` button → `SalePhotoSheet`, `widgets/sale_photo_sheet.dart`), LowStockAlert (one closable line under the chips; its list is a dialog), parked bills (their count is always in sight: a line in the bill head, `พัก N` on the phone's tab), `UnclearSaleDialog` + its banner (a bill whose answer was lost), save-quote, mechanic override. Two steps (UX stage C): the bill beside the products (from `AppBreakpoints.checkoutTwoPane` of its own width; below it two tabs), then `PaymentStep` over the products with the bill read-only beside it. This file owns the state and the rules; its widgets take values and callbacks: `checkout_product_pane.dart` (one box for scan + `ProductSearchIndex` search, chips with `ค้นหารุ่น` pinned at the end, tiles two across on an iPad on its side), `checkout_product_card.dart` (a picture only when the product has one), `checkout_bill_pane.dart` (navy head with who the bill is for, the discount opens from its row, total and buttons pinned), `checkout_cart_line.dart`, `checkout_party_picker.dart`. Every scan goes through `_onScan` (see `scan_keys.dart` below); a sale never starts from it |
 | `products_screen.dart` | `ProductsScreen` | `/products` (`products`) | LabelPrinter (barcode print), stock report, supplier editor, stocktake `ตรวจนับสต็อก` (`StocktakePage`, `widgets/stocktake_view.dart`; full-screen page, no route; applies through `adjustStock` only), Add-form `วางข้อมูลจาก AI` (`_AiPasteDialog`: paste-only, no clipboard read; `คัดลอกคำสั่งสำหรับ AI` writes `aiProductPrompt(categories)` to the clipboard; `core/utils/ai_product_paste.dart` reads the `#SRI-PRODUCT v1` format of `docs/ai-form-fill/instructions.md`; fills only empty text fields + an unpicked category, marks them `จาก AI — ตรวจ` until edited, a pasted part number goes through the scan dup check, CHECK = warning banner never saved, price/cost/stock never touched; Add only) |
 | `purchase_orders_screen.dart` | `PurchaseOrdersScreen` | `/purchase-orders` (`purchaseOrders`) | PO create + receive, PO A4 print (`PurchaseOrderA4View`, `widgets/purchase_order_a4.dart`; no prices on paper) |
 | `vehicle_search_screen.dart` | `VehicleSearchScreen` | `/vehicle-search` (`vehicleSearch`) | — |
@@ -312,13 +312,14 @@ never inline in `build`.
 | `cash_drawer_screen.dart` | `CashDrawerScreen` | `/cash-drawer` (`cashDrawer`) | ClosingReport popup (+ `พิมพ์รายการ โอน/QR` → `QrTickListPage`, `widgets/qr_bill_ticklist.dart`: A4 tick list of a day's โอน/QR bills, per-account totals = the closing report's split), open/close shift, cash in/out (+ cash-out category chips), `เงินสดออกไปไหน` monthly popup (`DrawerExpenseSummaryView`, `widgets/drawer_expense_summary.dart`; rules in `domain/reports/drawer_expense.dart`) |
 
 `lib/presentation/widgets/app_shell.dart` (`AppShell`) is the persistent nav
-frame (NavigationRail on wide, Drawer on narrow). Contract-owned; a screen agent
+frame (a dark rail from 760 px and no top bar, else a top bar and a Drawer). Contract-owned; a screen agent
 may extend nav affordances only by coordinating.
 
 **Menu (UX stage D, 2026-12-26): five places + ตั้งค่า.** `lib/presentation/widgets/place_nav.dart`
 (`navPlaces`, `navSettings`, `PlaceSwitcher`) groups the routes; the screens and their paths did not
 change. The menu opens a place on its first screen, and a switcher at the top of the place reaches
-the others (in the top bar when the window is under 480 px tall or the on-screen keyboard is open). Tapping the place you are in does nothing.
+the others; ขาย has none, its ค้นหารุ่น is a chip. On a narrow window under 480 px tall, or with the
+on-screen keyboard open, the switcher is in the top bar. Tapping the place you are in does nothing.
 
 | Place | Screens, in switcher order |
 |---|---|
@@ -493,7 +494,10 @@ confirmations through `showConfirm`, never `showDialog` ad-hoc for yes/no.
 | `thai_format.dart` | top-level fns: `String thaiInt(num)`; `String thaiDate(DateTime)` (พ.ศ.); `String thaiDateTime(DateTime)`; `String thaiTime(DateTime)`; `String thaiDateSlash(DateTime)` (numeric "23/06/2569", CSV/receipt shape); `String thaiDateTimeSlash(DateTime)` — dates only; money stays in `baht()` | `Text(thaiDate(sale.date))` |
 | `theme_controller.dart` | `ThemeModeCubit extends Cubit<ThemeMode> { Future<void> toggle(); Future<void> set(ThemeMode) }`; persists to shared_preferences key `sa_pos_theme` | `context.read<ThemeModeCubit>().toggle()` |
 | `ui_zoom.dart` | `UiZoom({required double zoom, required Widget child})` — whole-screen zoom wrapper (scales text, buttons, spacing); wrapped around the app in `MaterialApp.builder` (`lib/app.dart`); `zoom` is `effectiveUiZoom(...)` of `UiZoomCubit` | `builder: (context, child) => UiZoom(zoom: z, child: child!)` |
-| `app_shell.dart` | `AppShell({required Widget child})` — Contract+UIKit owned nav frame; topbar (shop name, signed-in user (else cashier name), sync pill, date; the light/dark toggle is in ตั้งค่า → ธีม since 2026-11-30) + NavigationRail(>=760px)/Drawer with the five places of `place_nav.dart` (§5); do not edit | router `ShellRoute → AppShell(child: ...)` |
+| `page_controls.dart` | `PageControls({search, actions})` — a list screen's first row; `PageChip({selected, tone, onNavy, trailing, onTap, child})` — the square chip of filters and switchers, for the page (not for a white sheet) | `PageChip(selected: on, onTap: f, child: Text('เบรก'))` |
+| `stock_block.dart` | `StockBlock(ProductRow)` — how many are left: grey, yellow when low, red หมด (`stockLevel`); takes its height from the parent | `SizedBox(height: 76, child: StockBlock(p))` |
+| `../../core/theme/app_type.dart` | `AppType.name/second/amount/partNo/stock` — the sizes of a list row | `Text(p.partNo, style: AppType.partNo)` |
+| `app_shell.dart` | `AppShell({required Widget child})` — Contract+UIKit owned nav frame; a rail (>=760px, no top bar) or a top bar + Drawer with the five places of `place_nav.dart` (§5) and the sync state, whose tap shows the shop name, the state in full and who is signed in; the light/dark toggle is in ตั้งค่า → ธีม since 2026-11-30; do not edit | router `ShellRoute → AppShell(child: ...)` |
 
 **Coordination note (theme toggle):** ตั้งค่า → ธีม sets
 `ThemeModeCubit` (`set()`; the topbar toggle was removed 2026-11-30, so
