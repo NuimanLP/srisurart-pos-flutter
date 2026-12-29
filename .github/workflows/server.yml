@@ -638,6 +638,9 @@ jobs:
     needs: [changes]
     if: contains(needs.changes.outputs.jobs, ' schema-rollback ')
     timeout-minutes: 15
+    env:
+      # The dev overlay adds the loopback ports, as in "integration".
+      COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
