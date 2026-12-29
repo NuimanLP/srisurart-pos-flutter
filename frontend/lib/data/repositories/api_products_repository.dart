@@ -119,6 +119,12 @@ class ApiProductsRepository extends ProductsRepository {
   /// See [SinglePull.cutShort].
   bool get pullCutShort => _pull.cutShort;
 
+  @override
+  bool get upToDate => _pull.whole;
+
+  @override
+  Stream<void> get caughtUp => _pull.caughtUp;
+
   Future<void> _pullPages(bool forceFull, bool throwOnFailure) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
