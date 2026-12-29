@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   discount, enrol, goTo, logIn, nextBill, openApp, openShift, payCash, pickCustomer, pieces, returnOnePiece,
-  scan, see, seeSold, seeStock, startTill, tryToPay, words, button,
+  scan, see, seeProducts, seeSold, seeStock, startTill, tryToPay, words, button,
 } from '../app.mjs';
 import { pg, sales, seedShop, stock } from '../seed.mjs';
 
@@ -224,7 +224,7 @@ test.describe('the server answers late or badly', () => {
     await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThanOrEqual(6);
     await page.waitForTimeout(5000);
     await goTo(page, '/products');
-    await see(page, /1,?000 รายการ/);
+    await seeProducts(page, 1000);
   });
 
   // Red until the sell screen tells "not loaded" from "no such product" (a screen change after the new
