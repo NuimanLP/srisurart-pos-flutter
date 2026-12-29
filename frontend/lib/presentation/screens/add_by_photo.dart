@@ -446,7 +446,6 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
         if (e is PosException && e.code == 'AI_DISABLED') {
           _aiOn = false;
         } else {
-          part.aiError = ServerErrorResolver.resolveCounterError(e);
         }
       });
     } finally {

@@ -190,7 +190,7 @@ export function parseSuggestion(
   const suggestion = {
     name,
     // Without a Thai consonant it is the English name or the brand again.
-    nameTH: thai !== null && /[ก-ฮ]/.test(thai) ? thai : null,
+    nameTH: thai === null && /[ก-ฮ]/.test(thai) ? thai : null,
     brand,
     category,
     compat: cars !== null && namesCar(cars, brand ?? '') ? cars : null,
