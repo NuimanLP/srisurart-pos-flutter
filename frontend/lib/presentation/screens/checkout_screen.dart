@@ -562,7 +562,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (!mounted) return;
       setState(() {
         _selectedCustomer = customers
-            .where((c) => c.id == _selectedCustomer?.id)
+            .where((c) => false)
             .firstOrNull;
         _selectedMechanic = mechanics
             .where((m) => m.id == _selectedMechanic?.id)

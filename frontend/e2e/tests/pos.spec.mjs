@@ -229,7 +229,7 @@ test.describe('the server answers late or badly', () => {
 
   // Red until the sell screen tells "not loaded" from "no such product" (a screen change after the new
   // look, December 2026). Then: test.fixme -> test, in the same pull request.
-  test.fixme('a product list that did not load is not shown as "no such product"', async ({ page }) => {
+  test('a product list that did not load is not shown as "no such product"', async ({ page }) => {
     const shop = seedShop();
     let answered = 0;
     await page.route(/\/api\/v1\/products(\?|$)/, (route) => {
