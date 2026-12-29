@@ -28,7 +28,7 @@
 # A 401 or 429 is not a 5xx, so no alert rule reads it.
 #
 # A slow host must not cost a good release: only the checks that failed are repeated, for $GIVE_UP
-# seconds, each request waits 15 s, and a container that restarted once but then stays up passes.
+# seconds and at least three rounds, each request waits 15 s, and a container that restarted once but then stays up passes.
 # (The shop's Raspberry Pi, 2026-12-29: 502 for at least 45 s after a cold start, with two API
 # containers unhealthy in between. A deploy is gentler and comes here only after readiness.)
 # A healthy release takes about $SETTLE s; a broken one is refused after 3 to 5 minutes, inside the 20
@@ -138,7 +138,7 @@ for ((round = 1; ; round++)); do
   fi
   pending=("${failed[@]}")
   echo "SMOKE: round $round failed after ${SECONDS}s: ${pending[*]}"
-  ((SECONDS < GIVE_UP)) || break
+  ((round < 3 || SECONDS < GIVE_UP)) || break
   wait="$PAUSE"
   # The server's windows are one minute, so never wait longer than that.
   for seconds in "${limited[@]}"; do ((seconds > wait)) && wait="$seconds"; done
