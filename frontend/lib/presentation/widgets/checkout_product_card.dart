@@ -1,33 +1,29 @@
-// CheckoutProductCard — one product on the sell screen (owner sample
-// 2026-10-10): the picture on top with the ⭐, the category and the preview
-// button on it; under it the Thai name, the English one, the part number, what
-// is left and the price. A tap anywhere else adds the product. Owned by
-// CheckoutScreen.
+// CheckoutProductCard — one product on the sell screen (owner 2026-12-29,
+// docs/report/new-look-2026-12-29): how many are left on the left, then its
+// picture when it has one, the name, the English name or the cars it fits, the
+// part number and the price; the ⭐ in the top right corner. A tap anywhere else
+// adds the product. Owned by CheckoutScreen.
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import 'checkout_cart_line.dart'
     show englishNameUnder, noPriceYet, thaiNameFirst;
 import 'low_stock_alert.dart' show StockLevel, stockLevel;
 import 'product_image.dart';
+import 'stock_block.dart';
 
-/// The picture block's height; exposed for the layout tests.
-const posCardImageHeight = 96.0;
-
-/// The card's height at text scale [scale]. The text block under the picture
-/// is about 122 px in Sarabun at 1.0: one line of Thai name and two of English.
-double posCardExtent(TextScaler scale) =>
-    posCardImageHeight + 24 + scale.scale(108);
+/// The card's height at text scale [scale].
+double posCardExtent(TextScaler scale) => 16 + scale.scale(76);
 
 class CheckoutProductCard extends StatelessWidget {
   const CheckoutProductCard({
     super.key,
     required this.product,
-    required this.categoryColor,
     required this.qtyInCart,
     required this.isFavorite,
     required this.thumbUrl,
@@ -37,7 +33,6 @@ class CheckoutProductCard extends StatelessWidget {
   });
 
   final ProductRow product;
-  final Color categoryColor;
   final int qtyInCart;
   final bool isFavorite;
   final String? thumbUrl;
@@ -49,281 +44,224 @@ class CheckoutProductCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = product;
     final scheme = Theme.of(context).colorScheme;
-    final outOfStock = stockLevel(p) == StockLevel.out;
-    // A dark disc behind an overlay icon keeps it readable on any picture.
-    final overlayDisc = Colors.black.withValues(alpha: 0.5);
+    final muted = AppTones.of(context).muted;
     return Material(
-      color: scheme.surfaceContainer,
+      key: Key('pos-card-${p.id}'),
+      color: scheme.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+        side: qtyInCart > 0
+            ? BorderSide(color: scheme.primary, width: 2.5)
+            : BorderSide.none,
       ),
-      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: outOfStock ? null : onAdd,
+        borderRadius: BorderRadius.circular(10),
+        onTap: stockLevel(p) == StockLevel.out ? null : onAdd,
         child: Stack(
+          fit: StackFit.expand,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  key: Key('pos-card-image-${p.id}'),
-                  height: posCardImageHeight,
-                  child: ProductImage(url: thumbUrl),
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-                    child: _text(context),
-                  ),
-                ),
-              ],
-            ),
-            // Category — top left of the picture, clear of the star.
-            Positioned(
-              top: 6,
-              left: 6,
-              right: 46,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 11, 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Column(
                     children: [
-                      // The colour is a dot, never the badge: some are orange.
-                      CircleAvatar(radius: 4, backgroundColor: categoryColor),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          p.category,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ),
+                      Expanded(child: StockBlock(p)),
+                      if (qtyInCart > 0) _inBill(context),
                     ],
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  if (thumbUrl != null) _picture(context),
+                  Expanded(child: _text(context)),
+                ],
               ),
             ),
-            // Already in the cart: how many — bottom left of the picture,
-            // clear of the preview button.
-            if (qtyInCart > 0)
-              Positioned(
-                left: 6,
-                top: posCardImageHeight - 32,
-                child: Container(
-                  key: Key('pos-card-in-cart-${p.id}'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.primary,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.shopping_cart,
-                        size: 15,
-                        color: scheme.onPrimary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$qtyInCart',
-                        style: TextStyle(
-                          color: scheme.onPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            // Out of stock: a veil over the picture only, so the name and the
-            // price can still be read out to the customer.
-            if (outOfStock)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: posCardImageHeight,
-                child: ColoredBox(
-                  color: scheme.surface.withValues(alpha: 0.65),
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.error,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        'สินค้าหมด',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            // Favorite star — its own 48 px tap target (never the card's
-            // add-to-cart); drawn after the veil so a sold-out item can be
-            // starred.
+            // 48 px to touch, whatever the size of the star.
             Positioned(
               top: 0,
               right: 0,
-              child: _overlayButton(
+              width: 48,
+              height: 48,
+              child: InkResponse(
                 key: Key('fav-star-${p.id}'),
-                icon: isFavorite ? Icons.star : Icons.star_border,
-                color: isFavorite ? AppColors.warningTextOnDark : Colors.white,
-                disc: overlayDisc,
+                radius: 24,
                 onTap: onToggleFavorite,
-              ),
-            ),
-            // Preview, only when there is a picture.
-            if (previewUrl != null)
-              Positioned(
-                top: posCardImageHeight - 48,
-                right: 0,
-                child: Tooltip(
-                  message: 'ดูรูป', // agent ร่าง
-                  child: _overlayButton(
-                    key: Key('pos-image-preview-${p.id}'),
-                    icon: Icons.zoom_in,
-                    color: Colors.white,
-                    disc: overlayDisc,
-                    onTap: () => _showImagePreview(context, p, previewUrl!),
+                child: Align(
+                  alignment: const Alignment(0.45, -0.45),
+                  child: Icon(
+                    isFavorite ? Icons.star : Icons.star_border,
+                    size: 20,
+                    // Quiet when off, but there to be found.
+                    color: isFavorite ? scheme.primary : muted,
                   ),
                 ),
               ),
+            ),
           ],
         ),
       ),
     );
   }
 
+  /// Under the number left, where it moves nothing of the text.
+  Widget _inBill(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: Key('pos-card-in-cart-${product.id}'),
+      width: MediaQuery.textScalerOf(context).scale(58),
+      margin: const EdgeInsets.only(top: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+      decoration: BoxDecoration(
+        color: scheme.primary,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          'ในบิล $qtyInCart', // owner 2026-12-29 (SPEC.md)
+          style: TextStyle(
+            color: scheme.onPrimary,
+            fontSize: 13,
+            height: 1.3,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// White while it loads and gone when it fails: never an empty frame.
+  Widget _picture(BuildContext context) {
+    const size = 76.0;
+    return Image.network(
+      thumbUrl!,
+      key: ValueKey(thumbUrl),
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      // Decode at the displayed size (Android/iOS; the web ignores it).
+      cacheWidth: kIsWeb
+          ? null
+          : (size * MediaQuery.devicePixelRatioOf(context)).round(),
+      gaplessPlayback: true,
+      frameBuilder: (context, child, frame, sync) => Padding(
+        padding: const EdgeInsets.only(right: 10),
+        child: Center(
+          child: Tooltip(
+            message: 'ดูรูป', // agent ร่าง
+            child: GestureDetector(
+              key: Key('pos-image-preview-${product.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _showImagePreview(context, product, previewUrl!),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(7),
+                child: child,
+              ),
+            ),
+          ),
+        ),
+      ),
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
+
   Widget _text(BuildContext context) {
     final p = product;
     final tones = AppTones.of(context);
-    final english = englishNameUnder(p.nameTH, p.name);
-    final (String stock, Color stockColor) = switch (stockLevel(p)) {
-      StockLevel.out => ('หมด', tones.danger),
-      StockLevel.low => ('คงเหลือ ${p.stock} · สต็อกต่ำ', tones.warning),
-      StockLevel.ok => ('คงเหลือ ${p.stock}', tones.muted),
-    };
+    // Out of stock: quieter, still readable to the customer.
+    final ink = stockLevel(p) == StockLevel.out ? tones.muted : null;
+    final name = thaiNameFirst(p.nameTH, p.name);
+    final second = englishNameUnder(p.nameTH, p.name) ?? p.compat ?? '';
+    const starRoom = 24.0;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                thaiNameFirst(p.nameTH, p.name),
-                maxLines: english == null ? 2 : 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 15,
-                  height: 1.3,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // A name longer than its line takes the second one too: the
+              // whole name says more than half of it and the line under it.
+              final painter = TextPainter(
+                text: TextSpan(
+                  text: name,
+                  style: DefaultTextStyle.of(context).style.merge(AppType.name),
+                ),
+                textDirection: TextDirection.ltr,
+                textScaler: MediaQuery.textScalerOf(context),
+                maxLines: 1,
+              )..layout(maxWidth: box.maxWidth - starRoom);
+              final long = painter.didExceedMaxLines;
+              painter.dispose();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: starRoom),
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.name.copyWith(color: ink),
+                    ),
+                  ),
+                  if (!long && second.isNotEmpty)
+                    Text(
+                      second,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.second.copyWith(color: tones.muted),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            // Smaller rather than cut, both: part of a part number or of a
+            // price is a wrong one.
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  p.partNo,
+                  style: AppType.partNo.copyWith(color: ink),
                 ),
               ),
-              // Two lines: the grade and the size are at its end.
-              if (english != null)
-                Text(
-                  english,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.3,
-                    color: tones.muted,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Text(
-          p.partNo,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, height: 1.3, color: tones.muted),
-        ),
-        Text(
-          stock,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.3,
-            fontWeight: FontWeight.w500,
-            color: stockColor,
-          ),
-        ),
-        // Smaller rather than cut: part of a price is a wrong price.
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text.rich(
-            TextSpan(
-              text: baht(p.price),
-              children: [
-                if (p.price == 0)
+            ),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 150),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(
                   TextSpan(
-                    text: '  $noPriceYet',
+                    text: p.price == 0 ? '$noPriceYet  ' : '',
                     style: TextStyle(fontSize: 13, color: tones.warning),
+                    children: [
+                      TextSpan(
+                        text: baht(p.price),
+                        style: TextStyle(
+                          fontSize: 21,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                          color: ink ?? Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                    ],
                   ),
-              ],
+                  maxLines: 1,
+                ),
+              ),
             ),
-            maxLines: 1,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 20,
-              height: 1.3,
-            ),
-          ),
+          ],
         ),
       ],
     );
   }
-
-  Widget _overlayButton({
-    required Key key,
-    required IconData icon,
-    required Color color,
-    required Color disc,
-    required VoidCallback onTap,
-  }) => SizedBox(
-    width: 48,
-    height: 48,
-    child: InkResponse(
-      key: key,
-      radius: 24,
-      onTap: onTap,
-      child: Center(
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: disc, shape: BoxShape.circle),
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: Icon(icon, size: 20, color: color),
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 /// The picture large (`_p.webp`), zoomable, with the name and part number.
