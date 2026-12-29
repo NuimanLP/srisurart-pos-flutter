@@ -145,12 +145,11 @@ class ApiReturnsRepository implements ReturnsRepository {
       final bill = await (db.select(
         db.sales,
       )..where((t) => t.id.equals(input.saleId))).getSingleOrNull();
-      final figures = await ReplyFigures.before(
+      final figures = attempt.figures ??= await ReplyFigures.before(
         db,
         products: input.items.map((i) => i.productId),
         customer: bill?.customerId,
         mechanic: bill?.mechanicId,
-        again: _sent.containsKey(id),
       );
       (_sent[id] ??= {}).add(_whatOf(input));
       final Map<String, dynamic> res;
@@ -200,6 +199,7 @@ class ApiReturnsRepository implements ReturnsRepository {
       }
 
       final row = await _patchFromResponse(res, figures);
+      if (figures.withheld) unawaited(syncService?.pull());
       // Closed only after the cache agrees — same rule as the sale path.
       _close(input, id);
       return row;
