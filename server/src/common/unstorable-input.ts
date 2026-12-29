@@ -14,6 +14,10 @@ const sqlState = (err: unknown): string | undefined => {
   return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
 };
 
+/** Half of a surrogate pair (an emoji cut in two): text takes it, `jsonb` answers 22P02. */
+const brokenEmoji = (err: unknown): boolean =>
+  sqlState(err) === '22P02' && String((err as { detail?: unknown }).detail).startsWith('Unicode ');
+
 /**
  * The one check, at the edge, for input that passed the parsers and that Postgres then
  * refused: `400` in place of a 500. `null` for every other error.
@@ -21,7 +25,7 @@ const sqlState = (err: unknown): string | undefined => {
 export function refusedInput(err: unknown): BadRequestException | null {
   const badId = invalidUuidInput(err);
   if (badId) return badId;
-  if (!REFUSED_VALUE.has(sqlState(err) ?? '')) return null;
+  if (!REFUSED_VALUE.has(sqlState(err) ?? '') && !brokenEmoji(err)) return null;
   return new BadRequestException({
     code: 'BAD_REQUEST',
     message: 'A value in the request cannot be stored',

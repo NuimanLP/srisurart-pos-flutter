@@ -109,7 +109,7 @@ function requiredTaxRate(value: unknown): number {
 
 function requiredInteger(value: unknown, name: string, min = 1): number {
   const num = typeof value === 'number' ? value : Number(value);
-  if (typeof value === 'boolean' || !Number.isInteger(num) || num < min) {
+  if (typeof value === 'boolean' || !Number.isSafeInteger(num) || num < min) {
     throw new BadRequestException(`Field '${name}' must be an integer >= ${min}`);
   }
   return num;

@@ -94,6 +94,8 @@ describe('input Postgres refuses', () => {
     ['post', '/customers', { name: `a${NUL}b` }],
     ['post', '/shifts/current/entries', { type: 'in', amount: '1.00', note: NUL + 'x' }],
     ['patch', '/settings', { quoteValidDays: 99_999_999_999 }],
+    ['patch', '/settings', { quoteValidDays: 1e308 }],
+    ['post', '/sync/discards', { opId: randomUUID(), type: 'customer.create', note: 'half an emoji \ud83d' }],
   ] as const)('%s %s answers 400 in the usual shape, not 500', async (method, path, body) => {
     const res = await send(method, path, body);
     expect({ status: res.status, body: res.body }).toEqual({
