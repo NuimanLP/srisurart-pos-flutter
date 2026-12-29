@@ -2263,6 +2263,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         const Flexible(child: Text('ตะกร้า', overflow: TextOverflow.ellipsis)),
+        // In sight from the products, too.
+        if (_parked.isNotEmpty)
+          Text(' · พัก ${_parked.length}'), // agent ร่าง — owner approval
         if (pieces > 0) ...[
           const SizedBox(width: 6),
           Badge(

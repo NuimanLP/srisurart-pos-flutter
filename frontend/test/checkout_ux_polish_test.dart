@@ -15,7 +15,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:srisurart_pos/data/db/database.dart';
-import 'package:srisurart_pos/core/utils/money.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
@@ -116,7 +115,7 @@ void main() {
       expect(find.byKey(const Key('phone-cart-bar')), findsNothing);
       expect(find.byKey(const Key('cart-tab-count')), findsNothing);
 
-      final card = find.byKey(Key('pos-card-image-${p.id}'));
+      final card = find.byKey(Key('pos-card-${p.id}'));
       await tester.tap(card);
       await settle(tester);
       await tester.tap(card);
@@ -139,7 +138,7 @@ void main() {
       await tester.tap(find.byKey(const Key('phone-cart-bar-open')));
       await settle(tester);
       // The cart tab is up: its pay button is on screen.
-      final pay = find.textContaining('ชำระเงิน  ฿');
+      final pay = find.textContaining('ชำระเงิน ฿');
       expect(pay, findsOneWidget);
       expect(tester.getRect(pay).bottom, lessThanOrEqualTo(phone.height));
       expect(tester.takeException(), isNull);
@@ -159,7 +158,7 @@ void main() {
       },
       (cart, products) async {
         // The card's picture (its name is also in the low-stock banner).
-        final card = find.byKey(Key('pos-card-image-${first.id}'));
+        final card = find.byKey(Key('pos-card-${first.id}'));
         await tester.tap(card);
         await settle(tester);
         expect(find.byKey(const Key('checkout-warning')), findsNothing);
@@ -254,7 +253,7 @@ void main() {
       expect(focusOf().hasFocus, isTrue);
 
       // Elsewhere, then F2.
-      await tester.tap(find.widgetWithText(TextField, '0')); // the discount
+      await tester.tap(find.byKey(const Key('discount-open')));
       await settle(tester);
       expect(focusOf().hasFocus, isFalse);
       await tester.sendKeyEvent(LogicalKeyboardKey.f2);
@@ -279,7 +278,7 @@ void main() {
       (cart, products) async {
         final p = products.first;
         // Only the top of the card shows above the fold here.
-        final card = find.byKey(Key('pos-card-image-${p.id}'));
+        final card = find.byKey(Key('pos-card-${p.id}'));
         Future<void> tapCard() async {
           await tester.tapAt(tester.getTopLeft(card) + const Offset(20, 6));
           await settle(tester);
@@ -365,7 +364,7 @@ void main() {
         // The price button is live only with a mechanic attached.
         final mech = (await sales.db.select(sales.db.mechanics).get()).first;
         await pickBillMechanic(tester, mech.nameTH ?? mech.name);
-        final priceButton = find.widgetWithText(OutlinedButton, baht(p.price));
+        final priceButton = find.byKey(Key('cart-price-${p.id}'));
         await tester.tap(priceButton);
         await settle(tester);
         expect(priceButton, findsNothing); // the edit field is open

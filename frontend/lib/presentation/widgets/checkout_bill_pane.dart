@@ -232,6 +232,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
                     children: [
                       if (mechanic != null)
                         _party(
+                          changeKey: 'mechanic-change',
                           label: [
                             'ช่าง ${mechanic.code}',
                             ?(mechanic.shopName ?? mechanic.phone),
@@ -253,6 +254,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
                         ),
                       if (customer != null)
                         _party(
+                          changeKey: 'customer-change',
                           label: [
                             'ลูกค้า',
                             ?customer.phone,
@@ -344,6 +346,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
   );
 
   Widget _party({
+    required String changeKey,
     required List<String> label,
     required String name,
     required List<(String key, String text, VoidCallback action)> changes,
@@ -379,7 +382,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
         ),
       ),
       PopupMenuButton<VoidCallback>(
-        key: Key('${changes.first.$1}-menu'),
+        key: Key(changeKey),
         tooltip: '',
         onSelected: (action) => action(),
         itemBuilder: (_) => [

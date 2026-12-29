@@ -25,7 +25,7 @@ import '../../core/theme/app_tones.dart';
 import '../../core/theme/app_type.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
-import 'checkout_cart_line.dart' show thaiNameFirst;
+import 'checkout_cart_line.dart' show englishNameUnder, thaiNameFirst;
 import 'stock_block.dart';
 import 'thai_format.dart';
 
@@ -372,14 +372,15 @@ class _LowStockDialogState extends State<_LowStockDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(thaiNameFirst(p.nameTH, p.name), style: AppType.name),
+                  if (englishNameUnder(p.nameTH, p.name) case final english?)
+                    Text(english, style: AppType.second.copyWith(color: muted)),
                   Text(p.partNo, style: AppType.partNo.copyWith(color: muted)),
+                  Text(
+                    'ขั้นต่ำ ${p.minStock}', // agent ร่าง — owner approval
+                    style: AppType.second.copyWith(color: muted),
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              'ขั้นต่ำ ${p.minStock}', // agent ร่าง — owner approval
-              style: AppType.second.copyWith(color: muted),
             ),
             IconButton(
               tooltip: 'ทำเครื่องหมายว่าจัดการแล้ว',
