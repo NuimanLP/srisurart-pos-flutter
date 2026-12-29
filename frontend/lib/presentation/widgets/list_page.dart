@@ -18,6 +18,8 @@ import '../../core/theme/app_tones.dart';
 import '../../core/theme/app_type.dart';
 import 'lazy_data_table.dart';
 
+const double sidePaneWidth = 420;
+
 /// The window is wide enough for the list and the open row side by side;
 /// narrower, the open row takes the place of the page.
 bool showsSidePane(BuildContext context) =>
@@ -88,7 +90,7 @@ class ListPage extends StatelessWidget {
                 if (wide && detail != null)
                   Padding(
                     padding: const EdgeInsets.only(right: 14),
-                    child: SizedBox(width: 420, child: detail),
+                    child: SizedBox(width: sidePaneWidth, child: detail),
                   ),
               ],
             ),

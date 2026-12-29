@@ -23,8 +23,8 @@ import '../../data/repositories/bills_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../widgets/app_button.dart';
+import '../widgets/bill_table.dart';
 import '../widgets/empty_state.dart';
-import '../widgets/lazy_data_table.dart';
 import '../widgets/list_page.dart';
 import '../widgets/loading_view.dart';
 import '../widgets/page_controls.dart';
@@ -273,101 +273,29 @@ class _BillsScreenState extends State<BillsScreen> {
     );
   }
 
-  Widget _table(List<BillEntry> shown) {
-    bool full(double width) => width >= 900;
-    // The day is over the table when it is only one.
-    final oneDay =
-        _period != _Period.week && _period != _Period.month;
-    String when(DateTime d) => oneDay ? thaiTime(d) : thaiDateTime(d);
-    return SheetTable(
-      empty: _error != null
-          ? EmptyState(
-              icon: Icons.error_outline,
-              message: 'โหลดข้อมูลไม่สำเร็จ: $_error',
-              action: OutlinedButton.icon(
-                onPressed: () => _load(askServer: true),
-                icon: const Icon(Icons.refresh),
-                label: const Text('ลองใหม่อีกครั้ง'),
-              ),
-            )
-          : _list == null
-          ? const LoadingView()
-          : _nothing(),
-      columns: (width) => [
-        if (full(width))
-          DataColumn(
-            label: const Text('เวลา'), // agent ร่าง — owner approval
-            columnWidth: lazyColumnWidth(context, oneDay ? 72 : 158),
-          ),
-        const DataColumn(label: Text('บิล'), columnWidth: FlexColumnWidth(3)),
-        if (full(width)) ...[
-          const DataColumn(
-            label: Text('ลูกค้า·ช่าง'),
-            columnWidth: FlexColumnWidth(2),
-          ),
-          DataColumn(
-            label: const Text('ชำระ'),
-            columnWidth: lazyColumnWidth(context, 106),
-          ),
-        ],
-        DataColumn(
-          label: const Text('รวม'),
-          numeric: true,
-          columnWidth: lazyColumnWidth(context, 146),
-        ),
-      ],
-      rowCount: shown.length,
-      row: (i, width) {
-        final entry = shown[i];
-        final s = entry.bill.sale;
-        final party = _partyOf(s);
-        final items = [
-          '${entry.bill.items.length} รายการ',
-          entry.bill.items.map((i) => i.name).join(', '),
-        ].join(' · ');
-        return DataRow(
-          selected: s.id == _selected?.bill.sale.id,
-          onSelectChanged: (_) {
-            FocusManager.instance.primaryFocus?.unfocus();
-            setState(() => _selected = entry);
-          },
-          cells: [
-            if (full(width))
-              DataCell(Text(when(s.date), style: AppType.second)),
-            DataCell(
-              NameCell(
-                key: Key('bill-${s.id}'),
-                s.receiptNo,
-                second: full(width)
-                    ? items
-                    : [when(s.date), ?party, items].join(' · '),
-                secondLines: full(width) ? 1 : 2,
-                marks: _marks(entry),
-              ),
+  Widget _table(List<BillEntry> shown) => BillTable(
+    bills: [for (final b in shown) b.bill],
+    marks: (i) => _marks(shown[i]),
+    selectedId: _selected?.bill.sale.id,
+    onTap: (i) => () {
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() => _selected = shown[i]);
+    },
+    oneDay: _period != _Period.week && _period != _Period.month,
+    empty: _error != null
+        ? EmptyState(
+            icon: Icons.error_outline,
+            message: 'โหลดข้อมูลไม่สำเร็จ: $_error',
+            action: OutlinedButton.icon(
+              onPressed: () => _load(askServer: true),
+              icon: const Icon(Icons.refresh),
+              label: const Text('ลองใหม่อีกครั้ง'),
             ),
-            if (full(width)) ...[
-              DataCell(
-                Text(
-                  party ?? '',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppType.second,
-                ),
-              ),
-              DataCell(QuietText(s.paymentMethod)),
-            ],
-            DataCell(
-              AmountCell(
-                baht(s.total),
-                struck: s.voided,
-                under: full(width) ? null : s.paymentMethod,
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
+          )
+        : _list == null
+        ? const LoadingView()
+        : _nothing(),
+  );
 
   Widget _nothing() {
     final searching = _search.text.trim().isNotEmpty;
@@ -403,28 +331,9 @@ class _BillsScreenState extends State<BillsScreen> {
   );
 }
 
-String _mechanicLabel(String name) =>
-    name.startsWith('ช่าง') ? name : 'ช่าง $name';
-
-/// "สมชาย · ช่างเอก", or null for a walk-in.
-String? _partyOf(SaleRow s) {
-  final names = [
-    if ((s.customerName ?? '').trim().isNotEmpty) s.customerName!.trim(),
-    if ((s.mechanicName ?? '').trim().isNotEmpty)
-      _mechanicLabel(s.mechanicName!.trim()),
-  ];
-  return names.isEmpty ? null : names.join(' · ');
-}
-
 /// What happened to the bill since it was sold; empty for an ordinary one.
 List<Widget> _marks(BillEntry e) => [
-  if (e.bill.sale.voided)
-    const StatusChip('ยกเลิกแล้ว', tone: StatusTone.danger)
-  else if (e.returnedQty > 0)
-    StatusChip(
-      'คืนบางส่วน ${e.returnedQty}/${e.soldQty}',
-      tone: StatusTone.warning,
-    ),
+  ...billMarks(e.bill, e.returnedQty),
   // agent ร่าง — owner approval
   if (e.notOnServer)
     const StatusChip('ยังไม่ขึ้นเซิร์ฟเวอร์', tone: StatusTone.info),
