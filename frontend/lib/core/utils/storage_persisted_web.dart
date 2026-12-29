@@ -4,7 +4,7 @@ import 'dart:js_interop';
 external JSAny? get _answer;
 
 /// Null until the browser has answered.
-bool? storagePersisted() => switch (_answer) {
-  final JSBoolean b => b.toDart,
-  _ => null,
-};
+bool? storagePersisted() {
+  final answer = _answer;
+  return answer.isA<JSBoolean>() ? (answer as JSBoolean).toDart : null;
+}
