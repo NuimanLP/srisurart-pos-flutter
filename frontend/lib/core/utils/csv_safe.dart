@@ -20,3 +20,4 @@ String csvSafe(Object? v) {
   }
   return s;
 }
+// quick-path probe, not for merging
