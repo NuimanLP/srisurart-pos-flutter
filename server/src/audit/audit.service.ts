@@ -15,6 +15,12 @@ export interface AuditLogParams {
   ip?: string;
 }
 
+/** Who makes a change and from which device: what an audit row needs to name (`req.user`). */
+export interface WriteActor {
+  userId: string;
+  deviceId?: string;
+}
+
 @Injectable()
 export class AuditService {
   private readonly logger = new Logger(AuditService.name);
