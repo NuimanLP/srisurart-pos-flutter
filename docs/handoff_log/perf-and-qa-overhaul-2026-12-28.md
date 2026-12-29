@@ -166,6 +166,15 @@ How it runs:
 
 **Owner, 19:27:** adding a product must take **several photos** of one product, so that the AI has more context and nobody types by hand. Decided: 1 to 4 photos, one AI request for all of them, the barcode read from every photo, ถ่ายเพิ่ม on the card when something is missing, and the AI may now also give the car, only as printed and always marked "look again". A part number still never comes from the AI (it misread codes in tests). Server part: `feat/ai-several-photos` (worktree `ai-photos`), client part: `feat/add-by-photo`.
 
+**State 19:37, 2026-12-29** (owner asleep: "ทำให้เสร็จหละ ผมไปนอนก่อน")
+- **JWT key changed on the Pi, 19:32**, on the owner's word ("เปลี่ยนคืนนี้เลย"). Backup first (local + offsite), new pair made on the Pi by `rotate-jwt.py`, nothing printed, both halves swapped at once, same release `2b547e90` rolled again by `deploy.yml` (it sees the changed `.env`). `/health/ready` answered 200 in 94 of 94 checks, one a second. All three APIs hold a matching pair with one public key, another fingerprint than before. My copy of the old file is deleted. Every device signs in once more. 🔴 `ops/secrets/pi5-pos-env-20261026T155201Z.env` and `/opt/pos/.env.bak-gdrive-20261025T040920Z` still hold the leaked pair: never provision from them (noted in `ops/README.txt`). The PC has no current copy of the Pi's `.env`: ask the owner.
+- A slip of mine in that step: one extra playbook call with an image tag that does not exist; it stopped at its checks, the Pi stayed on `2b547e90`.
+- **Audits done** (reports in the scratchpad, `senior/*/REPORT.md`), fixes being built on `harden/*`:
+  - Durability: the data disk is an old USB hard disk, and Linux never sends it a flush (18,851 writes, 0 flushes): a power cut can lose bills the till was told are saved. Also: nobody is told when the Pi itself dies, wrong clock after a boot without internet, backups only 03:00 and 12:00, an empty database counts as a good backup, offsite copies stop for good when Drive is full, no SMART alert, no checksums.
+  - Security: nginx 1.30.6 has published holes; no audit row for price, cost, refund, credit, settings; Prometheus write receiver open; the shop's Wi-Fi reaches 22, 80, 443, 8123.
+  - Integrity: a backup file cannot be restored after a part was deleted and entered again; a restore loses shift, payment method and cost columns; saving the product form puts an old cost back; a bill sold offline for a deleted part is refused for ever; nothing compares the books. All races and replays held. Live books: 0 mismatches (the shop has 0 sales yet).
+- **Waiting for the owner:** web ports on Tailscale only; a name or PIN per person; encrypted backups and where the key is kept; refuse or accept a "take off the tab" larger than the tab; NET_RAW off for Home Assistant; hardware (SSD, UPS, clock battery); the scheduled task that watches the Pi from the PC.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
