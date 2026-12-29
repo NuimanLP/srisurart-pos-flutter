@@ -15,6 +15,7 @@ import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
 import 'checkout_product_card.dart';
 import 'instant_keyboard_inset.dart';
+import 'not_loaded.dart';
 import 'page_controls.dart';
 import 'search_field.dart';
 
@@ -26,6 +27,7 @@ class CheckoutProductPane extends StatelessWidget {
     super.key,
     required this.products,
     this.loading = false,
+    this.onRetry,
     required this.index,
     required this.search,
     required this.searchFocus,
@@ -48,6 +50,9 @@ class CheckoutProductPane extends StatelessWidget {
 
   /// More [products] may be on their way.
   final bool loading;
+
+  /// Set while [products] is not the server's whole list: asks for it again.
+  final VoidCallback? onRetry;
   final ProductSearchIndex index;
 
   final TextEditingController search;
@@ -223,6 +228,9 @@ class CheckoutProductPane extends StatelessWidget {
   }
 
   Widget _nothingFound(BuildContext context) {
+    if (onRetry case final retry? when products.isEmpty || !onlyFavorites) {
+      return NotLoaded.products(none: products.isEmpty, onRetry: retry);
+    }
     final muted = AppTones.of(context).muted;
     // Scrolls rather than overflows over an on-screen keyboard.
     return Center(

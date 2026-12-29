@@ -56,6 +56,11 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
     }
   }
 
+  bool _upToDate = false;
+
+  @override
+  bool get upToDate => _upToDate;
+
   Future<void> syncFromServer() async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
@@ -135,7 +140,9 @@ class ApiPurchaseOrdersRepository extends PurchaseOrdersRepository {
           page++;
         }
       }
+      _upToDate = true;
     } catch (_) {
+      _upToDate = false;
       // Network failure or degraded mode: gracefully ignore and rely on Drift cache
     }
   }

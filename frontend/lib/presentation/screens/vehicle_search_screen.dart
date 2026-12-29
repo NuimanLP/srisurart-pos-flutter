@@ -6,12 +6,13 @@
 // Behaviour parity notes:
 //  • POPULAR_VEHICLES lists the car/pickup models this shop stocks parts for
 //    (matched against the products' `compat` field — see seed data in database.dart).
-//  • Results = products whose `compat` text-contains the trimmed query
-//    (case-insensitive) — productsRepoProvider.getAll() then filter.
+//  • Results = the .jsx rule (`compat` text-contains the trimmed query) plus
+//    what the sell screen's search finds, so "วีโก้" and "Toyota Hilux" find a
+//    part marked "Hilux Vigo 2005-2015".
 //  • Quick-chip toggles: tapping the active chip clears the query.
 //  • The matched substring of `compat` is highlighted (orange).
-//  • Each result card has a 📋 คัดลอกรหัส button that copies the partNo.
-//    The .jsx card has NO tap-to-navigate; only the copy button — kept as-is.
+//  • Each result card has a 📋 คัดลอกรหัส button that copies the partNo; the
+//    routed page also has one that opens the part on the sell screen.
 //  • The .jsx was a centred modal opened from the topbar; here it is a routed
 //    full screen inside AppShell, and a dialog over the stock list (งานสต็อก →
 //    ค้นหาตามรุ่นรถ), which passes [onClose].
@@ -19,7 +20,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
@@ -27,7 +30,9 @@ import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
+import '../../domain/search/product_search.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/not_loaded.dart';
 import '../widgets/page_controls.dart';
 import '../widgets/search_field.dart';
 import '../widgets/stock_block.dart';
@@ -50,6 +55,16 @@ const List<String> _popularVehicles = [
   'Mazda 2',
 ];
 
+/// [query] without its make when it is one of [_popularVehicles]: labels say
+/// "Hilux Vigo" and leave Toyota out. Not Mazda, whose models are only numbers.
+String _model(String query) {
+  final q = query.trim().toLowerCase();
+  return _popularVehicles.any((v) => v.toLowerCase() == q) &&
+          !q.startsWith('mazda ')
+      ? q.substring(q.indexOf(' ') + 1)
+      : q;
+}
+
 class VehicleSearchScreen extends StatefulWidget {
   const VehicleSearchScreen({super.key, this.onClose});
 
@@ -65,7 +80,8 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
   String _query = '';
   // Created in initState — never inline in build — so it doesn't refetch on
   // rebuild.
-  late final Future<List<ProductRow>> _products;
+  late Future<List<ProductRow>> _products;
+  ProductSearchIndex? _index; // of _products, built at the first search
 
   @override
   void initState() {
@@ -78,6 +94,11 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
     _controller.dispose();
     super.dispose();
   }
+
+  void _reload() => setState(() {
+    _index = null;
+    _products = context.read<ProductsRepository>().getAll();
+  });
 
   void _setQuery(String v) {
     setState(() {
@@ -271,15 +292,19 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
       );
     }
 
+    final hits = Set<ProductRow>.identity()
+      ..addAll((_index ??= ProductSearchIndex(products)).search(_model(_query)));
     // .jsx filter: p.compat && p.compat.toLowerCase().includes(q)
     final results = products
         .where(
           (p) =>
-              (p.compat ?? '').isNotEmpty &&
-              p.compat!.toLowerCase().contains(q),
+              hits.contains(p) || (p.compat ?? '').toLowerCase().contains(q),
         )
         .toList();
 
+    if (results.isEmpty && !context.read<ProductsRepository>().upToDate) {
+      return NotLoaded.products(none: products.isEmpty, onRetry: _reload);
+    }
     if (results.isEmpty) {
       return EmptyState(
         icon: Icons.search_off,
@@ -335,11 +360,26 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
       p.category,
     ].where((s) => s.isNotEmpty).join(' · ');
     final price = Text(baht(p.price), style: AppType.amount);
-    final copy = OutlinedButton.icon(
-      onPressed: () => _copy(p.partNo),
-      icon: const Icon(Icons.copy, size: 18),
-      label: const Text('คัดลอกรหัส'),
-    );
+    // Over the stock list there is only the code to take away.
+    final actions = widget.onClose != null
+        ? [
+            OutlinedButton.icon(
+              onPressed: () => _copy(p.partNo),
+              icon: const Icon(Icons.copy, size: 18),
+              label: const Text('คัดลอกรหัส'),
+            ),
+          ]
+        : [
+            IconButton(
+              tooltip: 'คัดลอกรหัส',
+              onPressed: () => _copy(p.partNo),
+              icon: const Icon(Icons.copy, size: 20),
+            ),
+            OutlinedButton(
+              onPressed: () => context.go(AppRoutes.checkout, extra: p.partNo),
+              child: const Text('เปิดในหน้าขาย'), // agent ร่าง — owner approval
+            ),
+          ];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -367,12 +407,12 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
                   Wrap(
                     spacing: 12,
                     crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [price, copy],
+                    children: [price, ...actions],
                   ),
               ],
             ),
           ),
-          if (!phone) ...[price, copy],
+          if (!phone) ...[price, ...actions],
         ],
       ),
     );
@@ -388,13 +428,16 @@ class _VehicleSearchScreenState extends State<VehicleSearchScreen> {
     if (q.isEmpty || text.isEmpty) {
       return Text(text, style: baseStyle);
     }
-    final idx = text.toLowerCase().indexOf(q.toLowerCase());
-    if (idx == -1) {
-      return Text(text, style: baseStyle);
-    }
+    // The whole query, else the first of its words that is there.
+    final lower = text.toLowerCase();
+    final hit = [q, ...q.split(' ')]
+        .where((w) => w.isNotEmpty && lower.contains(w.toLowerCase()))
+        .firstOrNull;
+    if (hit == null) return Text(text, style: baseStyle);
+    final idx = lower.indexOf(hit.toLowerCase());
     final before = text.substring(0, idx);
-    final match = text.substring(idx, idx + q.length);
-    final after = text.substring(idx + q.length);
+    final match = text.substring(idx, idx + hit.length);
+    final after = text.substring(idx + hit.length);
     // #478: the old fixed `Color(0xFFFFCC88)` (pale orange) text on the
     // `Color(0x59E8601C)` orange-tinted background is unreadable on a light
     // theme card — it was tuned for a dark background only. Pick the match

@@ -38,6 +38,9 @@ class PurchaseOrdersRepository {
   final AppDatabase db;
   PurchaseOrdersRepository(this.db);
 
+  /// Whether the last [getPOs] had the server's answer.
+  bool get upToDate => true;
+
   /// All purchase orders, newest first (db.js prepends new POs).
   Future<List<PurchaseOrderWithItems>> getPOs() async {
     final pos = await (db.select(
