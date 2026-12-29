@@ -164,6 +164,8 @@ How it runs:
 - **Add a product by photo:** design approved (camera, price, count, card, save, camera again; cost is a line on the card; a shutter tap, no automatic shot), being built on `feat/add-by-photo`.
 - Known, for after the new look: a new till whose product list answers 502 says "ไม่พบสินค้า" and "ออนไลน์".
 
+**Owner, 20:15:** adding a product must take **several photos** of one product, so that the AI has more context and nobody types by hand. Decided: 1 to 4 photos, one AI request for all of them, the barcode read from every photo, ถ่ายเพิ่ม on the card when something is missing, and the AI may now also give the car, only as printed and always marked "look again". A part number still never comes from the AI (it misread codes in tests). Server part: `feat/ai-several-photos` (worktree `ai-photos`), client part: `feat/add-by-photo`.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
