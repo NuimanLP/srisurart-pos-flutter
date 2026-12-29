@@ -339,6 +339,9 @@ jobs:
         # other's main (07_CICD_DEPLOY.md §6). Fails if the bootstrap's shape ever changes.
         run: ../deploy/version-web-build.sh build/web "$(echo "${{ github.sha }}" | cut -c1-12)"
 
+      - name: size budget and precache list
+        run: node tool/web_budget.mjs build/web
+
       - name: check web DB assets shipped
         # A version skew between these and the drift/sqlite3 pub versions breaks
         # the web DB at boot with no error until the app is opened (CLAUDE.md).

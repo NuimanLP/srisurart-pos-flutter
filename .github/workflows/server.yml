@@ -632,6 +632,42 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  schema-rollback:
+    name: the live release on the new schema
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: contains(needs.changes.outputs.jobs, ' schema-rollback ')
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # origin/main, and ROLLBACK_FLOOR in its history.
+          fetch-depth: 0
+          persist-credentials: false
+      # What the shop runs: main, or the release before this one when this run is the release.
+      - name: has the schema changed since the live release?
+        id: live
+        run: |
+          live=origin/main
+          [[ "$GITHUB_REF" != refs/heads/main ]] || live=HEAD^1
+          echo "sha=$(git rev-parse "$live")" >> "$GITHUB_OUTPUT"
+          if git diff --quiet "$live" HEAD -- src/db/migrations; then echo "no migration since $live"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.live.outputs.changed
+        with:
+          node-version: 24
+      - name: migrate with this commit, test with the live release
+        if: steps.live.outputs.changed
+        env:
+          LIVE: ${{ steps.live.outputs.sha }}
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+          cp .env.example .env
+          docker compose up -d --wait postgres redis-cache redis-queue
+          ../deploy/scripts/test/old-code-new-schema.sh "$LIVE"
+
   deploy-rehearsal:
     name: deploy rehearsal (upgrade, rollback, restore)
     runs-on: ubuntu-latest
@@ -823,7 +859,7 @@ jobs:
   publish-image:
     name: server image → GHCR (<sha> + main, amd64 + arm64)
     runs-on: ubuntu-latest
-    needs: [changes, build-image, deploy-rehearsal]
+    needs: [changes, build-image, deploy-rehearsal, schema-rollback]
     # Main only, exactly like the old single-arch push: no `<sha>` or `main` tag from a PR, a
     # develop push or a branch dispatch. A skipped publish on a main code push is red in
     # server-ci-status (the #184 trap: no `<sha>` tag = every Deploy run skips while green).
@@ -874,7 +910,7 @@ jobs:
   server-ci-status:
     name: server-ci-status
     runs-on: ubuntu-latest
-    needs: [changes, secrets, sast, lint, audit, unit, ci-guards, integration, build-image, publish-image, nginx-check, deploy-rehearsal]
+    needs: [changes, secrets, sast, lint, audit, unit, ci-guards, integration, build-image, publish-image, nginx-check, deploy-rehearsal, schema-rollback]
     # #39: this is the only server-side required check. It must report
     # on every PR, also one that needs none of the jobs above, and a skipped required check counts as
     # passed (07_CICD_DEPLOY.md §2 rule 4). So: `always()`, and ci-status.sh says no by itself.
