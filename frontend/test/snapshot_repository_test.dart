@@ -320,6 +320,14 @@ void main() {
     expect((await db.select(db.drawerEntries).get()).length, 3);
   });
 
+  test('a part the server exported as deleted does not come back', () async {
+    final data = buildLegacyBackup();
+    (data['sa_products'] as List).cast<Map>()[1]['deletedAt'] =
+        '2026-11-02T03:04:05.000Z';
+    await repo.importLegacyBackup(data);
+    expect((await db.select(db.products).get()).map((p) => p.id), ['p1']);
+  });
+
   test('importLegacyBackup migrates legacy zone -> category', () async {
     await repo.importLegacyBackup(buildLegacyBackup());
     final p2 = await (db.select(

@@ -127,6 +127,9 @@
   🔴 **Every import (platform + owner) must raise `doc_counters` from the imported RC/CN/PO/QT/CP numbers**
   (`GREATEST`; legacy-random numbers skipped; a `device_no` the tenant lacks is skipped and reported as
   `docCounterSkippedDevices`) — without it the first new sale collides (`409 RECEIPT_NO_CONFLICT`).
+  🔴 **A new column of a shop table goes into `tenant-snapshot.ts` and `tenant-import.service.ts` in the same
+  PR**: `backup-every-column.e2e-spec.ts` is red until it does, or until it is on that test's list with the
+  reason why a backup does not carry it. New keys are optional: a backup from before them must still go in.
   🔴 The pre-import copy (`/app/exports/<tenant>/pre-import/<jobId>.json`, `exports` volume) is **never
   auto-deleted** (PDPA — retention is the owner's call) and lives only on the VM disk (outside `/opt/pos/backups`, so the PC backup pull, #363, does not copy it).
   Known limits: other devices keep stale rows after a replace (clear site data); shifts, drawer entries,
