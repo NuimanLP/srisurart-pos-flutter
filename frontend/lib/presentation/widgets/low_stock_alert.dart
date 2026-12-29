@@ -3,8 +3,8 @@
 //
 // JS behaviour parity:
 //  • Lists OUT-of-stock (stock == 0) then LOW (0 < stock <= minStock) products,
-//    each row showing a category pill, the part name + Thai name + partNo, and
-//    the stock/min figure, with a per-row "handled" toggle (○ / ✓).
+//    each row showing how many are left, the name, the part number and the
+//    minimum, with a per-row "handled" toggle (○ / ✓).
 //  • A running "ยังมี N รายการที่ยังไม่ได้จัดการ" counter in the footer (or
 //    "✓ จัดการทุกรายการแล้ว" once every row is ticked).
 //  • A "🖨 พิมพ์ใบสั่งซื้อ" action that emits the same 80mm supplier order list
@@ -15,8 +15,6 @@
 //    sessionStorage `sa_lowstock_dismissed` once-per-session rule, NOT per day).
 //  • Provides a "ไปหน้าสั่งซื้อ" action (navigates to /purchase-orders).
 
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -24,8 +22,11 @@ import 'package:printing/printing.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/pdf_fonts.dart';
 import '../../data/db/database.dart';
+import 'checkout_cart_line.dart' show englishNameUnder, thaiNameFirst;
+import 'stock_block.dart';
 import 'thai_format.dart';
 
 /// Session flag: true once the alert has been shown/dismissed this app run.
@@ -59,18 +60,12 @@ class LowStockBanner extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback onOrder;
 
-  /// Category → hex-color string (e.g. "#0B2444"), used to tint the row pills
-  /// like the JS `getCatColor(p.category)`. Optional: a navy fallback is used
-  /// for any category not present in the map.
-  final Map<String, String> catColors;
-
   const LowStockBanner({
     super.key,
     required this.outOfStock,
     required this.lowStock,
     required this.onClose,
     required this.onOrder,
-    this.catColors = const {},
   });
 
   @override
@@ -78,48 +73,85 @@ class LowStockBanner extends StatefulWidget {
 }
 
 class _LowStockBannerState extends State<LowStockBanner> {
-  // Mirrors the JS `dismissed` array: ids the user has ticked as handled.
-  final Set<String> _dismissed = <String>{};
+  /// Part numbers ticked as handled (the JS `dismissed` array).
+  final _done = <String>{};
+
+  /// One slim line with both counts; ดูรายการ opens the list, ปิด dismisses the
+  /// alert for this session.
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.fromLTRB(14, 0, 12, 12),
+    padding: const EdgeInsets.only(left: 14),
+    decoration: BoxDecoration(
+      color: AppColors.low,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: TextButtonTheme(
+      data: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: AppColors.onLow,
+        ).merge(TextButtonTheme.of(context).style),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _counts,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.onLow,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          TextButton(onPressed: _openList, child: const Text('ดูรายการ')),
+          TextButton(onPressed: widget.onClose, child: const Text('ปิด')),
+        ],
+      ),
+    ),
+  );
+
+  String get _counts =>
+      'พบ ${widget.outOfStock.length} รายการหมด + '
+      '${widget.lowStock.length} รายการต่ำกว่าขั้นต่ำ';
+
+  Future<void> _openList() async {
+    final order = await showDialog<bool>(
+      context: context,
+      builder: (_) => _LowStockDialog(
+        outOfStock: widget.outOfStock,
+        lowStock: widget.lowStock,
+        done: _done,
+      ),
+    );
+    if (order != true || !mounted) return;
+    widget.onOrder();
+    widget.onClose();
+  }
+}
+
+class _LowStockDialog extends StatefulWidget {
+  const _LowStockDialog({
+    required this.outOfStock,
+    required this.lowStock,
+    required this.done,
+  });
+
+  final List<ProductRow> outOfStock;
+  final List<ProductRow> lowStock;
+
+  /// The banner's: the ticks stay when the list is closed and opened again.
+  final Set<String> done;
+
+  @override
+  State<_LowStockDialog> createState() => _LowStockDialogState();
+}
+
+class _LowStockDialogState extends State<_LowStockDialog> {
   bool _busy = false;
   bool _printed = false;
-
-  /// The full list covers the top half of the sell screen, so it starts as a
-  /// one-line strip the counter can open.
-  bool _expanded = false;
-
-  Color get _outColor => AppTones.of(context).danger;
-  Color get _lowColor => AppTones.of(context).warning;
-  static const Color _navy = AppColors.navy; // pill fallback (catColor miss)
-
-  Color _pillColor(String category) {
-    final hex = widget.catColors[category];
-    if (hex == null) return _navy;
-    final cleaned = hex.replaceFirst('#', '');
-    final v = int.tryParse(cleaned, radix: 16);
-    if (v == null) return _navy;
-    return Color(cleaned.length <= 6 ? (0xFF000000 | v) : v);
-  }
-
-  int get _visibleCount {
-    var n = 0;
-    for (final p in widget.outOfStock) {
-      if (!_dismissed.contains(p.partNo)) n++;
-    }
-    for (final p in widget.lowStock) {
-      if (!_dismissed.contains(p.partNo)) n++;
-    }
-    return n;
-  }
-
-  void _toggle(String id) {
-    setState(() {
-      if (_dismissed.contains(id)) {
-        _dismissed.remove(id);
-      } else {
-        _dismissed.add(id);
-      }
-    });
-  }
 
   // ── 80mm supplier-order print (ports LowStockAlert.jsx handlePrint) ────────
   Future<void> _print() async {
@@ -278,383 +310,88 @@ class _LowStockBannerState extends State<LowStockBanner> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final outN = widget.outOfStock.length;
-    final lowN = widget.lowStock.length;
-    final visible = _visibleCount;
-
-    if (!_expanded) return _compactStrip(theme, outN, lowN);
-
-    // The host Column gives no height limit, so the opened card is capped here:
-    // under half the screen, and leaving ~360 px for the search box, chips and
-    // tabs under it. The list scrolls between the header and the footer; on a
-    // very short screen (whole-screen zoom) the card itself scrolls.
-    final screen = MediaQuery.sizeOf(context).height;
-    final maxCard = math.max(120.0, math.min(screen * 0.45, screen - 360));
-
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        margin: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          border: Border.all(color: _lowColor, width: 2),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        clipBehavior: Clip.antiAlias,
-        constraints: BoxConstraints(maxHeight: maxCard),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // ── Header ──
-              Container(
-                color: _lowColor.withValues(alpha: 0.1),
-                padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
-                child: Row(
-                  children: [
-                    Icon(Icons.warning_amber_rounded, size: 30, color: _lowColor),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'แจ้งเตือนสต็อก',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'พบ $outN รายการหมด + $lowN รายการต่ำกว่าขั้นต่ำ',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: AppTones.of(context).muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(() {
-                        _expanded = false;
-                      }),
-                      child: const Text('ย่อ'), // agent ร่าง — owner approval
-                    ),
-                    TextButton(
-                      onPressed: widget.onClose,
-                      child: const Text('ปิด'),
-                    ),
-                  ],
-                ),
-              ),
-              // ── Item list (out then low) ──
-              ConstrainedBox(
-                // 230 = header + footer.
-                constraints: BoxConstraints(maxHeight: math.max(80, maxCard - 230)),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (outN > 0)
-                        _section(
-                          theme,
-                          titleLeft: 'หมดสต็อก',
-                          titleColor: _outColor,
-                          count: outN,
-                          rows: [
-                            for (final p in widget.outOfStock)
-                              _row(
-                                theme,
-                                p,
-                                statusColor: _outColor,
-                                // agent ร่าง — owner approval
-                                statusLabel: 'หมด',
-                              ),
-                          ],
-                        ),
-                      if (lowN > 0)
-                        _section(
-                          theme,
-                          titleLeft: 'สต็อกต่ำ',
-                          titleColor: _lowColor,
-                          count: lowN,
-                          rows: [
-                            for (final p in widget.lowStock)
-                              _row(
-                                theme,
-                                p,
-                                statusColor: _lowColor,
-                                statusLabel: '${p.stock}/${p.minStock}',
-                              ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              // ── Footer ──
-              Container(
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: theme.dividerColor)),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
-                // Column + Wrap so the two long-Thai-label buttons reflow to a new
-                // line on a narrow phone banner instead of overflowing the Row.
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      visible > 0
-                          ? 'ยังมี $visible รายการที่ยังไม่ได้จัดการ'
-                          : (_printed
-                                ? 'ส่งใบสั่งซื้อไปยังหน้าต่างพิมพ์แล้ว'
-                                : 'จัดการทุกรายการแล้ว'),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppTones.of(context).muted,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: _busy ? null : _print,
-                          icon: _busy
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.print_outlined, size: 18),
-                          label: const Text('พิมพ์ใบสั่งซื้อ'),
-                        ),
-                        FilledButton.icon(
-                          onPressed: () {
-                            widget.onOrder();
-                            widget.onClose();
-                          },
-                          icon: const Icon(
-                            Icons.shopping_cart_outlined,
-                            size: 18,
-                          ),
-                          label: const Text('ไปหน้าสั่งซื้อ'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// One line: what the alert is about + both counts, ดูรายการ opens the full
-  /// banner (same list, same handled ticks), ปิด dismisses it as before.
-  Widget _compactStrip(ThemeData theme, int outN, int lowN) {
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-        decoration: BoxDecoration(
-          color: _lowColor.withValues(alpha: 0.1),
-          border: Border.all(color: _lowColor, width: 1.5),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
+    final items = [...widget.outOfStock, ...widget.lowStock];
+    final visible = items.where((p) => !widget.done.contains(p.partNo)).length;
+    return AlertDialog(
+      title: const Text('แจ้งเตือนสต็อก'),
+      content: SizedBox(
+        width: 620,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(Icons.warning_amber_rounded, size: 22, color: _lowColor),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'พบ $outN รายการหมด + $lowN รายการต่ำกว่าขั้นต่ำ',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+            Text(
+              visible > 0
+                  ? 'ยังมี $visible รายการที่ยังไม่ได้จัดการ'
+                  : (_printed
+                        ? 'ส่งใบสั่งซื้อไปยังหน้าต่างพิมพ์แล้ว'
+                        : 'จัดการทุกรายการแล้ว'),
+              style: TextStyle(color: AppTones.of(context).muted),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: items.length,
+                itemBuilder: (context, i) => _row(context, items[i]),
               ),
-            ),
-            TextButton(
-              // owner-ratified 2026-10-12 (same words as the owner-review
-              // banner's link).
-              onPressed: () => setState(() {
-                _expanded = true;
-              }),
-              child: const Text('ดูรายการ'),
-            ),
-            TextButton(
-              onPressed: widget.onClose,
-              child: const Text('ปิด'),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _section(
-    ThemeData theme, {
-    required String titleLeft,
-    required Color titleColor,
-    required int count,
-    required List<Widget> rows,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: theme.dividerColor)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 12, bottom: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  titleLeft,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: titleColor,
-                  ),
-                ),
-                Text(
-                  '$count รายการ',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTones.of(context).muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          ...rows,
-        ],
-      ),
-    );
-  }
-
-  Widget _row(
-    ThemeData theme,
-    ProductRow p, {
-    required Color statusColor,
-    required String statusLabel,
-  }) {
-    final dismissed = _dismissed.contains(p.partNo);
-    return Opacity(
-      opacity: dismissed ? 0.4 : 1,
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: theme.dividerColor)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('ปิด'),
         ),
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        OutlinedButton(
+          onPressed: _busy ? null : _print,
+          child: const Text('พิมพ์ใบสั่งซื้อ'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('ไปหน้าสั่งซื้อ'),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context, ProductRow p) {
+    final muted = AppTones.of(context).muted;
+    final done = widget.done.contains(p.partNo);
+    return Opacity(
+      opacity: done ? 0.4 : 1,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
           children: [
-            // category pill
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 96),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: _pillColor(p.category),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Text(
-                  p.category,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            // name + thai name + partNo
+            SizedBox(height: 52, child: StockBlock(p)),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text(thaiNameFirst(p.nameTH, p.name), style: AppType.name),
+                  if (englishNameUnder(p.nameTH, p.name) case final english?)
+                    Text(english, style: AppType.second.copyWith(color: muted)),
+                  Text(p.partNo, style: AppType.partNo.copyWith(color: muted)),
                   Text(
-                    p.name,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: '${p.nameTH} · '),
-                        TextSpan(
-                          text: p.partNo,
-                          style: const TextStyle(fontFamily: 'monospace'),
-                        ),
-                      ],
-                    ),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppTones.of(context).muted,
-                    ),
+                    'ขั้นต่ำ ${p.minStock}', // agent ร่าง — owner approval
+                    style: AppType.second.copyWith(color: muted),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            // stock/min figure
-            SizedBox(
-              width: 64,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  // Scales down instead of wrapping when the figure is wide
-                  // (e.g. 120/150) in the fixed 64 px column.
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      statusLabel,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 20,
-                        height: 1,
-                        color: statusColor,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    // agent ร่าง — owner approval
-                    'ขั้นต่ำ ${p.minStock}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppTones.of(context).muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            // handled toggle
             IconButton(
               tooltip: 'ทำเครื่องหมายว่าจัดการแล้ว',
-              onPressed: () => _toggle(p.partNo),
+              onPressed: () => setState(
+                () => done
+                    ? widget.done.remove(p.partNo)
+                    : widget.done.add(p.partNo),
+              ),
               icon: Icon(
-                dismissed ? Icons.check_circle : Icons.circle_outlined,
-                color: dismissed
-                    ? AppTones.of(context).success
-                    : AppTones.of(context).muted,
+                done ? Icons.check_circle : Icons.circle_outlined,
+                color: done ? AppTones.of(context).success : muted,
               ),
             ),
           ],

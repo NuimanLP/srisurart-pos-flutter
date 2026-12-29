@@ -16,8 +16,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
 import '../blocs/auth_cubit.dart';
+import 'app_button.dart';
 import 'password_field.dart';
 
 class ChangePasswordForm extends StatefulWidget {
@@ -99,8 +100,8 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
             autofillHints: const [AutofillHints.newPassword],
             decoration: const InputDecoration(
               labelText: ChangePasswordForm.newLabel,
+              border: OutlineInputBorder(),
               helperText: ChangePasswordForm.hint,
-              prefixIcon: Icon(Icons.lock_outline),
             ),
           ),
           const SizedBox(height: 12),
@@ -112,7 +113,7 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
             onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(
               labelText: ChangePasswordForm.confirmLabel,
-              prefixIcon: Icon(Icons.lock_reset),
+              border: OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 12),
@@ -122,19 +123,17 @@ class _ChangePasswordFormState extends State<ChangePasswordForm> {
           ),
           if (error != null) ...[
             const SizedBox(height: 12),
-            Text(error, style: const TextStyle(color: AppColors.error)),
+            Text(error, style: TextStyle(color: AppTones.of(context).danger)),
           ],
           const SizedBox(height: 16),
-          FilledButton(
+          AppButton(
+            label: ChangePasswordForm.submit,
+            big: true,
             onPressed: busy || !_rulesMet ? null : _submit,
-            child: busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text(ChangePasswordForm.submit),
+            busy: busy,
+            fullWidth: true,
           ),
+          const SizedBox(height: 10),
           TextButton(
             onPressed: busy
                 ? null

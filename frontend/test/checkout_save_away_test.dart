@@ -194,6 +194,7 @@ void main() {
     cart.add(a);
     await settle(tester);
     await pickFirstCustomer(tester);
+    await openBillDiscount(tester);
     await tester.enterText(find.widgetWithText(TextField, '0'), '5');
     await settle(tester);
     await openPayment(tester, PaymentMethod.qr);
@@ -304,7 +305,7 @@ void main() {
       expect(await soldTotals(), [a.price - 5]);
       expect(cart.state, isEmpty);
       expect(find.byType(PaymentStep), findsNothing);
-      expect(find.byKey(const Key('customer-chip-clear')), findsNothing);
+      expect(find.byKey(const Key('customer-change')), findsNothing);
       expect(find.text('ขายสำเร็จ ${baht(a.price - 5)}'), findsOneWidget);
     });
   });
@@ -362,7 +363,7 @@ void main() {
         await tester.tap(find.text('ตกลง'));
         await settle(tester);
         expect(bill(), [a.id]);
-        expect(find.byKey(const Key('customer-chip-clear')), findsOneWidget);
+        expect(find.byKey(const Key('customer-change')), findsOneWidget);
         expect(
           tester
               .widget<Text>(find.byKey(const Key('checkout-grand-total')))
@@ -429,7 +430,7 @@ void main() {
       await wait(tester);
       expect(await soldTotals(), [a.price - 5]);
       expect(bill(), [b.id]);
-      expect(find.byKey(const Key('customer-chip-clear')), findsNothing);
+      expect(find.byKey(const Key('customer-change')), findsNothing);
     });
   });
 
@@ -715,7 +716,7 @@ void main() {
       cart.signedOut();
       await comeBack(tester);
       expect(find.byType(PaymentStep), findsNothing);
-      expect(find.byKey(const Key('customer-chip-clear')), findsNothing);
+      expect(find.byKey(const Key('customer-change')), findsNothing);
       await typeKeys(tester, '${b.partNo}\n', gap: scannerGap);
       await settle(tester);
       expect(bill(), [b.id]);

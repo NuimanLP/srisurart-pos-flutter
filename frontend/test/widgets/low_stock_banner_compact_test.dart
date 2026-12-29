@@ -1,6 +1,6 @@
 // UI/UX pass 2026-10-11: on a 390 px phone the full LowStockBanner pushed the
 // checkout product grid down to y≈790 until dismissed. It starts as a one-line
-// strip (both counts) with ดูรายการ to open the same full list; ปิด dismisses
+// strip (both counts) with ดูรายการ to open the full list; ปิด dismisses
 // exactly as before. UX plan 2026-12-25 item 8: on every width, not only phones.
 
 import 'package:flutter/material.dart';
@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
+
+import '../support/real_fonts.dart';
 
 ProductRow _p(String partNo, int stock, int minStock) => ProductRow(
   id: partNo,
@@ -67,7 +69,8 @@ void main() {
     expect(tester.getTopLeft(find.byKey(const Key('grid'))).dy, lessThan(120));
   });
 
-  testWidgets('390 px: ดูรายการ opens the same full list', (tester) async {
+  testWidgets('390 px: ดูรายการ opens the full list', (tester) async {
+    await tester.runAsync(loadRealFonts);
     await pump(tester, const Size(390, 844));
     await tester.tap(find.text('ดูรายการ'));
     await tester.pump();
@@ -99,8 +102,8 @@ void main() {
     });
   }
 
-  testWidgets('opened with 60 items: the list scrolls inside the banner, the '
-      'footer and the grid stay on screen', (tester) async {
+  testWidgets('opened with 60 items: the list scrolls, the footer stays on '
+      'screen', (tester) async {
     await pump(
       tester,
       const Size(1210, 834),
@@ -109,7 +112,8 @@ void main() {
     await tester.tap(find.text('ดูรายการ'));
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(tester.getRect(find.text('ไปหน้าสั่งซื้อ')).bottom, lessThan(600));
-    expect(tester.getTopLeft(find.byKey(const Key('grid'))).dy, lessThan(600));
+    expect(tester.getRect(find.text('ไปหน้าสั่งซื้อ')).bottom, lessThan(834));
+    // Over the screen, so the grid has not moved.
+    expect(tester.getTopLeft(find.byKey(const Key('grid'))).dy, lessThan(80));
   });
 }

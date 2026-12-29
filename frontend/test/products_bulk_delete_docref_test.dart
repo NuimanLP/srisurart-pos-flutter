@@ -19,6 +19,8 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 
+import 'support/stock_tasks.dart';
+
 void main() {
   setUpAll(() async {
     await initializeDateFormatting('th', null);
@@ -104,7 +106,7 @@ void main() {
 
       await pumpScreen(tester, db);
       await settle(tester);
-      await tester.tap(toggle());
+      await tapStockTask(tester, toggle());
       await tester.pumpAndSettle();
       for (final p in [inPo, inQuote, inParked]) {
         await tester.tap(find.text(p.partNo).first);
@@ -151,7 +153,7 @@ void main() {
     await tester.runAsync(() async {
       await pumpScreen(tester, db);
       await settle(tester);
-      await tester.tap(toggle());
+      await tapStockTask(tester, toggle());
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('bulk-select-all')));
       await tester.pumpAndSettle();
