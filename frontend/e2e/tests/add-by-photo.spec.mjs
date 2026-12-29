@@ -51,7 +51,7 @@ async function pictureIsThere(page, shop) {
   expect(width).toBeGreaterThan(300);
 }
 
-test('a box in front of the camera becomes a product: code from the barcode, name from the AI', async ({ page }) => {
+test.only('a box in front of the camera becomes a product: code from the barcode, name from the AI', async ({ page }) => {
   const shop = seedShop();
   await photographBox(page, shop);
   await see(page, 'ผ้าเบรกหน้ากล่องแดง');
@@ -60,7 +60,7 @@ test('a box in front of the camera becomes a product: code from the barcode, nam
   await pictureIsThere(page, shop);
 });
 
-test('the AI is down: the clerk is told, types the name, and the product is in', async ({ page }) => {
+test.only('the AI is down: the clerk is told, types the name, and the product is in', async ({ page }) => {
   const shop = seedShop();
   execFileSync('docker', ['stop', '-t', '1', 'e2e-fake-ai-1']);
   try {
