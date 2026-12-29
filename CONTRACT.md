@@ -463,7 +463,8 @@ the shell routes above, unchanged.
 `AuthPasswordChangeRequired` (not `Authenticated`), so the redirect above keeps it on `/login`, where
 `LoginForm` swaps itself for `ChangePasswordForm` (`widgets/change_password_form.dart`) — the same
 swap happens inside the Settings `LoginDialog`. A successful change is an ordinary `Authenticated`.
-`AppShell` also hosts `PasswordChangedBanner` under `SyncAlertBanner`.
+`AppShell` also hosts `CreditNotDeductedBanner` (what a credit note or void could not
+take off a mechanic's tab, until read) and `PasswordChangedBanner` under `SyncAlertBanner`.
 
 ---
 

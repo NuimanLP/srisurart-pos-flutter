@@ -991,11 +991,25 @@ class _StockTabState extends State<_StockTab> {
     final brand = p.brand.trim();
     final more = p.name.isNotEmpty && p.name != name ? p.name : p.compat ?? '';
     return [
-      Text(
-        name,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: AppType.name,
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppType.name,
+            ),
+          ),
+          // The row opens แก้ไข; nothing else on it said so.
+          if (!_selecting)
+            Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: AppTones.of(context).muted,
+            ),
+        ],
       ),
       if (brand.isNotEmpty || more.isNotEmpty)
         Text.rich(
@@ -3612,6 +3626,7 @@ class _AdjustStockDialog extends StatefulWidget {
 }
 
 class _AdjustStockDialogState extends State<_AdjustStockDialog> {
+  final _action = Object();
   final _delta = TextEditingController();
   final _note = TextEditingController();
 
@@ -3657,6 +3672,7 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
         d,
         d > 0 ? 'adjustment-in' : 'adjustment-out',
         _note.text.isEmpty ? 'Manual adjustment' : _note.text,
+        action: _action,
       );
     } catch (e) {
       if (mounted) {

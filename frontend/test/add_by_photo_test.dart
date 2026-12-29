@@ -25,6 +25,7 @@ import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/router/app_router.dart';
 import 'package:srisurart_pos/core/utils/product_photo.dart';
 import 'package:srisurart_pos/data/db/database.dart';
+import 'package:srisurart_pos/data/repositories/api/api_wire.dart';
 import 'package:srisurart_pos/data/repositories/api_products_repository.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/services/tenant_cache_guard.dart';
@@ -181,6 +182,7 @@ void main() {
         Uint8List.fromList([...fakeCameraPng, ++shrunk]);
   });
   tearDown(() {
+    PendingWrites.now = DateTime.now;
     CameraPlatform.instance = savedCamera;
     productPhotoShrinker = shrinkProductPhoto;
     productPhotosPicker = pickProductPhotos;
@@ -976,6 +978,9 @@ void main() {
           await tester.pump();
           expect(tester.widget<Text>(key('pad-amount')).data, '5');
           server.onAdjust = null;
+          // He comes back to the page a while later.
+          final later = DateTime.now().add(const Duration(minutes: 11));
+          PendingWrites.now = () => later;
           await tap(tester, padDone);
           expect(server.adjusts, hasLength(2));
           expect(

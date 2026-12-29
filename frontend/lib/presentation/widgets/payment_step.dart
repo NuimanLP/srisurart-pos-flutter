@@ -648,13 +648,25 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
             style: TextStyle(fontSize: 16, color: tones.muted),
           ),
           if (_overLimit)
-            Text(
-              '⚠ เกินวงเงินเครดิต!',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: tones.danger,
-              ),
+            Row(
+              spacing: 6,
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 20,
+                  color: tones.danger,
+                ),
+                Expanded(
+                  child: Text(
+                    'เกินวงเงินเครดิต!',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: tones.danger,
+                    ),
+                  ),
+                ),
+              ],
             ),
         ],
       ),

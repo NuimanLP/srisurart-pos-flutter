@@ -893,7 +893,7 @@ jobs:
   publish-image:
     name: server image → GHCR (<sha> + main, amd64 + arm64)
     runs-on: ubuntu-latest
-    needs: [changes, build-image, deploy-rehearsal, schema-rollback]
+    needs: [changes, build-image, deploy-rehearsal, schema-rollback, image-scan]
     # Main only, exactly like the old single-arch push: no `<sha>` or `main` tag from a PR, a
     # develop push or a branch dispatch. A skipped publish on a main code push is red in
     # server-ci-status (the #184 trap: no `<sha>` tag = every Deploy run skips while green).

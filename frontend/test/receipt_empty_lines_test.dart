@@ -44,6 +44,17 @@ Future<void> _pump(WidgetTester t, ReceiptData d) async {
 void main() {
   setUpAll(() => initializeDateFormatting('th'));
 
+  testWidgets('Thai and ฿ on the paper are in a font of the app', (t) async {
+    await _pump(t, _data(phone: '021234567', cashier: 'สมศรี'));
+    final paper = t
+        .widgetList<Text>(find.byType(Text))
+        .where((w) => w.data!.contains(RegExp('[ก-๛]')) && w.style != null);
+    expect(paper.length, greaterThan(5));
+    for (final w in paper) {
+      expect(w.style!.fontFamilyFallback, contains('Sarabun'), reason: w.data);
+    }
+  });
+
   testWidgets('blank phone and cashier print no label line', (t) async {
     await _pump(t, _data(phone: '  ', cashier: null));
     expect(find.textContaining('โทร'), findsNothing);

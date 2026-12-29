@@ -39,6 +39,7 @@ import 'package:srisurart_pos/presentation/screens/quotes_screen.dart';
 import 'package:srisurart_pos/presentation/screens/returns_screen.dart';
 import 'package:srisurart_pos/presentation/screens/settings_screen.dart';
 import 'package:srisurart_pos/presentation/screens/vehicle_search_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/credit_not_deducted_banner.dart';
 import 'package:srisurart_pos/presentation/widgets/app_shell.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_product_card.dart';
 import 'package:srisurart_pos/presentation/widgets/font_scale_controller.dart';
@@ -48,6 +49,8 @@ import 'package:srisurart_pos/presentation/widgets/theme_controller.dart';
 
 import 'support/checkout_actions.dart';
 import 'support/fake_sync_facade.dart';
+import 'support/real_fonts.dart';
+import 'support/stock_tasks.dart';
 
 /// The server does not answer until [ok].
 class _NoAnswer extends ProductsRepository {
@@ -410,6 +413,98 @@ void main() {
       status: SyncStatus.degraded,
       () async => expect(find.text(why), findsOneWidget),
     );
+  });
+
+  testWidgets('a row of the stock list shows that it opens, not while picking', (
+    tester,
+  ) async {
+    final opens = find.byIcon(Icons.chevron_right);
+    await withPage(
+      tester,
+      const ProductsScreen(),
+      seed: () => addProduct('NK-1'),
+      () async {
+        for (final size in [const Size(390, 844), const Size(1180, 820)]) {
+          tester.view.physicalSize = size;
+          await settle(tester);
+          expect(opens, findsOneWidget);
+        }
+        await tapStockTask(tester, find.byKey(const Key('bulk-delete-toggle')));
+        await settle(tester);
+        expect(opens, findsNothing);
+      },
+    );
+  });
+
+  testWidgets('the credit note on the screen is in the font of the app', (
+    tester,
+  ) async {
+    await tester.runAsync(loadRealFonts); // the test font is too wide for it
+    await withPage(
+      tester,
+      const ReturnsScreen(),
+      seed: () => db
+          .into(db.returns)
+          .insert(
+            ReturnsCompanion.insert(
+              id: 'r1',
+              cnNo: 'CN-1',
+              saleId: 's1',
+              receiptNo: 'RC-1',
+              refundSubtotal: 185,
+              refundDiscount: 0,
+              refundTotal: 185,
+              refundMethod: 'เงินสด',
+              date: DateTime.now(),
+            ),
+          ),
+      () async {
+        await tester.tap(find.textContaining('ประวัติการคืน').first);
+        await settle(tester);
+        await tester.tap(find.text('CN-1'));
+        await settle(tester);
+        final paper = find.descendant(
+          of: find.byType(Dialog),
+          matching: find.textContaining('CN-1'),
+        );
+        final style = DefaultTextStyle.of(tester.element(paper)).style;
+        expect(style.fontFamily, isNotNull);
+        expect(style.color, Colors.black);
+      },
+    );
+  });
+
+  testWidgets('what could not come off the tab is told until it is read', (
+    tester,
+  ) async {
+    final sync = FakeSyncFacade();
+    await tester.pumpWidget(
+      RepositoryProvider<SyncFacade>.value(
+        value: sync,
+        child: const MaterialApp(
+          home: Scaffold(body: CreditNotDeductedBanner()),
+        ),
+      ),
+    );
+    expect(find.byType(MaterialBanner), findsNothing);
+    sync.creditNotDeducted.value = const [
+      CreditNotDeducted(
+        receiptNo: 'RC-1',
+        mechanicName: 'สมชาย',
+        amount: 800,
+      ),
+    ];
+    await tester.pump();
+    expect(
+      find.text(
+        'บิล RC-1: หักจากยอดค้างของช่าง สมชายไม่ได้ ฿800 '
+        'เพราะค้างเหลือน้อยกว่ายอดคืน ร้านต้องคืนเงินส่วนนี้ให้ช่าง',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('รับทราบ'));
+    await tester.pump();
+    expect(find.byType(MaterialBanner), findsNothing);
   });
 
   testWidgets('money in or out: the fields keep their names while typing', (

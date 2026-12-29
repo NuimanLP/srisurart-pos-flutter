@@ -366,8 +366,9 @@ class ProductsRepository {
     String productId,
     int delta,
     String type,
-    String? note,
-  ) async {
+    String? note, {
+    Object? action,
+  }) async {
     final p = await (db.select(
       db.products,
     )..where((t) => t.id.equals(productId))).getSingleOrNull();

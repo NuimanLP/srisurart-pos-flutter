@@ -375,6 +375,7 @@ const _noApiCall = <String, String>{
   'ApiShiftsRepository.drawerCash': 'Drift read',
   'ApiShiftsRepository.assertCashOutFits': 'Drift read',
   'SyncService.refreshOutbox': 'Drift read',
+  'SyncService.tellCreditNotDeducted': 'reads an answer that is here, and the bill from Drift',
   'SyncService.checkHealth': 'raw http.Client, never ApiClient',
   'SyncService.push': 'raw http.Client, never ApiClient; failures stay in the outbox',
   'SyncService.pull': 'runs onPull, whose pulls swallow their errors',

@@ -443,8 +443,9 @@ class ApiProductsRepository extends ProductsRepository {
     String productId,
     int delta,
     String type,
-    String? note,
-  ) async {
+    String? note, {
+    Object? action,
+  }) async {
     final p = await (db.select(db.products)..where((t) => t.id.equals(productId))).getSingleOrNull();
     if (p == null) return;
 
@@ -454,7 +455,10 @@ class ApiProductsRepository extends ProductsRepository {
     };
     if (note != null) body['note'] = note;
 
-    final attempt = _pendingAdjusts.of(jsonEncode([productId, delta, type, note]));
+    final attempt = _pendingAdjusts.of(
+      jsonEncode([productId, delta, type, note]),
+      action: action,
+    );
     final figures = attempt.figures ??=
         await ReplyFigures.before(db, products: [productId]);
     final Object? res;
