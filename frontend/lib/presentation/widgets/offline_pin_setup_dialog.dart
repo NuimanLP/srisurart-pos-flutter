@@ -12,6 +12,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/offline_pin_repository.dart';
 import '../blocs/auth_cubit.dart';
@@ -170,18 +172,7 @@ class _OfflinePinSetupDialogState extends State<OfflinePinSetupDialog> {
   Widget build(BuildContext context) {
     // iPad keyboard: keep the focused field in view above it.
     return InstantKeyboardInset(child: AlertDialog(
-      title: const Row(
-        children: [
-          Icon(Icons.pin, color: AppColors.orange),
-          SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              'ตั้งค่ารหัส PIN ออฟไลน์',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
+      title: const Text('ตั้งค่ารหัส PIN ออฟไลน์'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
         child: SingleChildScrollView(
@@ -189,18 +180,10 @@ class _OfflinePinSetupDialogState extends State<OfflinePinSetupDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.navy.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: AppColors.navy.withValues(alpha: 0.2),
-                  ),
-                ),
-                child: const Text(
-                  'PIN ออฟไลน์ช่วยให้แคชเชียร์ขายของหน้าร้านได้ต่อเนื่องเมื่ออินเทอร์เน็ตหลุด โดยมีอายุ 3 วันนับจากที่ล็อกอินออนไลน์ครั้งล่าสุด และต้องไม่ตรงกับรหัสผ่านหลักของร้าน',
-                  style: TextStyle(fontSize: 12, height: 1.4),
+              Text(
+                'PIN ออฟไลน์ช่วยให้แคชเชียร์ขายของหน้าร้านได้ต่อเนื่องเมื่ออินเทอร์เน็ตหลุด โดยมีอายุ 3 วันนับจากที่ล็อกอินออนไลน์ครั้งล่าสุด และต้องไม่ตรงกับรหัสผ่านหลักของร้าน',
+                style: AppType.second.copyWith(
+                  color: AppTones.of(context).muted,
                 ),
               ),
               const SizedBox(height: 16),
