@@ -2,6 +2,8 @@
 // sent yet. A figure that was skipped or is out of date must not stay: nothing
 // asks for that product again until it changes once more.
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -482,6 +484,55 @@ void main() {
         expect((await db.select(db.mechanics).get()).last.creditBalance, 100);
       });
     }
+
+    /// Every answer to a note or a void, as from a server that took it all but
+    /// [missing] off the tab.
+    Future<http.Response> Function(http.Request) missing(String missing) =>
+        (req) async {
+          final answer = server.handle(req);
+          final body = jsonDecode(answer.body) as Map<String, dynamic>;
+          final data = body['data'];
+          if (data is! Map) return answer;
+          for (final r in [data, ...?(data['results'] as List?)?.map((r) => r['response'])]) {
+            if (r is Map && (r['cnNo'] != null || r['status'] == 'voided')) {
+              r['creditNotDeducted'] = missing;
+            }
+          }
+          return http.Response.bytes(
+            utf8.encode(jsonEncode(body)),
+            answer.statusCode,
+            headers: answer.headers,
+          );
+        };
+    List<(String, double)> told() => [
+      for (final c in sync.creditNotDeducted.value) (c.receiptNo, c.amount),
+    ];
+
+    test('what a note could not take off the tab is told, until read', () async {
+      final receiptNo = (await sales.saveSale(bill(3))).receiptNo;
+      await returns.createReturn(back); // a server that does not know the field
+      net = missing('0.00');
+      await returns.createReturn(back);
+      expect(told(), isEmpty);
+      net = missing('80.00');
+      await returns.createReturn(back);
+      expect(told(), [(receiptNo, 80.0)]);
+      sync.creditNotDeductedRead();
+      expect(told(), isEmpty);
+    });
+
+    test('… also when the note, or the void, was sent later', () async {
+      net = gone;
+      await sales.saveSale(bill(3));
+      await returns.createReturn(back);
+      await sales.saveSale(bill(1, 'sale-2'));
+      await sales.voidSaleOffline('sale-2', 'x');
+      net = missing('80.00');
+      await sync.push();
+      expect(await db.select(db.outboxOps).get(), isEmpty);
+      final bills = await db.select(db.sales).get();
+      expect(told(), [for (final b in bills) (b.receiptNo, 80.0)]);
+    });
 
     test('a void that is sent again', () async {
       // Sold and voided without the server, which has both; only the answer to

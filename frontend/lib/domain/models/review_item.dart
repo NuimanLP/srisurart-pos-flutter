@@ -21,6 +21,11 @@ enum ReviewItemKind {
     'product_created',
     'สินค้าใหม่ที่พนักงานเพิ่ม', // agent ร่าง — owner approval
   ),
+  // 02_API_SCREENS.md §8.1.1 (2026-12-29).
+  creditNotDeducted(
+    'credit_not_deducted',
+    'หักจากเครดิตช่างได้ไม่ครบ', // agent ร่าง — owner approval
+  ),
   unknown('unknown', 'รายการตรวจสอบ');
 
   final String value;

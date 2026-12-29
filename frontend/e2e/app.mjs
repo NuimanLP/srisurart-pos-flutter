@@ -129,7 +129,7 @@ export async function tryToPay(page) {
 }
 export const seeSold = (page, timeout) => see(page, /ขายสำเร็จ/, timeout);
 export async function nextBill(page) {
-  await button(page, 'ปิด').click();
+  await button(page, 'บิลต่อไป').click();
   await see(page, /ยังไม่มีสินค้า/);
 }
 export async function discount(page, baht) {

@@ -905,7 +905,11 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(onPressed: onClose, icon: const Icon(Icons.close)),
+          IconButton(
+            tooltip: 'ปิด',
+            onPressed: onClose,
+            icon: const Icon(Icons.close),
+          ),
         ],
       ),
     );

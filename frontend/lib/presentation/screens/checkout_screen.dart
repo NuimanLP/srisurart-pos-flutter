@@ -2450,11 +2450,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ),
       child: Row(
         children: [
+          if (!info) ...[
+            Icon(Icons.warning_amber_rounded, size: 20, color: fg),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
-                info ? _priceWarning! : '⚠ $_priceWarning',
+                _priceWarning!,
                 style: TextStyle(
                   color: fg,
                   fontSize: 14,

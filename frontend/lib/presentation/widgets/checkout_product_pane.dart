@@ -14,6 +14,7 @@ import '../../data/repositories/favorites_repository.dart';
 import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
 import 'checkout_product_card.dart';
+import 'icon_in_text.dart';
 import 'instant_keyboard_inset.dart';
 import 'not_loaded.dart';
 import 'page_controls.dart';
@@ -246,11 +247,17 @@ class CheckoutProductPane extends StatelessWidget {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
-            Text(
-              onlyFavorites && !products.any((p) => favorites.contains(p.id))
-                  // เจ้าของรับรอง 2026-10-08 (PR #672)
-                  ? 'แตะ ☆ บนการ์ดสินค้าเพื่อเพิ่มเป็นสินค้าโปรด'
-                  : 'ลองค้นหาด้วยคำอื่น หรือเปลี่ยนหมวดหมู่',
+            Text.rich(
+              iconInText(
+                onlyFavorites && !products.any((p) => favorites.contains(p.id))
+                    // เจ้าของรับรอง 2026-10-08 (PR #672)
+                    ? 'แตะ ☆ บนการ์ดสินค้าเพื่อเพิ่มเป็นสินค้าโปรด'
+                    : 'ลองค้นหาด้วยคำอื่น หรือเปลี่ยนหมวดหมู่',
+                '☆',
+                Icons.star_border,
+                size: 18,
+                color: muted,
+              ),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, color: muted),
             ),

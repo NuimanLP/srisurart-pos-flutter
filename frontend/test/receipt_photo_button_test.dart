@@ -3,6 +3,7 @@
 // bill's sale.create is still in the outbox, otherwise it opens the sheet.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -87,6 +88,21 @@ void main() {
     expect(button, findsNothing);
     expect(find.text('ขายสำเร็จ'), findsOneWidget);
     expect(find.text('พิมพ์ใบเสร็จ'), findsOneWidget);
+  });
+
+  testWidgets('the widest button goes on to the next sale, and Enter does', (
+    t,
+  ) async {
+    await pump(t, repo: FakeSalePhotosRepository());
+    final next = find.byKey(const Key('receipt-next-sale'));
+    final print = find.widgetWithText(OutlinedButton, 'พิมพ์ใบเสร็จ');
+    expect(find.descendant(of: next, matching: find.text('บิลต่อไป')), findsOneWidget);
+    expect(t.getSize(next).height, greaterThan(t.getSize(print).height));
+    expect(t.getSize(next).width, t.getSize(button).width);
+    expect(t.getTopLeft(next).dy, lessThan(t.getTopLeft(button).dy));
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(find.text('ขายสำเร็จ'), findsNothing);
   });
 
   testWidgets('online: enabled, no reason; opens the sheet', (t) async {
