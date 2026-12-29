@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
+import { AuditService } from '../audit/audit.service.js';
 import { ClientIdReusedException } from '../common/client-id-reused.exception.js';
 import { DeviceRoleForbiddenException } from '../common/device-role-forbidden.exception.js';
 import { newUuid } from '../common/ids.js';
@@ -82,7 +83,10 @@ const SHIFT_COLUMNS = `id, date_str, starting_cash, opened_at, closed_at,
  */
 @Injectable()
 export class ShiftsService {
-  constructor(private readonly tenants: TenantService) {}
+  constructor(
+    private readonly tenants: TenantService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** The tenant's current drawer with its entries, or null when none was ever opened. */
   current(): Promise<ShiftWithEntries | null> {
@@ -506,6 +510,17 @@ export class ShiftsService {
         createdAtVal,
       ],
     ))) as EntryRow[];
+    // The row itself names the user; only here is the device. The note is free text (a
+    // customer's name, often), so it stays on the entry.
+    await this.audit.log(manager, {
+      tenantId,
+      userId: actor.userId,
+      deviceId: actor.deviceId,
+      action: 'drawer.entry',
+      entity: 'drawer_entry',
+      entityId: entryId,
+      after: { shiftId: shift.id, type: entry.type, amount: fromSatang(entry.amountSatang) },
+    });
     return toEntry(rows[0]);
   }
 

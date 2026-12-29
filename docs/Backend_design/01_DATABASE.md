@@ -1254,7 +1254,7 @@ CREATE POLICY tenant_isolation ON products
 - `owner_review_items` — policy เขียนแยกใน …3002 (ไม่มี `NULLIF`) → แก้แล้วใน …4200 เป็น `tenant_isolation` แบบเดียวกับตารางอื่น ดู §11
 
 **สิ่งที่ตั้งไว้ที่ role `pos_app` (migration 1788652800001 / 1788652802131 / 1788652804100):**
-- `GRANT SELECT, INSERT, UPDATE, DELETE` ทุกตาราง **ยกเว้น `movements` และ `audit_log` = `SELECT, INSERT` เท่านั้น** (`audit_log` ถูก REVOKE UPDATE/DELETE ใน …4100, #399)
+- `GRANT SELECT, INSERT, UPDATE, DELETE` ทุกตาราง **ยกเว้น `movements` และ `audit_log` = `SELECT, INSERT` เท่านั้น** (`audit_log` ถูก REVOKE UPDATE/DELETE ใน …4100, #399) · `tenants` = `SELECT` อย่างเดียว · `platform_admins` = ไม่มีสิทธิ์เลย (เก็บ password hash, เขียน/อ่านผ่าน admin เท่านั้น) (…5500, 2026-12-29)
 - `statement_timeout = 25s`, `idle_in_transaction_session_timeout = 5s`
   (ห้ามตั้ง `statement_timeout` ≤ `CLAIM_LOCK_TIMEOUT` — ทำให้ `503 IDEMPOTENCY_KEY_IN_FLIGHT` ไม่มีทางเกิด)
 - ฟังก์ชัน `SECURITY DEFINER` สำหรับงานที่ต้องหาข้ามร้านก่อนรู้ tenant (migration …002 / …3003):

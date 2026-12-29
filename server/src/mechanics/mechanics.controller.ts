@@ -105,7 +105,7 @@ export class MechanicsController {
     return this.idempotency.runIdempotent(
       idempotencyParamsOf(req, 201),
       res,
-      () => this.mechanics.create(parseMechanicCreate(body)),
+      () => this.mechanics.create(parseMechanicCreate(body), req.user),
     );
   }
 
@@ -119,7 +119,7 @@ export class MechanicsController {
     return this.idempotency.runIdempotent(
       idempotencyParamsOf(req, 200),
       res,
-      () => this.mechanics.update(id, parseMechanicPatch(body)),
+      () => this.mechanics.update(id, parseMechanicPatch(body), req.user),
     );
   }
 
@@ -166,7 +166,7 @@ export class MechanicsController {
     return this.idempotency.runIdempotent(
       idempotencyParamsOf(req, 200),
       res,
-      () => this.mechanics.delete(id),
+      () => this.mechanics.delete(id, req.user),
     );
   }
 }
