@@ -1,7 +1,18 @@
 # The stack of the browser tests: docker compose -p e2e -f server/docker-compose.yml -f <this file>
+x-ai: &ai # never a real AI: photos stay in this stack
+  environment: { AI_OLLAMA_URL: "http://fake-ai:11434", AI_OLLAMA_MODEL: fake, AI_GEMINI_API_KEY: "" }
 services:
   nginx:
     restart: "no"
     ports: !override ["127.0.0.1:18443:443"]
     # The web build under test; the upgrade test swaps the files in this folder.
     volumes: ["${E2E_WEB_DIR:?}:/usr/share/nginx/html:ro"]
+    depends_on: { fake-ai: { condition: service_started } }
+  api-1: *ai
+  api-2: *ai
+  api-3: *ai
+  fake-ai:
+    image: srisurart-pos/server:local # has node
+    entrypoint: [node, /fake-ai.mjs]
+    init: true
+    volumes: ["../frontend/e2e/fake-ai.mjs:/fake-ai.mjs:ro"]

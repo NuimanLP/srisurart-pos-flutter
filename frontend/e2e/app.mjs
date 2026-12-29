@@ -9,7 +9,10 @@ const enableSemantics = () => {
   const timer = setInterval(() => {
     const placeholder = document.querySelector('flt-semantics-placeholder');
     if (placeholder) {
-      placeholder.click();
+      // In its very middle, as a screen reader does: on a touch device nothing else counts.
+      const box = placeholder.getBoundingClientRect();
+      const middle = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+      placeholder.dispatchEvent(new MouseEvent('click', { bubbles: true, ...middle }));
       clearInterval(timer);
     }
   }, 100);
@@ -158,4 +161,49 @@ export async function returnOnePiece(page) {
   await page.getByRole('button', { name: '+', exact: true }).first().click();
   await button(page, /^คืน 1 รายการ/).click();
   await button(page, 'ตกลง').click();
+}
+
+// ── adding a product by photo ──
+/** Puts a finger on [name], whether or not the screen calls it a button. */
+async function tap(page, name) {
+  const at = page
+    .getByRole('button', { name, exact: true })
+    .or(page.getByText(name, { exact: true }))
+    .or(page.getByLabel(name, { exact: true }))
+    .last();
+  await at.waitFor();
+  const box = await at.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+export async function openCamera(page) {
+  await goTo(page, '/products');
+  await button(page, 'เพิ่มสินค้า').click();
+}
+export async function takePhoto(page) {
+  await tap(page, 'ถ่าย');
+  await button(page, /^ต่อไป \(1\)/).click();
+}
+/** On the number pad that asks [question]. */
+export async function enterNumber(page, question, number) {
+  await see(page, question);
+  for (const digit of String(number)) await tap(page, digit);
+  await button(page, 'ต่อไป').click();
+}
+export const atCard = (page) => see(page, 'ดูอีกครั้ง');
+export async function typeName(page, name) {
+  await button(page, 'พิมพ์ชื่อ').click();
+  await see(page, 'ชื่อสินค้า');
+  await type(page, page.locator('flt-semantics input').last(), name);
+  await button(page, 'ต่อไป').click();
+  await atCard(page);
+}
+export async function chooseCategory(page, category) {
+  await button(page, 'เลือกประเภท').click();
+  await see(page, 'เลือกประเภท');
+  await tap(page, category);
+  await atCard(page);
+}
+export async function saveProduct(page) {
+  await button(page, 'บันทึก').click();
+  await see(page, 'เพิ่มแล้ว 1 ชิ้น');
 }
