@@ -45,16 +45,21 @@ import 'support/stock_tasks.dart';
 class _FailingRepo extends ProductsRepository {
   _FailingRepo(super.db, this.failOn);
   final String failOn;
+  final failedFor = <Object?>[];
 
   @override
   Future<void> adjustStock(
     String productId,
     int delta,
     String type,
-    String? note,
-  ) async {
-    if (productId == failOn) throw Exception('ทดสอบล้มเหลว');
-    return super.adjustStock(productId, delta, type, note);
+    String? note, {
+    Object? action,
+  }) async {
+    if (productId == failOn) {
+      failedFor.add(action);
+      throw Exception('ทดสอบล้มเหลว');
+    }
+    return super.adjustStock(productId, delta, type, note, action: action);
   }
 }
 
@@ -519,9 +524,10 @@ void main() {
       await tester.runAsync(() async {
         final all = await ProductsRepository(db).getAll();
         final a = all[0], b = all[1], c = all[2];
+        final repo = _FailingRepo(db, b.id);
         await tester.pumpWidget(
           RepositoryProvider<ProductsRepository>.value(
-            value: _FailingRepo(db, b.id),
+            value: repo,
             child: const MaterialApp(home: StocktakePage()),
           ),
         );
@@ -566,6 +572,13 @@ void main() {
         );
         expect(await _stock(db, a.id), a.stock + 1);
         expect(await _stock(db, c.id), c.stock);
+
+        // Pressed again it is the same count, however late.
+        await tester.tap(find.text('ลองอีกครั้ง'));
+        await settle(tester);
+        expect(repo.failedFor, hasLength(2));
+        expect(repo.failedFor.first, isNotNull);
+        expect(repo.failedFor.last, same(repo.failedFor.first));
         await db.close();
       });
     });

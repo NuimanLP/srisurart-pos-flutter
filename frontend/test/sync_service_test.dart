@@ -957,7 +957,7 @@ void main() {
       syncService.dispose();
     });
 
-    test('Push credit_payment.create: applies, patches mechanic balance and inserts credit_payments row', () async {
+    test('Push credit_payment.create: applies, inserts credit_payments row and leaves the balance to the pull', () async {
       // Seed mechanic m1 with 1500 balance
       await db.into(db.mechanics).insertOnConflictUpdate(
             MechanicsCompanion.insert(
@@ -1009,9 +1009,9 @@ void main() {
       final remaining = await (db.select(db.outboxOps)..where((t) => t.opId.equals(opReq['opId']))).getSingleOrNull();
       expect(remaining, isNull);
 
-      // Mechanic creditBalance patched to 1000.00
+      // The answer may be the one of long ago
       final mechanic = await (db.select(db.mechanics)..where((t) => t.id.equals(testId('m1')))).getSingle();
-      expect(mechanic.creditBalance, equals(1000.0));
+      expect(mechanic.creditBalance, equals(1500.0));
 
       // credit_payments row inserted
       final payment = await (db.select(db.creditPayments)..where((t) => t.id.equals(testId('cp_off_001')))).getSingleOrNull();

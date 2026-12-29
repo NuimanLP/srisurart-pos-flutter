@@ -3626,6 +3626,7 @@ class _AdjustStockDialog extends StatefulWidget {
 }
 
 class _AdjustStockDialogState extends State<_AdjustStockDialog> {
+  final _action = Object();
   final _delta = TextEditingController();
   final _note = TextEditingController();
 
@@ -3671,6 +3672,7 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
         d,
         d > 0 ? 'adjustment-in' : 'adjustment-out',
         _note.text.isEmpty ? 'Manual adjustment' : _note.text,
+        action: _action,
       );
     } catch (e) {
       if (mounted) {

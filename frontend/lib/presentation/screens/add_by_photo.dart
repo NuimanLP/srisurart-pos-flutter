@@ -134,6 +134,7 @@ class _Part {
   /// Product id and pieces already sent for it without a clear answer: only the
   /// same number can be sent again (the same key), never another.
   (String, int)? stockSent;
+  final action = Object();
 
   Set<String> get codes => {for (final s in shots) ...s.codes, ...scanned};
 
@@ -682,6 +683,7 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
         pieces,
         'adjustment-in',
         'Manual adjustment',
+        action: _part.action,
       );
       await _reload();
       if (!mounted) return;

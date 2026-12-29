@@ -22,6 +22,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:srisurart_pos/core/errors/pos_exception.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/utils/dates.dart';
 import 'package:srisurart_pos/core/utils/money.dart';
@@ -39,6 +40,8 @@ class _RecordingMechanics extends MechanicsRepository {
   _RecordingMechanics(super.db);
 
   final List<bool> allowOverpayment = [];
+  final paidBy = <Object?>[];
+  Object? failWith;
 
   @override
   Future<CreditPaymentRow> addCreditPayment({
@@ -47,14 +50,18 @@ class _RecordingMechanics extends MechanicsRepository {
     String? note,
     required String paymentMethod,
     bool allowOverpayment = false,
+    Object? action,
   }) {
     this.allowOverpayment.add(allowOverpayment);
+    paidBy.add(action);
+    if (failWith != null) return Future.error(failWith!);
     return super.addCreditPayment(
       mechanicId: mechanicId,
       amount: amount,
       note: note,
       paymentMethod: paymentMethod,
       allowOverpayment: allowOverpayment,
+      action: action,
     );
   }
 }
@@ -214,6 +221,28 @@ void main() {
 
         expect(find.text('ยืนยันรับเงิน'), findsNothing);
         expect(repo.allowOverpayment, [false]);
+        await db.close();
+      });
+    });
+
+    testWidgets('pressed again after an error it is the same payment', (
+      tester,
+    ) async {
+      sizeView(tester);
+      final db = AppDatabase(NativeDatabase.memory());
+      final repo = _RecordingMechanics(db)
+        ..failWith = const PosException('SERVER_ERROR', 'x');
+      await tester.runAsync(() async {
+        await _seedMechanic(db);
+        await pumpScreen(tester, db, const MechanicsScreen(), mechanics: repo);
+        await openPayDialog(tester);
+        await typeAmountAndSave(tester, '500');
+        repo.failWith = null;
+        await tester.tap(find.text('บันทึกการรับเงิน'));
+        await tester.pumpAndSettle();
+        final [first, again] = repo.paidBy;
+        expect(first, isNotNull);
+        expect(again, same(first));
         await db.close();
       });
     });
