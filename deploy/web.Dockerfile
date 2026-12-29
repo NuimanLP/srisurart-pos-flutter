@@ -19,3 +19,4 @@ COPY build/web /web
 # the `web` volume whose existing files are root-owned. Moving that to a non-root user would need
 # a one-time chown of the volume on every host — an owner decision, not part of this change.
 USER 65534:65534
+# probe
