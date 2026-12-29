@@ -181,6 +181,13 @@ How it runs:
 - **The Pi's disk now writes what it confirms (20:23).** `pi-durability.sh`: bridge accepted 3 flushes, commit wait 0.1 ms -> 11.1 ms (one turn of a 5400 rpm disk), 102 flushes for 100 commits, before 0. Also on: `errors=remount-ro`, `chronyd -s` (from the next boot), hardware watchdog 60 s. Undo: `sudo bash /opt/pos/scripts/pi-durability.sh off flush|readonly|clock|watchdog`. Not done yet: data checksums (needs a short stop).
 - `develop`: #903 server guards, #904 several photos for the AI, #906 backup gives back every column + offline bill for a deleted part + credit bill names its mechanic, #907 `main` merged back. Waiting: #908 nginx 1.30.9 + image scan, #911 the power-cut scripts, the stock fixes (#909 is replaced by a new PR: gitleaks took a picture's hash in a fixture for a key), #900 browser tests.
 
+**State 20:50, 2026-12-29: `develop` has the seniors' fixes, not on the Pi yet**
+- In `develop` since `329eb2ed`: #913 stock left out by a pull or overwritten by an old answer; #908 nginx 1.30.9, scan of the images we only run; #912 hourly database dumps 08:00-18:00, photos once a month, shop's clock, 7 alerts; #911 power-cut scripts (already on, on the Pi); #914 add a product by photo; #915 one audit row per change of price, cost, refund, credit limit, debt payment, drawer cash, tax setting and delete, migration `1788652805500`, `rotate-jwt.py`.
+- 🔴 The next release needs more than a deploy: `provision.yml` for the new backup script, schedule and disk check (never with the old `.env` copy: it holds the replaced key), then a fresh backup and `pg-checksums.sh check` / `on` (10 to 13 s stop in the rehearsal). #911 recreates Postgres once.
+- Open: #916 the same stale-answer fault in stock adjustment, PO receive, credit payment and edits (red: after a retry the screen kept the old figure; being fixed); nightly comparison of money and stock (integrity PR 2); #900 browser tests; "Steve Jobs" review on `ux/steve-review`.
+- CI: the deploy rehearsal sometimes finds port 443 taken by a process of GitHub's own runner (`outbound-proxy`), not by us; fix goes into #900. Until then rerun it.
+- Deleted customer photos now stay up to 62 days in the Drive backups (30 before), plus 30 in its trash.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
