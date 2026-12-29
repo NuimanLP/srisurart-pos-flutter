@@ -228,11 +228,13 @@ class ApiShiftsRepository implements ShiftsRepository {
   Future<DrawerEntryRow> addDrawerEntry(
     String type,
     double amount,
-    String? note,
-  ) {
+    String? note, {
+    Object? action,
+  }) {
     return rethrowThai(() async {
       final attempt = _pendingEntries.of(
         'entry|$type|${wireMoney(amount)}|${note ?? ''}',
+        action: action,
       );
       final response = _isDegraded
           ? null

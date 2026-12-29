@@ -160,7 +160,8 @@
   a stock adjustment and a credit payment are sent with an `action` (one `Object()` per dialog, stocktake or
   photo box), and from the same one it is the same write for 23 h; then it is refused (`RETRY_TOO_LATE`),
   because the server forgets a key after 24 h and would do it again. A new write whose page keeps a retry
-  needs one too. Not for a form that stays open all day (cash drawer): there the same numbers may be meant twice.
+  needs one too. A form that stays open all day (cash drawer) begins a new one whenever it is edited or answered:
+  there the same numbers may be meant twice.
 - **#489/#490 fixed 2026-09-28** (PR #491, PR #492) — an online-issued `receiptNo`/`cnNo`
   was never written to the local `DocCounters`, so an offline sale/CN after an online one
   could reissue a number the server had already given out. **Rule: any RC/CN number the
