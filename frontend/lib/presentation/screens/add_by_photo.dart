@@ -856,7 +856,9 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
     if (error != null) {
       view = _cameraError(error);
     } else if (live != null) {
-      view = Center(child: CameraPreview(live));
+      // The web's video covers the box it gets, so it may fill the screen
+      // whichever way up the browser says the tablet is.
+      view = kIsWeb ? live.buildPreview() : Center(child: CameraPreview(live));
     } else {
       view = const Center(
         child: CircularProgressIndicator(color: AppColors.white),
@@ -1032,8 +1034,9 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
     child: Text.rich(
       TextSpan(
         children: [
+          _tick(AppColors.forestGreen),
           TextSpan(
-            text: '✓ รหัส  ',
+            text: ' รหัส  ',
             style: AppType.second.copyWith(color: AppColors.forestGreen),
           ),
           TextSpan(
@@ -1043,6 +1046,12 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
         ],
       ),
     ),
+  );
+
+  /// An icon: the bundled fonts have no ✓.
+  InlineSpan _tick(Color color) => WidgetSpan(
+    alignment: PlaceholderAlignment.middle,
+    child: Icon(Icons.check, size: 18, color: color),
   );
 
   Widget _cameraError(PhotoCameraError error) => Center(
@@ -1212,11 +1221,14 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
             TextSpan(
               children: [
                 TextSpan(text: code, style: AppType.partNo),
-                if (_part.codeFromBarcode)
+                if (_part.codeFromBarcode) ...[
+                  const TextSpan(text: '  '),
+                  _tick(tones.success),
                   TextSpan(
-                    text: '  ✓ จากบาร์โค้ด',
+                    text: ' จากบาร์โค้ด',
                     style: AppType.second.copyWith(color: tones.success),
                   ),
+                ],
               ],
             ),
           ),
