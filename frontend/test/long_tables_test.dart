@@ -1,7 +1,7 @@
 // The wide tables with a long list: only the rows on screen are built, while
 // the count, the search and "select all" still act on every row.
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Batch, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,8 +15,14 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
+import 'package:srisurart_pos/presentation/screens/bills_screen.dart';
 import 'package:srisurart_pos/presentation/screens/customers_screen.dart';
+import 'package:srisurart_pos/presentation/screens/mechanics_screen.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
+import 'package:srisurart_pos/presentation/screens/purchase_orders_screen.dart';
+import 'package:srisurart_pos/presentation/screens/quotes_screen.dart';
+import 'package:srisurart_pos/presentation/screens/returns_screen.dart';
+import 'package:srisurart_pos/presentation/screens/vehicle_search_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/stocktake_view.dart';
 
 import 'support/stock_tasks.dart';
@@ -300,6 +306,77 @@ void main() {
       size: size,
     );
   }
+
+  /// Those that wait outside the screen count too.
+  int built(String text) =>
+      find.textContaining(text, skipOffstage: false).evaluate().length;
+
+  // Number i is named "Row i" in the field its list shows.
+  final lists = <String, (Widget, void Function(Batch, AppDatabase))>{
+    'bills': (
+      const BillsScreen(),
+      (b, db) => b.insertAll(db.sales, [
+        for (var i = 0; i < _n; i++)
+          SalesCompanion.insert(
+            id: 's$i', receiptNo: 'Row $i', subtotal: 1, total: 1,
+            paymentMethod: 'เงินสด', date: DateTime.now(),
+          ),
+      ]),
+    ),
+    'bills to refund': (
+      const ReturnsScreen(),
+      (b, db) => b.insertAll(db.sales, [
+        for (var i = 0; i < _n; i++)
+          SalesCompanion.insert(
+            id: 's$i', receiptNo: 'Row $i', subtotal: 1, total: 1,
+            paymentMethod: 'เงินสด', date: DateTime.now(),
+          ),
+      ]),
+    ),
+    'quotes': (
+      const QuotesScreen(),
+      (b, db) => b.insertAll(db.quotes, [
+        for (var i = 0; i < _n; i++)
+          QuotesCompanion.insert(
+            id: 'q$i', quoteNo: 'Row $i', date: DateTime.now(),
+            validUntil: DateTime.now(),
+          ),
+      ]),
+    ),
+    'mechanics': (
+      const MechanicsScreen(),
+      (b, db) => b.insertAll(db.mechanics, [
+        for (var i = 0; i < _n; i++)
+          MechanicsCompanion.insert(
+            id: 'm$i', code: 'M$i', name: 'Row $i',
+            nameTH: Value('Row $i'), createdAt: '2026-01-01',
+          ),
+      ]),
+    ),
+    'purchase orders': (
+      const PurchaseOrdersScreen(),
+      (b, db) => b.insertAll(db.purchaseOrders, [
+        for (var i = 0; i < _n; i++)
+          PurchaseOrdersCompanion.insert(
+            id: 'o$i', poNo: 'Row $i', supplier: 's', createdAt: DateTime.now(),
+          ),
+      ]),
+    ),
+  };
+  for (final MapEntry(key: name, value: (screen, fill)) in lists.entries) {
+    run('$name: rows built', screen, (db) => db.batch((b) => fill(b, db)), (
+      tester,
+    ) async {
+      expect(built('Row '), bounded);
+    });
+  }
+  run('vehicle search: rows built', const VehicleSearchScreen(), seedProducts, (
+    tester,
+  ) async {
+    await search(tester, 'Part');
+    await settle(tester);
+    expect(built('HN-'), bounded);
+  });
 
   run(
     'stock count: the sell screen\'s search',
