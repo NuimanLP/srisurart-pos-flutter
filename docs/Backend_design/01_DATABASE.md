@@ -1212,6 +1212,7 @@ IndexedDB ก้อนเดียวกับ counter — **ล้าง storag
 * **CHECK เงินของบิล/ใบลดหนี้** (migration 1788652806500): `ck_sales_money` (ไม่ติดลบ และ `total` = `subtotal − discount` ±0.02 โดยหยุดที่ 0),
   `ck_returns_money` (ผลต่าง ±0.02 เท่านั้น — ไฟล์เก่าอาจติดลบได้), `ck_sale_items_price`, `ck_return_items_price` ·
   บิลเครดิตที่ไม่มีช่าง server ปฏิเสธแล้ว แต่ยังไม่มี CHECK เพราะ release ก่อนหน้าเขียนได้
+  · import: pre-flight ใช้กติกาเดียวกันและบอก id · ไฟล์ที่ไม่มี subtotal/discount คำนวณจากตัวเลขที่เหลือ, `total` ไม่เดาให้
 * คืนครบทั้งบิล → `sales.voided = TRUE` อัตโนมัติ
 * บิลที่ `voided` แล้วห้ามคืนซ้ำ (`Bill already voided`)
 
