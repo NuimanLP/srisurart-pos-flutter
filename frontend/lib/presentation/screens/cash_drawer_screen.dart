@@ -524,7 +524,8 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
             ),
           if (d.cashRefundsToday > 0)
             AmountRow('− คืนเงินสด', baht(d.cashRefundsToday)),
-          if (d.totalIn > 0) AmountRow('+ เงินเพิ่มระหว่างวัน', baht(d.totalIn)),
+          if (d.totalIn > 0)
+            AmountRow('+ เงินเพิ่มระหว่างวัน', baht(d.totalIn)),
           if (d.totalOut > 0)
             AmountRow('− เงินออกระหว่างวัน', baht(d.totalOut)),
         ],
@@ -717,7 +718,10 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
                 children: [
                   Row(
                     spacing: 8,
-                    children: [Expanded(child: amount), add],
+                    children: [
+                      Expanded(child: amount),
+                      add,
+                    ],
                   ),
                   note,
                 ],
@@ -893,52 +897,54 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
     );
   }
 
-  Widget _closeButton(_DrawerData d, {required bool hasPhys}) =>
-      SyncStatusBuilder(
-        builder: (context, status, isDegraded) => StreamBuilder<int>(
-          stream: _outboxRemaining,
-          initialData: 0,
-          builder: (context, snap) {
-            final remaining = snap.data ?? 0;
-            final queued = remaining > 0;
-            // Why the button is greyed out — the same three
-            // conditions, shown UNDER the button so it never moves.
-            // owner-ratified 2026-10-12.
-            final String? blocked = !hasPhys
-                ? 'กรอกยอดเงินที่นับได้ก่อน จึงจะปิดลิ้นชักได้'
-                : isDegraded
-                ? 'ระบบออฟไลน์อยู่ — เชื่อมต่ออินเทอร์เน็ตก่อนจึงจะปิดลิ้นชักได้'
-                : queued
-                ? 'มีรายการรอส่งเข้าระบบ $remaining รายการ — รอให้ส่งครบก่อนปิดลิ้นชัก'
-                : null;
-            final tones = AppTones.of(context);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppButton(
-                  label: 'ยืนยันปิดลิ้นชัก',
-                  busy: _busy,
-                  big: true,
-                  onPressed: blocked == null
-                      ? () => _handleClose(d.expectedCash)
-                      : null,
-                ),
-                if (blocked != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(
-                      blocked,
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: hasPhys ? tones.warning : tones.muted,
-                      ),
-                    ),
+  Widget _closeButton(
+    _DrawerData d, {
+    required bool hasPhys,
+  }) => SyncStatusBuilder(
+    builder: (context, status, isDegraded) => StreamBuilder<int>(
+      stream: _outboxRemaining,
+      initialData: 0,
+      builder: (context, snap) {
+        final remaining = snap.data ?? 0;
+        final queued = remaining > 0;
+        // Why the button is greyed out — the same three
+        // conditions, shown UNDER the button so it never moves.
+        // owner-ratified 2026-10-12.
+        final String? blocked = !hasPhys
+            ? 'กรอกยอดเงินที่นับได้ก่อน จึงจะปิดลิ้นชักได้'
+            : isDegraded
+            ? 'ระบบออฟไลน์อยู่ — เชื่อมต่ออินเทอร์เน็ตก่อนจึงจะปิดลิ้นชักได้'
+            : queued
+            ? 'มีรายการรอส่งเข้าระบบ $remaining รายการ — รอให้ส่งครบก่อนปิดลิ้นชัก'
+            : null;
+        final tones = AppTones.of(context);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppButton(
+              label: 'ยืนยันปิดลิ้นชัก',
+              busy: _busy,
+              big: true,
+              onPressed: blocked == null
+                  ? () => _handleClose(d.expectedCash)
+                  : null,
+            ),
+            if (blocked != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  blocked,
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: hasPhys ? tones.warning : tones.muted,
                   ),
-              ],
-            );
-          },
-        ),
-      );
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
 
   // ── small reusable pieces ──────────────────────────────────────────────
   static const _labelStyle = TextStyle(

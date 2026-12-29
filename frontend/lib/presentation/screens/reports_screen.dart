@@ -397,10 +397,7 @@ class _ReportsView extends StatelessWidget {
               below: [
                 Text(_periodLabel(range, DateTime.now()), style: note),
                 if (refunds > 0)
-                  Text(
-                    'ขาย ${baht(sold)} − คืน ${baht(refunds)}',
-                    style: note,
-                  ),
+                  Text('ขาย ${baht(sold)} − คืน ${baht(refunds)}', style: note),
               ],
             ),
             _Figure(

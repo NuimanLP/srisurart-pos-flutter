@@ -33,7 +33,9 @@ class AmountRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 9),
       decoration: BoxDecoration(
         border: total
-            ? Border(top: BorderSide(color: theme.colorScheme.primary, width: 2))
+            ? Border(
+                top: BorderSide(color: theme.colorScheme.primary, width: 2),
+              )
             : Border(bottom: BorderSide(color: theme.dividerColor)),
       ),
       child: Row(

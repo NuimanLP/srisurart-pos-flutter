@@ -1,7 +1,8 @@
-// UX pass 2026-10-11 — Settings at a 390 px phone width: every tab is
-// reachable without a sideways scroll (the tab strip wraps), and the tabs that
+// Settings at a 390 px phone width: every topic is in the list without a
+// sideways scroll, opens over the list and has a way back, and the topics that
 // need no signed-in session lay out without a RenderFlex overflow. The account
-// tab needs an AuthCubit and is covered by its own tests.
+// topic needs an AuthCubit and is covered by its own tests. Turning the iPad
+// keeps the open topic and what is typed in it.
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -28,7 +29,7 @@ void main() {
     await initializeDateFormatting('th', null);
   });
 
-  testWidgets('every settings tab is on screen and lays out at 390 px', (
+  testWidgets('every settings topic is on screen and lays out at 390 px', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -63,9 +64,9 @@ void main() {
       }
 
       await settle();
-      expect(tester.takeException(), isNull, reason: 'general tab');
+      expect(tester.takeException(), isNull, reason: 'topic list');
 
-      const tabs = [
+      const topics = [
         'ทั่วไป',
         'บัญชี / ผูกเครื่อง',
         'บัญชีรับเงิน QR',
@@ -74,19 +75,28 @@ void main() {
         'ส่งออก CSV',
       ];
       final screenWidth = tester.view.physicalSize.width;
-      for (final t in tabs) {
+      for (final t in topics) {
         final rect = tester.getRect(find.text(t));
         expect(
           rect.right <= screenWidth && rect.left >= 0,
           isTrue,
-          reason: '$t must be visible without scrolling the tab strip',
+          reason: '$t must be visible in the list of topics',
         );
       }
 
-      for (final t in ['ธีม', 'สำรอง/กู้คืน', 'ส่งออก CSV']) {
+      // New look (2026-12-29): a phone shows the list, then one topic with a
+      // way back to the list.
+      Future<void> back() async {
+        await tester.tap(find.byKey(const Key('settings-back')));
+        await settle();
+        expect(find.text('ทั่วไป'), findsOneWidget);
+      }
+
+      for (final t in ['ทั่วไป', 'ธีม', 'สำรอง/กู้คืน', 'ส่งออก CSV']) {
         await tester.tap(find.text(t));
         await settle();
         expect(tester.takeException(), isNull, reason: t);
+        await back();
       }
 
       // Restore sub-tab and the export custom-date fields too.
@@ -95,6 +105,7 @@ void main() {
       await tester.tap(find.text('กู้คืนข้อมูล'));
       await settle();
       expect(tester.takeException(), isNull, reason: 'restore');
+      await back();
 
       await tester.tap(find.text('ส่งออก CSV'));
       await settle();
@@ -103,6 +114,36 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'custom range');
       expect(find.byTooltip('เลือกจากปฏิทิน'), findsNWidgets(2));
 
+      await db.close();
+    });
+  });
+
+  testWidgets('turning the iPad keeps the open topic and what is typed', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1180, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MultiRepositoryProvider(
+          providers: repositoryProviders(db, useApiRepositories: false),
+          child: const MaterialApp(home: SettingsScreen()),
+        ),
+      );
+      Future<void> settle() async {
+        await tester.pumpAndSettle(const Duration(milliseconds: 100));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      }
+
+      await settle();
+      await tester.enterText(find.byType(TextField).first, 'ชื่อใหม่');
+      tester.view.physicalSize = const Size(820, 1180);
+      await settle();
+      expect(find.text('ชื่อใหม่'), findsOneWidget);
+      expect(find.byKey(const Key('settings-back')), findsOneWidget);
       await db.close();
     });
   });
