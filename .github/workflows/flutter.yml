@@ -386,7 +386,7 @@ jobs:
           for _ in 1 2 3; do docker pull -q "$WEB_IMAGE:main" && break; sleep 5; done
           id=$(docker create "$WEB_IMAGE:main" none)
           docker cp -q "$id:/web" e2e-old
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/libvips
