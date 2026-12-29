@@ -1291,6 +1291,27 @@ void main() {
       );
     });
 
+    testWidgets('two quick taps open one; closed, it opens again', (
+      tester,
+    ) async {
+      await run(
+        tester,
+        open: false,
+        body: (db, server) async {
+          await tester.tap(find.text('เพิ่มสินค้า'));
+          await tester.tap(find.text('เพิ่มสินค้า'));
+          await settle(tester);
+          expect(camera.created, hasLength(1));
+          await tap(tester, key('add-back'), closed);
+          expect(camera.open, 0);
+          await settle(tester);
+          await tap(tester, find.text('เพิ่มสินค้า'));
+          expect(shutter, findsOneWidget);
+          expect(camera.open, 1);
+        },
+      );
+    });
+
     testWidgets('reads no code while the other steps are open', (tester) async {
       await run(
         tester,

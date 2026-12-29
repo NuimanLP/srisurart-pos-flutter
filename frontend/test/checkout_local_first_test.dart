@@ -1095,11 +1095,34 @@ void main() {
         await wait(tester);
         await tester.enterText(checkoutSearch, 'PN-444');
         await wait(tester);
-        expect(find.text('ไม่พบสินค้า'), findsOneWidget);
+        expect(find.text('ไม่พบสินค้า'), findsNothing);
+        expect(find.text('ไม่พบในรายการของเครื่องนี้'), findsOneWidget);
+        await scan(tester, 'PN-444');
+        expect(find.textContaining('ไม่พบรหัส: PN-444\n'), findsOneWidget);
+        await tester.tap(find.text('ตกลง'));
+        await wait(tester);
+        await tester.enterText(checkoutSearch, 'PN-444');
         refuseProducts = null;
         await tryAgain(tester);
-        expect(find.text('ไม่พบสินค้า'), findsNothing);
+        expect(find.text('ไม่พบในรายการของเครื่องนี้'), findsNothing);
         expect(find.text('PN-444'), findsWidgets);
+      });
+    });
+
+    testWidgets('an empty device: the list did not load, and the button asks '
+        'again', (tester) async {
+      await run(tester, local: 0, () async {
+        server['products'] = [_wire(3)];
+        refuseProducts = (page: 0, status: 502);
+        answer.complete();
+        await wait(tester);
+        expect(find.text('ไม่พบสินค้า'), findsNothing);
+        expect(find.text('โหลดรายการสินค้าไม่สำเร็จ'), findsOneWidget);
+        refuseProducts = null;
+        await tester.tap(find.byKey(const Key('not-loaded-retry')));
+        await wait(tester);
+        expect(find.text('โหลดรายการสินค้าไม่สำเร็จ'), findsNothing);
+        expect(find.text('PN-3'), findsWidgets);
       });
     });
   });

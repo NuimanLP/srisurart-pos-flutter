@@ -91,6 +91,9 @@
   "saved" with the old stock does it again. That pull never turns the write into an error. An edit's reply is a
   whole row: like a pull, it leaves alone what an unsent op has counted here. Never compare `updatedAt` for this:
   it is when a transaction began, and Drift keeps whole seconds.
+- 🔴 **A sale or refund that was sent and is then queued may be counted twice here**: a pull can bring the recorded
+  one before its answer is lost. `ReplyFigures.readAgain` (in the transaction that queues it) puts its rows and the
+  pull cursors back to before the first press. Do not rely on the push's answer: it is skipped while another op holds the row.
 - **A queued op is `rejected` only when nothing can make it pass.** `refusedForGood`
   (`server/src/common/unstorable-input.ts`): SQLSTATE classes 22 and 23 but not 23505. 🔴 Everything
   else (deadlock, timeout, lost connection, a bug of ours) stays `retry`: a wrong "final" loses a sale.

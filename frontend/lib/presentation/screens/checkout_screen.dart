@@ -78,6 +78,7 @@ import '../widgets/checkout_product_pane.dart';
 import '../widgets/device_role_banner.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/low_stock_alert.dart';
+import '../widgets/not_loaded.dart' show mayBeOnServer;
 import '../widgets/payment_step.dart';
 import '../widgets/receipt_view.dart';
 import '../widgets/scan_guard.dart' show isImplausibleCash;
@@ -87,7 +88,10 @@ import '../widgets/tap_target.dart';
 import '../widgets/unclear_sale_dialog.dart';
 
 class CheckoutScreen extends StatefulWidget {
-  const CheckoutScreen({super.key});
+  const CheckoutScreen({super.key, this.search = ''});
+
+  /// In the search box when the screen opens (a part number from ค้นหาตามรุ่นรถ).
+  final String search;
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -173,6 +177,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    _searchCtrl.text = widget.search;
     _loadProducts();
     _caughtUpSub = context.read<ProductsRepository>().caughtUp.listen(
       (_) => _showTheRest(),
@@ -1839,7 +1844,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void _addByCode(String code) {
     final p = _productOf(code);
     if (p == null) {
-      _alert('ไม่พบรหัส: $code');
+      _alert(
+        context.read<ProductsRepository>().upToDate
+            ? 'ไม่พบรหัส: $code'
+            : 'ไม่พบรหัส: $code\n$mayBeOnServer',
+      );
       return;
     }
     _addProduct(p);
@@ -2106,6 +2115,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       CheckoutProductPane(
         products: products,
         loading: !_productsCurrent,
+        onRetry: context.read<ProductsRepository>().upToDate
+            ? null
+            : () {
+                setState(() => _productsCurrent = false);
+                _loadProducts();
+              },
         index: _index!,
         search: _searchCtrl,
         searchFocus: _searchFocus,

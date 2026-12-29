@@ -347,7 +347,7 @@ void main() {
         await tester.enterText(checkoutSearch, 'NOPE-1');
         await tester.testTextInput.receiveAction(TextInputAction.search);
         await settle(tester);
-        expect(find.text('ไม่พบรหัส: NOPE-1'), findsOneWidget);
+        expect(find.textContaining('ไม่พบรหัส: NOPE-1'), findsOneWidget);
       },
     );
   });
@@ -473,7 +473,7 @@ void main() {
         );
 
         await scan(tester, 'NOPE-99');
-        expect(find.text('ไม่พบรหัส: NOPE-99'), findsOneWidget);
+        expect(find.textContaining('ไม่พบรหัส: NOPE-99'), findsOneWidget);
         expect(step(tester).cashText, cash);
         expect(e.sales.inputs, isEmpty);
       });
