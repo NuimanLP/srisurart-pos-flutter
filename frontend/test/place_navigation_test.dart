@@ -386,6 +386,20 @@ void main() {
     });
   });
 
+  // The page is on its way out when its first data comes, and only then builds
+  // its controls. GoRouterState.of never returned there: the app froze.
+  testWidgets('any screen can be left before it has loaded', (tester) async {
+    await withApp(tester, _landscape, () async {
+      for (final (path, _, _) in _screens) {
+        goTo(tester, path);
+        await tester.pump();
+        goTo(tester, AppRoutes.checkout);
+        await settle(tester);
+        expect(find.byType(CheckoutScreen), findsOneWidget, reason: path);
+      }
+    });
+  });
+
   testWidgets(
     'tapping the place you are in keeps the screen and what is typed',
     (tester) async {

@@ -87,7 +87,12 @@ class _AppShellState extends State<AppShell> {
         .any((s) => s.ownControls && s.matches(location));
     final placeNav = wide && ownControls
         ? null
-        : PlaceNav.maybeOf(context, key: _placeNavKey, onNavy: inTopBar);
+        : PlaceNav.maybeOf(
+            context,
+            key: _placeNavKey,
+            location: location,
+            onNavy: inTopBar,
+          );
     final page = Column(
       children: [
         const SyncAlertBanner(),
