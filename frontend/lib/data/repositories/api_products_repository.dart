@@ -530,27 +530,46 @@ class ApiProductsRepository extends ProductsRepository {
     }
   }
 
-  /// `POST /ai/product-suggestions` (02 §3.2.1). Writes nothing, so no
-  /// `Idempotency-Key`, no [PendingWrites], no outbox. Every failure is a Thai
-  /// [PosException]; a 5xx that is not the api's own (a proxy's HTML) and an
-  /// unreadable answer read as `AI_UNAVAILABLE`.
+  /// `POST /ai/product-suggestions` (02 §3.2.1): one photo as its raw bytes,
+  /// several as JSON. Writes nothing, so no `Idempotency-Key`, no
+  /// [PendingWrites], no outbox. Every failure is a Thai [PosException]; a 5xx
+  /// that is not the api's own (a proxy's HTML) and an unreadable answer read
+  /// as `AI_UNAVAILABLE`.
   @override
-  Future<AiProductSuggestion> suggestFromPhoto(
-    Uint8List jpeg, {
+  Future<AiProductSuggestion> suggestFromPhotos(
+    List<Uint8List> jpegs, {
     Future<void>? abort,
   }) async {
     PosException refused(String code) =>
         PosException(code, ServerErrorResolver.resolve(code));
+    Future<dynamic> send(List<int> body, String contentType) =>
+        apiClient.sendBytes(
+          'POST',
+          '/api/v1/ai/product-suggestions',
+          body,
+          contentType: contentType,
+          timeout: aiSuggestionTimeout,
+          abort: abort,
+        );
+    Future<dynamic> sendFirst() => send(jpegs.first, 'image/jpeg');
+    Future<dynamic> sendAll() async {
+      final body = utf8.encode(
+        jsonEncode({
+          'photos': [for (final jpeg in jpegs) base64Encode(jpeg)],
+        }),
+      );
+      try {
+        return await send(body, 'application/json');
+      } on ApiException catch (e) {
+        // A server that takes one raw photo only (or a body over its limit).
+        if (const {400, 413, 415}.contains(e.statusCode)) return sendFirst();
+        rethrow;
+      }
+    }
+
     final Object? res;
     try {
-      res = await apiClient.sendBytes(
-        'POST',
-        '/api/v1/ai/product-suggestions',
-        jpeg,
-        contentType: 'image/jpeg',
-        timeout: aiSuggestionTimeout,
-        abort: abort,
-      );
+      res = await (jpegs.length == 1 ? sendFirst() : sendAll());
     } on ApiException catch (e) {
       if (e.statusCode >= 500 &&
           e.code != 'IMAGE_BUSY' &&
