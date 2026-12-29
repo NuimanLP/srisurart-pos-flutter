@@ -215,7 +215,7 @@ class _Shop {
       (3, 'probe', () async => unawaited(sync.checkHealth())),
       (2, 'unclear bill', _unclear),
       (1, 'owner', _owner),
-      if (_open.length < 2) (2, 'pay, adjust, edit', _otherPage),
+      if (_open.length < 2) (4, 'pay, adjust, edit', _otherPage),
       if (_open.isNotEmpty && !_pressing) (3, 'press again', _press),
       (1, 'count the shelf', () async {
         final id = _any(server.products.keys.toList());
@@ -328,11 +328,12 @@ class _Shop {
     final page = Object();
     final n = 1 + _r.nextInt(4);
     final m = _any(there).id, p = _any(server.products.keys.toList());
+    final pay = ('$m pays $n', () => mechanics.addCreditPayment(
+      mechanicId: m, amount: n * 10.0, paymentMethod: 'เงินสด',
+      allowOverpayment: true, action: page,
+    ));
     final (what, run) = _any(<(String, Future<Object?> Function())>[
-      ('$m pays $n', () => mechanics.addCreditPayment(
-        mechanicId: m, amount: n * 10.0, paymentMethod: 'เงินสด',
-        allowOverpayment: true, action: page,
-      )),
+      pay, pay, // the only one of them that can be queued
       ('$p adjusted by $n', () => products.adjustStock(
         p, n, 'adjustment-in', null, action: page,
       )),
