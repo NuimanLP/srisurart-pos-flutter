@@ -13,7 +13,10 @@
 // to the row is either in it by now or has a later `updatedAt` than the cursor.
 // 🔴 At once: a clerk who sees the old figure under "saved" does it again.
 
+import 'package:drift/drift.dart';
+
 import '../../db/database.dart';
+import '../../sync/outbox_ledger_refs.dart' show earlierStamp;
 
 class ReplyFigures {
   ReplyFigures._(this._db, this._products, this._customer, this._mechanic);
@@ -24,6 +27,9 @@ class ReplyFigures {
 
   /// The rows before the request, by id. Null when that is not known.
   Map<String, Object>? _before;
+
+  /// How far each pull had come before the request.
+  Map<String, String?> _cursors = const {};
 
   /// A figure of the reply was left out: what is here may be older than the write.
   bool get withheld => _withheld;
@@ -39,8 +45,44 @@ class ReplyFigures {
     bool again = false,
   }) async {
     final it = ReplyFigures._(db, products.toSet(), customer, mechanic);
-    if (!again) it._before = await it._rows();
+    if (!again) {
+      it._before = await it._rows();
+      it._cursors = await _cursorsOf(db);
+    }
     return it;
+  }
+
+  static Future<Map<String, String?>> _cursorsOf(AppDatabase db) async => {
+    for (final c in await db.select(db.syncCursors).get()) c.entity: c.cursor,
+  };
+
+  /// The request was sent, and is now queued as an offline write: the rows here
+  /// may count it already (a pull was faster than the lost answer), and then
+  /// count it twice. The pulls read them again from before the request, once no
+  /// queued op holds them any more. Call it in the transaction that queues it.
+  Future<void> readAgain() async {
+    for (final id in _products) {
+      // Older than the server's: see the guard in `ApiProductsRepository`.
+      final was = _before?[id];
+      await (_db.update(_db.products)..where((t) => t.id.equals(id))).write(
+        ProductsCompanion(
+          updatedAt: Value(was is ProductRow ? was.updatedAt : DateTime.utc(1970)),
+        ),
+      );
+    }
+    final now = await _cursorsOf(_db);
+    for (final list in const ['products', 'customers', 'mechanics']) {
+      final was = _before == null ? null : _cursors[list];
+      await (_db.update(
+        _db.syncCursors,
+      )..where((t) => t.entity.equals(list))).write(
+        SyncCursorsCompanion(
+          cursor: Value(
+            was == null || now[list] == null ? null : earlierStamp(now[list], was),
+          ),
+        ),
+      );
+    }
   }
 
   Future<Map<String, Object>> _rows() async => {

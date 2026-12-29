@@ -875,6 +875,15 @@ class ApiSalesRepository implements SalesRepository {
       );
 
       if (!await _store.end(saleId) && stored) throw _settledElsewhere;
+      if (stored) {
+        final sent = _figures[saleId] ??
+            await ReplyFigures.before(
+              db,
+              products: input.items.map((i) => i.productId),
+              again: true,
+            );
+        await sent.readAgain();
+      }
       await db.into(db.sales).insert(sale);
 
       await db.batch((b) {
