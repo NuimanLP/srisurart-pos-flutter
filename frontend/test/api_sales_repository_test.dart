@@ -210,6 +210,7 @@ void main() {
     String? mechanicId = 'tm1',
     String? mechanicName = 'ช่างเอ',
     String? quoteId,
+    double mechanicDelta = -15,
     // The bill's own id; pressed again, it is the same one.
     String? id = '01900000-0000-7000-8000-000000000001',
   }) => SaleInput(
@@ -223,7 +224,7 @@ void main() {
     customerName: 'สมชาย',
     mechanicId: mechanicId,
     mechanicName: mechanicName,
-    mechanicDelta: -15,
+    mechanicDelta: mechanicDelta,
     quoteId: quoteId,
     items: const [
       SaleLineInput(
@@ -1327,6 +1328,25 @@ void main() {
       expect(payload['paymentMethod'], 'เครดิตช่าง');
       expect(payload['total'], '200.00');
       expect(payload['items'], hasLength(1));
+    });
+
+    test('an offline bill at a mechanic price above the shop price adds the markup', () async {
+      final repo = ApiSalesRepository(
+        api: ApiClient(
+          baseUrl: 'http://server.test',
+          httpClient: MockClient((req) async => fail('HTTP should not be called offline')),
+          tokenStorage: _MemoryTokenStorage(),
+        ),
+        db: db,
+        drift: SalesRepository(db),
+        docNumberService: numbers,
+        isOffline: true,
+      );
+      await (db.update(db.mechanics)..where((t) => t.id.equals('tm1')))
+          .write(const MechanicsCompanion(totalMarkup: Value(4)));
+      await repo.saveSale(input(mechanicDelta: 15));
+      final m = await (db.select(db.mechanics)..where((t) => t.id.equals('tm1'))).getSingle();
+      expect((m.totalMarkup, m.totalDiscount), (19, 0));
     });
 
     test('#27: an offline quote cart queues sale.create WITH quoteId (the server does not act on it yet)', () async {
