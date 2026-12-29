@@ -106,6 +106,13 @@
   are never marked or stay as they are. The pay button waits for the answer (or its timeout) and opens payment by itself
   only when nothing on the bill changed. A scan still waiting when its bill is parked, cleared or replaced is dropped and
   said (`_takeNotAdded`): it must never land on the next bill.
+  A load that **failed or ended short** is not that answer (`ProductsRepository.upToDate`): payment opens, but lines
+  stay `unchecked` until one brings the whole list. When the pull goes on by itself later, `caughtUp` tells the open
+  screen, which shows the new list and takes the prices.
+- **The open bill survives a visit to another screen, whole**: lines, customer, mechanic, discount, payment method.
+  The screen registers with `CartCubit.openScreen` and hands its part over in `closeScreen` (its `dispose`). A new field
+  of the bill in `_CheckoutScreenState` belongs in `CheckoutDraft`, or it is lost without a word. Dropped by a finished
+  sale, a park, ล้างรายการ, sign-out (`signedOut`) and a quote that takes its place.
   🔴 **Do not wire `BootstrapService.bootstrap()` as it stands** — its product upsert
   skips the pending-outbox stock guard (08 §15), nulls `zone`, and its settings mapping
   reads `shopNameEN` where the server sends `shopNameEn` and ignores `quoteValidDays`

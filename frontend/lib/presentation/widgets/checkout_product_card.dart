@@ -274,23 +274,26 @@ class CheckoutProductCard extends StatelessWidget {
             color: stockColor,
           ),
         ),
-        Text.rich(
-          TextSpan(
-            text: baht(p.price),
-            children: [
-              if (p.price == 0)
-                TextSpan(
-                  text: '  $noPriceYet',
-                  style: TextStyle(fontSize: 13, color: tones.warning),
-                ),
-            ],
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 20,
-            height: 1.3,
+        // Smaller rather than cut: part of a price is a wrong price.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text.rich(
+            TextSpan(
+              text: baht(p.price),
+              children: [
+                if (p.price == 0)
+                  TextSpan(
+                    text: '  $noPriceYet',
+                    style: TextStyle(fontSize: 13, color: tones.warning),
+                  ),
+              ],
+            ),
+            maxLines: 1,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 20,
+              height: 1.3,
+            ),
           ),
         ),
       ],
