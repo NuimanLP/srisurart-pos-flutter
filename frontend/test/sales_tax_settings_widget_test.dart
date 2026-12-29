@@ -377,10 +377,15 @@ void main() {
         );
         await tester.pumpWidget(_settingsApp(db, zoom: zoom));
         await settle(tester);
-        expect(tester.takeException(), isNull, reason: 'general tab');
+        // These windows are narrow: the list first, then the topic.
+        await tester.tap(find.text('ทั่วไป'));
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: 'general topic');
         await tester.ensureVisible(_field('สาขา (00000 = สำนักงานใหญ่)'));
         await settle(tester);
         expect(tester.takeException(), isNull, reason: 'tax fields');
+        await tester.tap(find.byKey(const Key('settings-back')));
+        await settle(tester);
 
         await tester.ensureVisible(find.text('ส่งออก CSV'));
         await settle(tester);

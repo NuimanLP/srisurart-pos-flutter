@@ -6,7 +6,6 @@
 
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_colors.dart';
 
 class AppCard extends StatelessWidget {
   final String? title;
@@ -25,22 +24,10 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final border = theme.brightness == Brightness.dark
-        ? Colors.white.withValues(alpha: 0.08)
-        : AppColors.gray200;
-
     return Container(
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.06),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

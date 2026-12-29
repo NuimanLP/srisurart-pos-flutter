@@ -1,12 +1,14 @@
-// CheckoutCartLine — one line of the bill: Thai name and amount on top; the
-// English name, part number, unit price and the quantity buttons under them.
-// With a mechanic on the bill the unit price becomes a button (price override).
+// CheckoutCartLine — one line of the bill: Thai name and amount on top, under it
+// the English name (else the cars it fits) and the part number; then the
+// quantity buttons, the unit price and ✕. With a mechanic on the bill the unit
+// price is a button (price override).
 // Owned by CheckoutScreen; values in, callbacks out.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../blocs/cart_cubit.dart';
@@ -64,11 +66,13 @@ class CheckoutCartLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final muted = TextStyle(fontSize: 13, color: AppTones.of(context).muted);
+    final muted = AppType.second.copyWith(color: AppTones.of(context).muted);
     final priceControl = !readOnly && (canEditPrice || item.overridden);
-    final english = englishNameUnder(item.nameTH, item.name);
+    final second =
+        englishNameUnder(item.nameTH, item.name) ?? product?.compat ?? '';
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      margin: const EdgeInsets.symmetric(horizontal: 18),
+      padding: EdgeInsets.fromLTRB(0, 12, 0, readOnly ? 12 : 10),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(color: Theme.of(context).dividerColor),
@@ -78,83 +82,79 @@ class CheckoutCartLine extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  thaiNameFirst(item.nameTH, item.name),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      thaiNameFirst(item.nameTH, item.name),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.name,
+                    ),
+                    // Wrap: a part number that fits a line is not broken at
+                    // its hyphen.
+                    Wrap(
+                      spacing: 10,
+                      children: [
+                        for (final text in [second, item.partNo ?? ''])
+                          if (text.isNotEmpty)
+                            Text(
+                              text,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: muted,
+                            ),
+                      ],
+                    ),
+                    if (item.price == 0 && !item.overridden)
+                      Text(
+                        noPriceYet,
+                        style: muted.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: AppTones.of(context).warning,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(width: 12),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 120),
+                constraints: const BoxConstraints(maxWidth: 130),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
                     baht(item.price * item.qty),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      height: 1.3,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: AppType.amount,
                   ),
                 ),
               ),
             ],
           ),
-          if (english != null)
-            Text(
-              english,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: muted,
-            ),
-          if (item.price == 0 && !item.overridden)
-            Text(
-              noPriceYet,
-              style: muted.copyWith(
-                fontWeight: FontWeight.w600,
-                color: AppTones.of(context).warning,
-              ),
-            ),
-          if (priceControl && item.partNo != null)
-            Text(item.partNo!, style: muted),
+          SizedBox(height: readOnly ? 2 : 8),
           Row(
             children: [
+              if (!readOnly) ...[_quantity(context), const SizedBox(width: 12)],
               Expanded(
                 child: priceControl
                     ? _price(context)
-                    : Text(
-                        [
-                          ?item.partNo,
-                          '${baht(item.price)}${item.overridden ? ' ✎' : ''}',
-                        ].join(' · '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: muted,
+                    : _each(
+                        after: readOnly ? '  × ${item.qty}' : '',
+                        style: TextStyle(
+                          fontSize: 16,
+                          color: AppTones.of(context).muted,
+                        ),
                       ),
               ),
-              const SizedBox(width: 8),
-              if (readOnly)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    '× ${item.qty}',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                )
-              else
-                _quantity(context),
+              if (!readOnly)
+                IconButton(
+                  key: Key('cart-remove-${item.productId}'),
+                  tooltip: 'เอาออกจากบิล', // agent ร่าง — owner approval
+                  icon: const Icon(Icons.close),
+                  color: AppTones.of(context).muted,
+                  onPressed: () => onQty(0),
+                ),
             ],
           ),
         ],
@@ -162,26 +162,47 @@ class CheckoutCartLine extends StatelessWidget {
     );
   }
 
+  /// The unit price, with a pencil when it was changed: an icon, because the
+  /// app's own fonts have no ✎ and it would be an empty box offline.
+  Widget _each({String after = '', required TextStyle style}) => Text.rich(
+    TextSpan(
+      // owner 2026-12-29 (target-sell.png)
+      text: 'ชิ้นละ ${baht(item.price)}',
+      children: [
+        if (item.overridden)
+          const WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: Icon(Icons.edit, size: 15),
+            ),
+          ),
+        if (after.isNotEmpty) TextSpan(text: after),
+      ],
+    ),
+    style: style,
+  );
+
   Widget _quantity(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    // Its own Material, so the ripples are not painted over by the pill.
+    // Its own Material, so the ripples show.
     return Material(
-      color: scheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(8),
+      color: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: Theme.of(context).colorScheme.outlineVariant,
+          width: 1.5,
+        ),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // At qty 1 the minus removes the line (setQty → 0), so it shows a
-          // bin instead of a minus.
+          // 0 removes the line, as ✕ does.
           TapTarget(
             minSize: 48,
             onTap: () => onQty(item.qty - 1),
-            child: Icon(
-              item.qty <= 1 ? Icons.delete_outline : Icons.remove,
-              size: 22,
-              color: item.qty <= 1 ? scheme.error : null,
-            ),
+            child: const Icon(Icons.remove, size: 24),
           ),
           // Tap the number to type a quantity (12 bolts = one entry, not 11
           // taps on +).
@@ -191,21 +212,13 @@ class CheckoutCartLine extends StatelessWidget {
               key: Key('cart-qty-${item.productId}'),
               minSize: 48,
               onTap: () => _promptQty(context),
-              child: Text(
-                '${item.qty}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                  decoration: TextDecoration.underline,
-                  decorationStyle: TextDecorationStyle.dotted,
-                ),
-              ),
+              child: Text('${item.qty}', style: AppType.amount),
             ),
           ),
           TapTarget(
             minSize: 48,
             onTap: () => onQty(item.qty + 1),
-            child: const Icon(Icons.add, size: 22),
+            child: const Icon(Icons.add, size: 24),
           ),
         ],
       ),
@@ -235,7 +248,6 @@ class CheckoutCartLine extends StatelessWidget {
         ),
       );
     }
-    final scheme = Theme.of(context).colorScheme;
     // Wrap, not Row: the pieces drop under each other in a narrow pane.
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -246,16 +258,13 @@ class CheckoutCartLine extends StatelessWidget {
           onPressed: canEditPrice ? onEditPrice : null,
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            foregroundColor: scheme.onSurface,
             disabledForegroundColor: tones.muted,
-            side: BorderSide(
-              color: item.overridden ? scheme.primary : scheme.outline,
-              width: item.overridden ? 2 : 1,
-            ),
           ),
-          child: Text(
-            '${baht(item.price)}${item.overridden ? ' ✎' : ''}',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: _each(
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
           ),
         ),
         if (item.overridden) ...[
