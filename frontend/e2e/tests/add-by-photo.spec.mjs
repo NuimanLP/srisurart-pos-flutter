@@ -75,3 +75,4 @@ test.only('the AI is down: the clerk is told, types the name, and the product is
     execFileSync('docker', ['start', 'e2e-fake-ai-1']);
   }
 });
+// b
