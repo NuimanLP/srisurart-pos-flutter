@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isUuid } from '../common/ids.js';
@@ -91,12 +91,19 @@ export function imageStore(root: () => string): ImageStore {
     ] as const) {
       const tmp = `${path}.${randomUUID()}.tmp`;
       try {
-        await writeFile(tmp, bytes, { mode: 0o644 });
+        // flush: the row that names this key is committed (and flushed) next; without it a power cut
+        // leaves a product or a sale pointing at an empty file.
+        await writeFile(tmp, bytes, { mode: 0o644, flush: true });
         await rename(tmp, path);
       } catch (err) {
         await rm(tmp, { force: true });
         throw err;
       }
+    }
+    // The renames are in the directory. Windows (a developer's PC) cannot flush one.
+    if (process.platform !== 'win32') {
+      const dir = await open(join(root(), tenantId), 'r');
+      await dir.sync().finally(() => dir.close());
     }
     return created;
   }

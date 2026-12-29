@@ -61,9 +61,10 @@
   the deploy, compose, schema or boot-config paths (filter `deploy`) and on every code push; `publish-image` needs it. 🔴 It
   destroys `/opt/pos` and all `srisurart-pos` volumes of its machine — never run it on a host or a PC with a stack.
   A new required `.env` key fails it on purpose: the live hosts lack that key too, so add it there first, then to the script.
-- **Restore (`restore-db.sh`, fixed 2026-12-29):** give it the dump and keep the run's whole set in one directory
-  (`pos_backup_<ts>.sql.gz`, `pos_images_<ts>.tar.gz`, `pos_sale_photos_<ts>.tar.gz` + `.sha256`): it restores the database, starts the
-  app and unpacks the two archives (adds files, never deletes). A pre-migrate dump has no archives; it says so.
+- **Restore (`restore-db.sh`, fixed 2026-12-29):** give it the dump, with the photo archives (`pos_images_<ts>.tar.gz`,
+  `pos_sale_photos_<ts>.tar.gz` + `.sha256`) in the same directory: it restores the database, starts the app and unpacks them (adds files,
+  never deletes). 🔴 **Photos are archived once a month** (all of them in the month's first run, only new ones after that): a dump needs
+  **every** archive from the first of its month (UTC) up to its own time. Never delete "old" photo archives by hand. A pre-migrate dump has no archives; it says so.
   Before the fix it ended with `compose start`, which fails on every deployed host (`missing dependency migrate`: the playbook runs
   migrate with `run --rm`) and left the shop down after a good restore. 🔴 Hosts keep the old copy in `/opt/pos/scripts` until
   `provision.yml` runs; with the old copy, start the app by hand: `cd /opt/pos && IMAGE_TAG=$(cat .current_sha) docker compose

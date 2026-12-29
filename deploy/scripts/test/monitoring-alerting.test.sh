@@ -58,15 +58,18 @@ image_of() {
 declare -A NO_SERIES_IN_TEST=(
   [http_requests_total]="exported by api-1..3 (server/src/metrics), which this test does not boot"
   [http_request_duration_seconds_bucket]="exported by api-1..3 (server/src/metrics), which this test does not boot"
+  [node_thermal_zone_temp]="read from the host's thermal zones, which a CI VM does not have"
   [pos_db_pool_connections]="exported by api-1..3 (server/src/metrics), which this test does not boot"
 )
 
-# The backup freshness gauge, seeded the way backup-db.sh writes it, so pos-backup-stale's metric
+# The textfile gauges, seeded the way backup-db.sh and disk-health.sh write them, so each metric
 # name is checked against a real series. node-exporter's textfile directory is pointed at it; the
 # rest of its command is monitoring.yml's own (read back from `compose config`, `$` re-escaped).
 mkdir -m 0755 "$WORK/textfile"
 printf 'pos_backup_last_success_timestamp_seconds %s\n' "$(date -u +%s)" >"$WORK/textfile/pos_backup.prom"
-chmod 0644 "$WORK/textfile/pos_backup.prom"
+printf 'pos_backup_rows{table="%s"} 1\n' tenants products sales >"$WORK/textfile/pos_backup_rows.prom"
+printf 'pos_disk_health_passed 1\npos_disk_bad_sectors 0\npos_disk_temperature_celsius 40\n' >"$WORK/textfile/pos_disk.prom"
+chmod 0644 "$WORK"/textfile/*.prom
 NE_COMMAND="$(MONITORING_CONFIG_DIR="$ROOT/deploy" GRAFANA_ADMIN_PASSWORD="$GRAFANA_PW" \
   docker compose -p "$PROJECT" -f "$MON" config --format json |
   jq -c '.services["node-exporter"].command
