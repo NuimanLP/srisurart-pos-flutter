@@ -108,7 +108,7 @@ Two Opus engineers, each on files of their own, then each attacks the other's wo
 
 **2026-12-29 03:24 to 17:53: the PC was off** (its own shutdown timer). The browser agent and both engineers stopped, nothing was lost; started again at 18:00, and so was the AI link for the Pi. Pi checked: `2b547e90` = `main`, no error since the deploy; Ubuntu's updates are in, one waits for a restart.
 
-**2026-12-29 18:01: the Pi was restarted** (owner's go-ahead, backup first) for `libc6` and `dbus`. SSH was back after 80 s, the shop answered about 3 minutes after that: all containers start at once, the APIs could not look up `redis-cache` at first (`EAI_AGAIN`) and nginx answered 502 until they were up. It came back without help. Do not take 502 in the first 5 minutes after a restart for a fault.
+**2026-12-29 18:01: the Pi was restarted** (owner's go-ahead, backup first) for `libc6` and `dbus`. SSH was back after 80 s and the shop answered after about 3 minutes in all: all containers start at once, the APIs could not look up `redis-cache` at first (`EAI_AGAIN`) and nginx answered 502 until they were up. It came back without help. Do not take 502 in the first 5 minutes after a restart for a fault.
 
 ## On this PC
 
