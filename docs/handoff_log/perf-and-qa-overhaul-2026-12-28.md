@@ -140,6 +140,8 @@ The new look goes to the Pi first; the rest of the QA work follows in a release 
 - Sell screen and payment step (`d3b27c04`) read in full by the orchestrator: prices, discount, parked bills, unclear bills and the payment rules are as before; only the look changed. Still open there: special cases, tests.
 - mechanics done and committed on `feat/new-look-lists`; products and money screens are written but not committed yet.
 - #890 (server and queue bugs) read and found right; merges into `develop` when green, after the new look. #891, #892, #894, #895 are throwaway PRs B uses to prove the new checks: close them and delete their `qa-b/*` branches at the end.
+- #889 (lighter checks for `develop`, everything in front of `main`) reviewed and squash-merged into `develop`. A client PR into `develop` now takes about 4 minutes (was 13), a server PR 5 to 6; a full client run 8 (was 14), a full server run 12. `deploy/scripts/ci-plan.sh` decides, `ci-status.sh` refuses a run where a planned job did not succeed. Not in tonight's release.
+- #891 and #892 are closed and their branches deleted.
 
 ## On this PC
 
