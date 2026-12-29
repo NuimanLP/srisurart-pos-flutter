@@ -13,6 +13,7 @@ import { DocNumberService } from '../documents/doc-number.service.js';
 import { TenantCache } from '../infra/tenant-cache.service.js';
 import { ShiftsService } from '../shifts/shifts.service.js';
 import { ReviewItemsService } from '../review-items/review-items.service.js';
+import { enqueueAfterCommit } from '../queue/enqueue-after-commit.js';
 import { JOB_SALE_CREATED, QUEUE_SALE_POST } from '../queue/queue.constants.js';
 import type { CreateSale, SaleLine, SaleWrite } from './sales.dto.js';
 import { QR_PAYMENT_METHOD } from '../payment-accounts/payment-accounts.rules.js';
@@ -147,6 +148,7 @@ interface LockedProduct {
   name_th: string;
   cost: string;
   stock: number;
+  deleted: boolean;
 }
 
 /** A customer row as the ledger update and the replay read return it. */
@@ -173,6 +175,9 @@ const UNIQUE_VIOLATION = '23505';
 
 /** Postgres `foreign_key_violation` — an unknown `customer_id` / `mechanic_id`. */
 const FOREIGN_KEY_VIOLATION = '23503';
+
+/** agent ร่าง — owner approval */
+const SOLD_AFTER_DELETE_NOTE = 'ขายตอนออฟไลน์ หลังสินค้าถูกลบ';
 
 /** The one payment method that goes on the mechanic's tab instead of into the drawer. */
 export const MECHANIC_CREDIT = 'เครดิตช่าง';
@@ -264,7 +269,8 @@ export class SalesService {
     const override = await this.lockMechanicAndCheckLimit(manager, tenantId, dto);
 
     const demands = aggregate(dto.items);
-    const locked = await this.lockProducts(manager, tenantId, demands);
+    const locked = await this.lockProducts(manager, tenantId, demands, dto.soldOffline === true);
+    await this.coverDeleted(manager, tenantId, demands, locked);
     this.assertStock(demands, locked);
 
     const stockAfter = await this.deduct(manager, tenantId, demands, locked);
@@ -348,28 +354,14 @@ export class SalesService {
     onTransactionCommit(() => this.metrics.recordDocument('sale'));
 
     if (this.salePostQueue) {
-      const queue = this.salePostQueue;
       const productIds = demands.map((d) => d.productId);
       const saleId = dto.id;
-      onTransactionCommit(async () => {
-        try {
-          await queue.add(
-            JOB_SALE_CREATED,
-            {
-              tenantId,
-              correlationId: saleId,
-              saleId,
-              receiptNo,
-              productIds,
-            },
-            {
-              jobId: `sale-created:${tenantId}:${saleId}`,
-            },
-          );
-        } catch {
-          // Worker/queue failure must not fail an already committed transaction
-        }
-      });
+      enqueueAfterCommit(
+        this.salePostQueue,
+        JOB_SALE_CREATED,
+        { tenantId, correlationId: saleId, saleId, receiptNo, productIds },
+        `sale-created:${tenantId}:${saleId}`,
+      );
     }
 
     return {
@@ -552,20 +544,51 @@ export class SalesService {
    * **The ordering is the deadlock guard, not decoration:** two bills sharing two
    * products, each locking them in its own arrival order, deadlock; locking both in
    * the same order makes the second wait instead.
+   *
+   * A deleted part is not for sale. But a bill from the outbox was sold before the till could
+   * know: the goods and the money have changed hands, so there it counts, and stays deleted.
    */
   private lockProducts(
     manager: EntityManager,
     tenantId: string,
     demands: Demand[],
+    soldOffline: boolean,
   ): Promise<LockedProduct[]> {
     return manager.query(
-      `SELECT id, part_no, name, name_th, cost, stock
+      `SELECT id, part_no, name, name_th, cost, stock, deleted_at IS NOT NULL AS deleted
          FROM products
-        WHERE tenant_id = $1::uuid AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+        WHERE tenant_id = $1::uuid AND id = ANY($2::uuid[]) ${soldOffline ? '' : 'AND deleted_at IS NULL'}
         ORDER BY id
           FOR UPDATE`,
       [tenantId, demands.map((d) => d.productId)],
     ) as Promise<LockedProduct[]>;
+  }
+
+  /**
+   * Gives a deleted part the pieces an offline bill sold beyond its stock, as an adjustment on
+   * record. A part on sale is refused instead, and the owner corrects its stock and sends the
+   * bill again; a deleted one takes no correction, so its bill would be refused for ever.
+   */
+  private async coverDeleted(
+    manager: EntityManager,
+    tenantId: string,
+    demands: Demand[],
+    locked: LockedProduct[],
+  ): Promise<void> {
+    for (const p of locked) {
+      const short = demands.find((d) => d.productId === p.id)!.qty - p.stock;
+      if (!p.deleted || short <= 0) continue;
+      p.stock += short;
+      await manager.query(
+        `UPDATE products SET stock = $3 WHERE tenant_id = $1::uuid AND id = $2`,
+        [tenantId, p.id, p.stock],
+      );
+      await manager.query(
+        `INSERT INTO movements (tenant_id, id, product_id, part_no, name, delta, type, note, stock_after)
+              VALUES ($1::uuid, $2, $3, $4, $5, $6, 'adjustment-in', $7, $8)`,
+        [tenantId, newUuid(), p.id, p.part_no, p.name, short, SOLD_AFTER_DELETE_NOTE, p.stock],
+      );
+    }
   }
 
   /**

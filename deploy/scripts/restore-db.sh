@@ -13,6 +13,13 @@
 # the database it was taken from (named inside the dump). There is therefore no "target database"
 # argument: restoring under another name is not possible with this dump.
 #
+# Product images and sale photos live in two volumes, not in Postgres. backup-db.sh archives them
+# beside the dump under the same timestamp (<db>_images_<ts>.tar.gz, <db>_sale_photos_<ts>.tar.gz);
+# keep the whole set in one directory and this script unpacks them too, after the app is up again.
+# Unpacking only adds files or rewrites the same ones; it never deletes. A set without an archive (a
+# pre-migrate dump, a host with no images) restores the database and says which files it did not.
+# NOT in any backup: /opt/pos/.env and the `certs-ca` volume (see docs/rules/ci-cd-deploy.md).
+#
 # Safety rules:
 #   * psql runs with ON_ERROR_STOP=1: the first SQL error aborts and the script exits non-zero.
 #     --single-transaction is NOT used: the dump contains DROP/CREATE DATABASE, which Postgres
@@ -21,6 +28,8 @@
 #   * On a docker compose stack the app services (api-1/2/3, worker, bull-board) are stopped before
 #     the DROP, so their reconnecting pools cannot race it, and started again only after the
 #     verification passes. On failure they stay stopped and the exact start command is printed.
+#     "Started" is `up -d --no-deps`, never `compose start`: a deploy runs `migrate` with `run --rm`,
+#     so no migrate container exists and `start` refuses ("missing dependency migrate").
 #
 # Environment variables:
 #   APP_DIR        Application directory (default: /opt/pos, fallback to repo root/server)
@@ -126,6 +135,25 @@ if ! gzip -t "$BACKUP_FILE"; then
   exit 1
 fi
 
+# The file archives of the same backup run, checked for the same reason before anything is touched.
+FILE_ARCHIVES=() # "<archive>|<directory in the app image>"
+BACKUP_NAME="$(basename "$BACKUP_FILE")"
+if [[ "$BACKUP_NAME" == *_backup_*.sql.gz ]]; then
+  for pair in images:product-images sale_photos:sale-photos; do
+    archive="$(dirname "$BACKUP_FILE")/${BACKUP_NAME/_backup_/_${pair%%:*}_}"
+    archive="${archive%.sql.gz}.tar.gz"
+    if [[ ! -f "$archive" ]]; then
+      echo "::warning::No $(basename "$archive") beside the dump: the ${pair##*:} volume will NOT be restored."
+      continue
+    fi
+    if ! gzip -t "$archive" || { [[ -f "$archive.sha256" ]] && ! (cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256"); }; then
+      echo "::error::$archive is damaged -- nothing was stopped or dropped. Move it away to restore the database without it." >&2
+      exit 1
+    fi
+    FILE_ARCHIVES+=("$archive|/app/${pair##*:}")
+  done
+fi
+
 exec_psql() {
   local db="${1:-postgres}"
   shift
@@ -165,7 +193,7 @@ on_exit() {
   if [[ $rc -ne 0 && ${#STOPPED_SERVICES[@]} -gt 0 && "$RESTARTED" != true ]]; then
     echo "::error::Restore did not complete (exit $rc). The app services are LEFT STOPPED: ${STOPPED_SERVICES[*]}" >&2
     echo "Once the database is good again, start them with:" >&2
-    echo "  docker compose ${COMPOSE_ARGS[*]} start ${STOPPED_SERVICES[*]}" >&2
+    echo "  IMAGE_TAG=${IMAGE_TAG:-} docker compose ${COMPOSE_ARGS[*]} up -d --no-deps ${STOPPED_SERVICES[*]}" >&2
   fi
 }
 trap on_exit EXIT
@@ -220,8 +248,28 @@ done
 
 if [[ ${#STOPPED_SERVICES[@]} -gt 0 ]]; then
   echo "Starting app services again: ${STOPPED_SERVICES[*]}"
-  docker compose "${COMPOSE_ARGS[@]}" start "${STOPPED_SERVICES[@]}"
+  docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps "${STOPPED_SERVICES[@]}"
   RESTARTED=true
+elif compose_mode; then
+  # E.g. the second run after a failed one, which left them stopped.
+  echo "::warning::No app service was running before the restore, so none was started. To start them:"
+  echo "  IMAGE_TAG=${IMAGE_TAG:-} docker compose ${COMPOSE_ARGS[*]} up -d --no-deps ${APP_SERVICES[*]}"
 fi
+
+# 5. Unpack the image and photo archives, through a throwaway `worker` container: it mounts both
+# volumes, runs as the user that owns them, and (unlike api-N) has no fixed address to collide with.
+for entry in ${FILE_ARCHIVES[@]+"${FILE_ARCHIVES[@]}"}; do
+  archive="${entry%%|*}"
+  target="${entry##*|}"
+  if ! compose_mode; then
+    echo "::warning::Not a docker compose stack: unpack $archive into $target yourself."
+    continue
+  fi
+  echo "Restoring $(basename "$archive") into $target..."
+  if ! gzip -dc "$archive" | docker compose "${COMPOSE_ARGS[@]}" run --rm --no-deps -T --entrypoint tar worker -xf - -C "$target"; then
+    echo "::error::The database is restored and the app is running, but $archive was NOT unpacked." >&2
+    exit 1
+  fi
+done
 
 echo "=== Restore & Verification Succeeded ==="

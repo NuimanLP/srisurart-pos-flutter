@@ -81,6 +81,17 @@
   guard, and refuses `OFFLINE_SEED_REQUIRED` rather than guess a `device_no` (#469).
   🔴 The discount is counted over all credit notes of the bill together (`refundMoney`),
   and `refundAmounts` in `returns.service.ts` is the same arithmetic: change both or neither.
+  The same goes for the customer's points and the mechanic's discount/markup (`thisNotesShare`,
+  one of the same name on each side). A note does not store the points it took, so what notes
+  made before that rule left behind stays left behind (at most a point per note).
+- **A queued op is `rejected` only when nothing can make it pass.** `refusedForGood`
+  (`server/src/common/unstorable-input.ts`): SQLSTATE classes 22 and 23 but not 23505. 🔴 Everything
+  else (deadlock, timeout, lost connection, a bug of ours) stays `retry`: a wrong "final" loses a sale.
+  A NUL character is dropped from bills, credit notes and queued ops (`withoutNul`), refused elsewhere.
+- **A queued bill for a part deleted meanwhile is taken** (`SalesService.lockProducts`, `coverDeleted`): the
+  goods and the money have changed hands. The part stays deleted; pieces beyond its stock go on record as
+  an `adjustment-in` first, because nobody can correct the stock of a deleted part. Online it is refused.
+- **A `เครดิตช่าง` bill must name its mechanic** (`parseSaleParty`): sales, quote conversion and queued bills.
 - **A refund with no verdict keeps one note id per BILL**, whatever the cashier changes
   before pressing again (method, reason, goods); the `Idempotency-Key` goes with the body.
   The server then answers `409 CLIENT_ID_REUSED` instead of making a second note, and the

@@ -41,7 +41,7 @@
   legacy `.json` ≤ 10 MB, the nginx limit is raised only on the two import locations; ZIP entries are whitelisted and capped).
   🔴 **`backup-db.sh` also archives the volume as `pos_images_<ts>.tar.gz`, but a CD deploy does not update
   `/opt/pos/scripts`** — install it by hand (`sudo install -o deploy -g deploy -m 0755`) or via `provision.yml`, else backups
-  silently omit images; **`restore-db.sh` does not restore images yet**. Never `down -v` (the images are not in `pg_dump`).
+  silently omit images; `restore-db.sh` unpacks that archive too since 2026-12-29 (keep it beside the dump). Never `down -v` (the images are not in `pg_dump`).
 - **Sale photo evidence (owner request 2026-10-12, PR #698; design + API contract `docs/Backend_design/10_SALE_PHOTO_EVIDENCE.md`
   §4, which binds both sides — change §4 first, in its own PR):** optional, **after payment** (receipt button
   `ถ่ายรูปหลักฐานสินค้า`), ≤ 5 photos per bill, **online-only v1** (photos live in memory while the sheet is open; a failed
@@ -63,8 +63,8 @@
   wait — the 5th gets 503 `IMAGE_BUSY` + `Retry-After`, the backup import is never refused); sale photos cap input at 2048² and preview at 1600 px. 🔴 `backup-db.sh` writes
   `pos_sale_photos_<ts>.tar.gz` **through the worker container** (a failed exec = `::error::` + non-zero exit) — install it on
   the VM only **after** the deploy that ships a worker with `/app/sale-photos`; installed on `mob04` 2026-10-12 (sha256
-  `e70debda…`, previous copy `.backup-db.sh.prev-ec31121`). Not in the owner backup ZIP; `restore-db.sh` does not restore
-  them. Open owner items: PDPA customer notice, the `agent ร่าง` strings, the X1 real-device trial.
+  `e70debda…`, previous copy `.backup-db.sh.prev-ec31121`). Not in the owner backup ZIP; `restore-db.sh` restores
+  them since 2026-12-29 (archive beside the dump). Open owner items: PDPA customer notice, the `agent ร่าง` strings, the X1 real-device trial.
 - **Camera barcode scan (owner request 2026-10-12, PR #697):** one shared `BarcodeScanButton` (`mobile_scanner` 7.4.2) on
   products search, the checkout scan field (goes through `_submitBarcode` → `_handleBarcode`, the same path as typing / a USB
   scanner) and the create-PO search (adds a line only on an exact part number). Matches `partNo` only — there is no barcode
@@ -89,7 +89,7 @@
   for `PendingWrites`). Owner question open: supplier routes have no role check (any role can edit costs).
 
 - **AI field suggestion + owner review of staff products (2026-12-25, server only; contract `02 §3.2.1`):** `server/src/ai/` sends one
-  photo to Google Gemini when `AI_GEMINI_API_KEY` is set, else to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`), never both
+  photo, or up to 4 of ONE product in one model call (2026-12-29, JSON body), to Google Gemini when `AI_GEMINI_API_KEY` is set, else to an Ollama server (`AI_OLLAMA_URL`/`AI_OLLAMA_MODEL`), never both
   and no fallback; `AI_TIMEOUT_MS` is for both; blank = off, a bad value = off + a boot warning.
   🔴 With Gemini the photo **leaves the shop**: on Google's free tier it may be used to improve Google's products and be seen by human
   reviewers, so staff must not photograph receipts or people. 🔴 The key goes in the `x-goog-api-key` header only, never in a URL, log,
@@ -97,7 +97,11 @@
   names `AI_GEMINI_API_KEY`.
   🔴 Never return a part number or barcode: `part_no`/`barcode` are asked of the model only so `parseSuggestion` can remove them from
   the names. 🔴 Never store or log the photo or the model's text. The model's answer is untrusted; `category` must be one of the shop's
-  own. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
+  own. `compat` (the car) is only what is printed on the box and is always in `unsure`: a wrong car sells a wrong part. Its code filter
+  (`withoutCodes(…, cars)`) is stricter than the names' — do not loosen it. Photos are decoded one after the other through the one image
+  slot, never in parallel (384 MB). 🔴 On this route the JSON body is parsed only for a verified device token; for anyone else
+  `app.setup.ts` drops the `Content-Type`, or Nest's 100 KB parser answers 413 where an expired token needs its 401. Four photos fit
+  `num_ctx` 4096 with `gemma4:12b` (~268 tokens each); measure again before another model. No DB connection is held across the call. `POST /products` by a role other than `owner` writes an `owner_review_items` row
   (`product_created`, no `cost`) in the product's transaction — dormant today, because `users.role` can only be `owner`
   (migration `1788652803001`). The Grafana 5xx and p95 alerts and
   their overview panels leave this route out of every part of the expression (`alert-rules.spec.ts`); its own 5xx other than
@@ -115,7 +119,7 @@
   the scanner, then the camera — not while the AI fails (`_aiDown`). The scanner dialog turns its camera off before it answers — keep that
   (Android: a scanner stopping late unbinds the photo camera). 🔴 On the web `mobile_scanner` 7.4.2 never stops its camera tracks, neither
   in `stop()` nor in `dispose()`: `holdScannerCamera` (`barcode_scan_web.dart`) does it, on every way the dialog closes. Its test runs only
-  in a browser, by hand, not in CI (how: the header of `test/barcode_scan_web_test.dart`). New strings `agent ร่าง`.
+  in a browser: in CI since 2026-12-29 (Flutter CI, `test (browser)`), by hand on the PC (how: the header of `test/barcode_scan_web_test.dart`). New strings `agent ร่าง`.
 
 ## Owner backup import (from the phase-1 "Still open" log)
 
@@ -127,6 +131,9 @@
   🔴 **Every import (platform + owner) must raise `doc_counters` from the imported RC/CN/PO/QT/CP numbers**
   (`GREATEST`; legacy-random numbers skipped; a `device_no` the tenant lacks is skipped and reported as
   `docCounterSkippedDevices`) — without it the first new sale collides (`409 RECEIPT_NO_CONFLICT`).
+  🔴 **A new column of a shop table goes into `tenant-snapshot.ts` and `tenant-import.service.ts` in the same
+  PR**: `backup-every-column.e2e-spec.ts` is red until it does, or until it is on that test's list with the
+  reason why a backup does not carry it. New keys are optional: a backup from before them must still go in.
   🔴 The pre-import copy (`/app/exports/<tenant>/pre-import/<jobId>.json`, `exports` volume) is **never
   auto-deleted** (PDPA — retention is the owner's call) and lives only on the VM disk (outside `/opt/pos/backups`, so the PC backup pull, #363, does not copy it).
   Known limits: other devices keep stale rows after a replace (clear site data); shifts, drawer entries,
