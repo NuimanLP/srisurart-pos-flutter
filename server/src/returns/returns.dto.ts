@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { toSatang } from '../common/money.js';
+import { withoutNul } from '../common/unstorable-input.js';
 import { optionalUuid, requiredUuid } from '../common/ids.js';
 
 /** One line of a credit note as the client sends it, with money already in satang. */
@@ -61,7 +62,7 @@ const REFUND_METHODS = ['เงินสด', 'โอน', 'หักจาก�
  * `ReturnsService.existingReturn`; without one the server mints it.
  */
 export function parseCreateReturn(body: unknown): CreateReturn {
-  const b = asObject(body, 'body');
+  const b = asObject(withoutNul(body), 'body');
   const items = Array.isArray(b.items) ? b.items : [];
   if (items.length === 0)
     throw new BadRequestException('items must not be empty');

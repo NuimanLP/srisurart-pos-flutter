@@ -164,6 +164,57 @@ void main() {
     });
   }
 
+  test('a bill given back one by one leaves none of its points or mechanic '
+      'discount behind', () async {
+    // The same bill and the same figures as `returns.e2e-spec.ts` of the server.
+    final m = await (db.select(db.mechanics)..limit(1)).getSingle();
+    await (db.update(db.mechanics)..where((t) => t.id.equals(m.id)))
+        .write(const MechanicsCompanion(totalDiscount: Value(300)));
+    await insertSale(
+      id: 's_each',
+      receiptNo: 'R-each',
+      subtotal: 595,
+      discount: 10,
+      total: 585,
+      customerId: 'c1',
+      mechanicId: m.id,
+      mechanicDelta: -20,
+      pointsGranted: 58,
+      items: [(productId: 'p1', name: 'Oil Filter', qty: 7, price: 85)],
+    );
+    final points = <int>[];
+    final discounts = <String>[];
+    for (var i = 0; i < 7; i++) {
+      await repo.createReturn(
+        const ReturnInput(
+          saleId: 's_each',
+          items: [
+            ReturnLineInput(
+              productId: 'p1',
+              name: 'Oil Filter',
+              qty: 1,
+              price: 85,
+            ),
+          ],
+          refundMethod: 'เงินสด',
+        ),
+      );
+      points.add((await (db.select(db.customers)
+                ..where((c) => c.id.equals('c1')))
+              .getSingle())
+          .points);
+      discounts.add((await (db.select(db.mechanics)
+                ..where((t) => t.id.equals(m.id)))
+              .getSingle())
+          .totalDiscount
+          .toStringAsFixed(2));
+    }
+    expect(points, [442, 434, 426, 417, 409, 401, 392]);
+    expect(discounts, [
+      '297.14', '294.29', '291.43', '288.57', '285.71', '282.86', '280.00', //
+    ]);
+  });
+
   test('over-refund throws with Thai message (qty exceeds sold)', () async {
     await insertSale(
       id: 's_over',

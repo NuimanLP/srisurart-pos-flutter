@@ -295,6 +295,8 @@ stateDiagram-v2
 
 - `runTx` ของตัวเองต่อ op ต่อกันทีละตัว — ห้าม `Promise.all` (#162), ห้ามรวมทั้ง batch
 - `IN_FLIGHT`, `CommitCeilingExceededError`, 5xx → `retry` แล้ว**หยุด**
+- ค่าที่ Postgres ไม่มีวันรับ (SQLSTATE class 22/23 ยกเว้น 23505) → `rejected` `BAD_REQUEST` แล้ว**ไปต่อ** ·
+  deadlock / timeout / connection หลุด ยังเป็น `retry` (`refusedForGood`, 2026-12-29)
 - guard 25 วินาทีของ #213 ตรวจก่อน `COMMIT` — fsync ที่ค้างตอน COMMIT ไม่อยู่ในนั้น
 
 ### 8.4 ฝั่ง client — ส่งทีละคำขอ + ทางออกของหัวคิวที่ติด (F2)

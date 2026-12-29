@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { isUuid, optionalUuid, parseUuid } from '../common/ids.js';
 import { toSatang } from '../common/money.js';
+import { withoutNul } from '../common/unstorable-input.js';
 import {
   parseCreateCreditPayment,
   type CreateCreditPayment,
@@ -215,7 +216,7 @@ export type ParsedSyncOp = {
  */
 export function parseOpPayload(op: SyncOpDto): ParsedSyncOp {
   const env = { opId: op.opId, idempotencyKey: op.idempotencyKey };
-  const p = op.payload;
+  const p = withoutNul(op.payload);
   try {
     switch (op.type as SyncOpType) {
       case 'sale.create':
