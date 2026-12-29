@@ -58,6 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           # push: the before..sha range must be present.
           # 0 is falsy in expressions (`&& 0 || 1` always gave 1 → classifier saw no `before`, PR #547); use a string.
           # PR: the merge commit and its two parents.
@@ -83,6 +84,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -143,8 +146,11 @@ jobs:
         shard: ${{ fromJSON(needs.changes.outputs.shards) }}
     env:
       SHARDS: 4
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -158,11 +164,11 @@ jobs:
         # Includes test/silent_failure_guard_test.dart (an awaited repository
         # write with no surfacing catch fails the build).
         run: |
-          tool/test_shard.sh "${{ matrix.shard }}" "$SHARDS" > "$RUNNER_TEMP/files"
+          tool/test_shard.sh "$SHARD" "$SHARDS" > "$RUNNER_TEMP/files"
           mapfile -t files < "$RUNNER_TEMP/files"
-          [[ ${#files[@]} -gt 0 ]] || { echo "::error::shard ${{ matrix.shard }} has no test files"; exit 1; }
+          [[ ${#files[@]} -gt 0 ]] || { echo "::error::shard $SHARD has no test files"; exit 1; }
           mkdir -p coverage
-          if [[ "${{ matrix.shard }}" == browser ]]; then how=(--platform chrome); else how=(--coverage); fi
+          if [[ "$SHARD" == browser ]]; then how=(--platform chrome); else how=(--coverage); fi
           flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" "${how[@]}" "${files[@]}"
 
       - name: list the files that ran
@@ -194,6 +200,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
@@ -235,6 +243,8 @@ jobs:
     # against OSV. Fails on any known vulnerability in a locked dependency.
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: google/osv-scanner-action/osv-scanner-action@6e4298ebc4db23e847df9b2e2de2939d6f066c67 # v2.5.1
         with:
           scan-args: |-
@@ -251,6 +261,8 @@ jobs:
     # only place the generated code is ever verified against the schema.
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -327,6 +339,9 @@ jobs:
         # page load spanning a web-sync swap never runs one release's bootstrap against the
         # other's main (07_CICD_DEPLOY.md §6). Fails if the bootstrap's shape ever changes.
         run: ../deploy/version-web-build.sh build/web "$(echo "${{ github.sha }}" | cut -c1-12)"
+
+      - name: size budget and precache list
+        run: node tool/web_budget.mjs build/web
 
       - name: check web DB assets shipped
         # A version skew between these and the drift/sqlite3 pub versions breaks
@@ -441,6 +456,8 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: every job that had to run succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
