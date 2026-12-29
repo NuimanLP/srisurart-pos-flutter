@@ -5,6 +5,7 @@ import * as fc from 'fast-check';
 import type { Redis } from 'ioredis';
 import request from 'supertest';
 import type { DataSource } from 'typeorm';
+import { checkBooks, isAlarming } from '../src/books/books-check.js';
 import {
   accessToken,
   createTestApp,
@@ -241,6 +242,16 @@ describe('the books balance after random traffic (e2e)', () => {
             : sql;
           expect(await admin.query(query, [TENANT]), rule).toEqual([]);
         }
+        // The nightly check (src/books), written apart from the rules above, must agree with them.
+        // It knows of one thing only: the tab this shop starts with, which no bill explains.
+        const nightly = await admin.transaction(async (manager) => {
+          await manager.query(`SET LOCAL ROLE pos_app`);
+          await manager.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT]);
+          return checkBooks(manager);
+        });
+        expect(nightly.filter(isAlarming)).toEqual([
+          { check: '13 mechanic owes other than his bills say', count: 1, off: TAB.toFixed(2) },
+        ]);
       }),
       { seed: SEED, numRuns: RUNS, endOnFailure: true },
     );

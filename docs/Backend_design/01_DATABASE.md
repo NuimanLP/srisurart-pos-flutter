@@ -947,6 +947,7 @@ CREATE TABLE owner_review_items (
                  'receipt_renumbered',    -- ชนิดที่ 6 + ตั้งชื่อ ck_owner_review_items_kind: migration …4400 (owner 2026-09-25)
                  'quote_conflict',        -- ชนิดที่ 7: migration …4700 (owner 2026-10-03, 08 §6.1 — บิลออฟไลน์จากใบเสนอราคาที่ชน)
                  'drawer_overdrawn_offline', -- ชนิดที่ 8: migration …4800 (owner 2026-10-03, ต่อจาก PR #580 — เงินออกจากลิ้นชักตอนออฟไลน์เกินยอดที่ควรมี)
+                 'credit_not_deducted',   -- ชนิดที่ 10: migration 1788652806500 (2026-12-29 — หักจากเครดิตได้ไม่ครบ, §7.3)
                  'product_created')),     -- ชนิดที่ 9: migration 1788652805400 (2026-12-25 — สินค้าที่คนไม่ใช่เจ้าของเพิ่ม, 02 §3.2.1)
   ref_id       UUID NOT NULL,
   details      JSONB NOT NULL DEFAULT '{}',
@@ -1206,6 +1207,12 @@ IndexedDB ก้อนเดียวกับ counter — **ล้าง storag
   ถ้า CHECK ยิงเมื่อไหร่ แปลว่าโค้ดเราลืม clamp ไม่ใช่ผู้ใช้ทำอะไรผิด
   ⚠️ **วันนี้มี CHECK แค่ `customers.points` กับ `mechanics.credit_balance`** — `total_spend` และ
   `total_sales` ไม่มี assertion ในฐานข้อมูล การ clamp ของสองตัวนี้พึ่งโค้ดอย่างเดียว (ดู §11)
+* **ยอดที่หักจาก `credit_balance` ไม่ได้ (ช่างจ่ายไปก่อนแล้ว) ต้องไม่หายเงียบ** (2026-12-29): กฎ clamp คงเดิม แต่ใบลดหนี้/void
+  ตอบ `creditNotDeducted` และลงรายการตรวจ `credit_not_deducted` ในทรานแซกชันเดียวกัน ทั้งออนไลน์และออฟไลน์
+* **CHECK เงินของบิล/ใบลดหนี้** (migration 1788652806500): `ck_sales_money` (ไม่ติดลบ และ `total` = `subtotal − discount` ±0.02 โดยหยุดที่ 0),
+  `ck_returns_money` (ผลต่าง ±0.02 เท่านั้น — ไฟล์เก่าอาจติดลบได้), `ck_sale_items_price`, `ck_return_items_price` ·
+  บิลเครดิตที่ไม่มีช่าง server ปฏิเสธแล้ว แต่ยังไม่มี CHECK เพราะ release ก่อนหน้าเขียนได้
+  · import: pre-flight ใช้กติกาเดียวกันและบอก id · ไฟล์ที่ไม่มี subtotal/discount คำนวณจากตัวเลขที่เหลือ, `total` ไม่เดาให้
 * คืนครบทั้งบิล → `sales.voided = TRUE` อัตโนมัติ
 * บิลที่ `voided` แล้วห้ามคืนซ้ำ (`Bill already voided`)
 

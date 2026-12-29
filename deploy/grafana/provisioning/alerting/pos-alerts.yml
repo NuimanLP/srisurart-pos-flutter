@@ -519,3 +519,49 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: 'The CPU has been above 80 °C for 10 minutes — check the fan and the case.'
+
+      # The nightly books check (worker `books.check`, 04:30 and at every worker start). It fires on a
+      # CHANGE, for a day: a shop with imported history always has differences its bills do not explain.
+      - uid: pos-books-changed
+        title: The books no longer agree the way they did
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model: { refId: A, instant: true, expr: 'time() - max(pos_books_changed_timestamp_seconds)' }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: lt, params: [86400] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: 'A total, a stock or a number no longer equals what it is made of (or an old difference went away). Expected once after a restore or an import. Which one: docker logs of the worker, "books.check: the differences changed".'
+
+      - uid: pos-books-stale
+        title: Nightly books check did not run
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model: { refId: A, instant: true, expr: 'time() - max(pos_books_checked_timestamp_seconds)' }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [93600] } }]
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: 'No books check in the last 26 hours — see the worker log for books.check, and the dlq in bull-board.'

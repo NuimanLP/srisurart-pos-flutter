@@ -1,5 +1,6 @@
 // Stands in for the shop's Ollama: one good answer for any JPEG. Its codes are wrong on purpose: a part
-// number must come from the barcode, never from here.
+// number must come from the barcode, never from here. While /tmp/down exists it hangs up on everybody.
+import fs from 'node:fs';
 import http from 'node:http';
 
 const answer = {
@@ -7,6 +8,7 @@ const answer = {
   compat: null, compat_printed: false, part_no: 'WRONG-999', barcode: '1111111111116', unsure: [],
 };
 http.createServer(async (req, res) => {
+  if (fs.existsSync('/tmp/down')) return req.socket.destroy();
   let body = '';
   for await (const chunk of req) body += chunk;
   const photos = JSON.parse(body).messages?.at(-1)?.images ?? [];

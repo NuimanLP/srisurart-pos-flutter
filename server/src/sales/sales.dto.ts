@@ -15,6 +15,9 @@ export interface SaleLine {
   priceSatang: number;
 }
 
+/** The part of a line that says which goods were sold for how much. */
+export type GoodsLine = Pick<SaleLine, 'productId' | 'qty' | 'priceSatang'>;
+
 /** A validated `POST /sales` body. Money is satang; ids are the client's. */
 export interface CreateSale {
   id: string;

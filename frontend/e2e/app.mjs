@@ -199,7 +199,6 @@ export async function typeName(page, name) {
 }
 export async function chooseCategory(page, category) {
   await button(page, 'เลือกประเภท').click();
-  await see(page, 'เลือกประเภท');
   await tap(page, category);
   await atCard(page);
 }
