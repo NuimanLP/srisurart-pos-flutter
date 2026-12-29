@@ -169,7 +169,8 @@ jobs:
           [[ ${#files[@]} -gt 0 ]] || { echo "::error::shard $SHARD has no test files"; exit 1; }
           mkdir -p coverage
           if [[ "$SHARD" == browser ]]; then how=(--platform chrome); else how=(--coverage); fi
-          flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" "${how[@]}" "${files[@]}"
+          tool/watch_tests.sh "$RUNNER_TEMP/tests.json" \
+            flutter test --reporter expanded --file-reporter "json:$RUNNER_TEMP/tests.json" "${how[@]}" "${files[@]}"
 
       - name: list the files that ran
         # From the reporter, not from the shard's list: the job `coverage` compares it with the
