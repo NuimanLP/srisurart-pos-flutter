@@ -39,7 +39,7 @@ type Ids = Record<string, string>;
 interface Request {
   /** `method /path/:param`, exactly as the app declares it. */
   route: string;
-  /** The parameters, by name, as keys of `ids`; `id` is the default for `:id`. */
+  /** Which of `ids` fills each parameter. */
   params?: Ids;
   query?: string;
   body?: (ids: Ids) => object;

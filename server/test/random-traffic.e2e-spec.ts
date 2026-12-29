@@ -95,12 +95,13 @@ const BOOKS: Record<string, string> = {
                     JOIN returns r ON r.tenant_id = i.tenant_id AND r.id = i.return_id
                    WHERE i.tenant_id = $1::uuid GROUP BY 1, 2)
     SELECT * FROM back LEFT JOIN sold USING (sale_id, product_id) WHERE back.n > coalesce(sold.n, 0)`,
-  "a customer's spend is their bills less their credit notes, and nothing spent is no points": `
+  "a customer's spend is their bills less their credit notes, and the points follow, floored per bill": `
     WITH books AS (
-      SELECT coalesce(sum(total - given_back), 0) AS spend FROM standing WHERE customer_id IS NOT NULL)
-    SELECT c.total_spend, c.points, books.spend FROM customers c, books
-     WHERE c.tenant_id = $1::uuid
-       AND (c.total_spend <> books.spend OR (books.spend = 0 AND c.points <> 0))`,
+      SELECT coalesce(sum(total - given_back), 0) AS spend,
+             coalesce(sum(points_granted - floor(points_granted * given_back / total)), 0) AS points
+        FROM standing WHERE customer_id IS NOT NULL)
+    SELECT c.total_spend, c.points, books.* FROM customers c, books
+     WHERE c.tenant_id = $1::uuid AND (c.total_spend, c.points) IS DISTINCT FROM (books.spend, books.points)`,
   "a mechanic's tab is the credit bills less payments and what was taken off it": `
     WITH books AS (
       SELECT ${TAB} + (SELECT coalesce(sum(total), 0) FROM standing WHERE payment_method = '${MECHANIC_CREDIT}')
