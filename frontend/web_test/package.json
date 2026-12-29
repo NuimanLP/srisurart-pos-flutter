@@ -1,0 +1,8 @@
+{
+  "name": "srisurart-pos-web-test",
+  "private": true,
+  "description": "web/index.html and web/sw.js in real browsers. No Flutter build needed. Run: npm ci && npx playwright install --with-deps chromium webkit && npx playwright test",
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

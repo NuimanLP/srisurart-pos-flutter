@@ -276,67 +276,74 @@
     function initServiceWorker() {
       if (!('serviceWorker' in navigator)) return;
 
-      let waitingWorker = null;
+      const LOOK_EVERY_MS = 30 * 60 * 1000;
+      const LATER_MS = 4 * 60 * 60 * 1000;
+      const sw = navigator.serviceWorker;
       const banner = document.getElementById('pwa-update-banner');
-      const updateBtn = document.getElementById('pwa-update-btn');
-      const dismissBtn = document.getElementById('pwa-dismiss-btn');
+      const hideBanner = () => { banner.style.display = 'none'; };
+      let reg = null;
+      let quietUntil = 0;
+      let confirmed = false;
 
-      function showUpdatePrompt(worker) {
-        waitingWorker = worker;
-        if (banner) {
+      // An update is a worker that waits for an OLDER one. Asking whether the page has
+      // a controller is not enough: on a first visit WebKit hands it one while the very
+      // first worker is still "installed", and a new till was told to update.
+      function showIfUpdateWaits() {
+        if (reg.waiting && reg.active && Date.now() >= quietUntil) {
           banner.style.display = 'block';
         }
       }
 
-      if (updateBtn) {
-        updateBtn.addEventListener('click', () => {
-          hadController = true;
-          if (waitingWorker) {
-            waitingWorker.postMessage({ action: 'skipWaiting' });
-          }
-          if (banner) banner.style.display = 'none';
-        });
+      function watch(worker) {
+        if (worker) worker.addEventListener('statechange', showIfUpdateWaits);
       }
 
-      if (dismissBtn) {
-        dismissBtn.addEventListener('click', () => {
-          if (banner) banner.style.display = 'none';
-        });
+      // WebKit (iPad) does not look for a new sw.js when the page is reloaded, and no
+      // browser does while a till stays open all day, so the page asks by itself.
+      function lookForUpdate() {
+        reg.update().catch(() => {}).then(showIfUpdateWaits);
       }
 
-      let refreshing = false;
-      // A first visit gets its first controller here: the page is already the
-      // newest build, so only a later change of controller reloads it.
-      let hadController = !!navigator.serviceWorker.controller;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!hadController) {
-          hadController = true;
-          // What loaded before the worker took over (CanvasKit, the icon font)
-          // is asked for once more, so the worker keeps it for offline use.
-          for (const { name } of performance.getEntriesByType('resource')) {
-            if (!name.includes('/api/')) fetch(name).catch(() => {});
-          }
-          return;
-        }
-        if (!refreshing) {
-          refreshing = true;
+      document.getElementById('pwa-update-btn').addEventListener('click', () => {
+        confirmed = true;
+        hideBanner();
+        if (reg.waiting) {
+          reg.waiting.postMessage({ action: 'skipWaiting' });
+        } else {
           window.location.reload();
         }
       });
+      document.getElementById('pwa-dismiss-btn').addEventListener('click', () => {
+        quietUntil = Date.now() + LATER_MS;
+        hideBanner();
+      });
 
-      navigator.serviceWorker.register('sw.js').then((reg) => {
-        if (reg.waiting) {
-          showUpdatePrompt(reg.waiting);
+      let hadController = !!sw.controller;
+      sw.addEventListener('controllerchange', () => {
+        // 🔴 The page reloads only when the cashier asked for it: a bill may be open.
+        if (confirmed) {
+          confirmed = false;
+          window.location.reload();
+          return;
         }
-        reg.addEventListener('updatefound', () => {
-          const newWorker = reg.installing;
-          if (!newWorker) return;
-          newWorker.addEventListener('statechange', () => {
-            // Only prompt update if a controller is already managing the page (not first install)
-            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              showUpdatePrompt(newWorker);
-            }
-          });
+        if (hadController) return;
+        hadController = true;
+        // What loaded before the first worker took over (CanvasKit, the icon font)
+        // is asked for once more, so the worker keeps it for offline use.
+        for (const { name } of performance.getEntriesByType('resource')) {
+          if (!name.includes('/api/')) fetch(name).catch(() => {});
+        }
+      });
+
+      sw.register('sw.js').then((registration) => {
+        reg = registration;
+        watch(reg.installing);
+        reg.addEventListener('updatefound', () => watch(reg.installing));
+        lookForUpdate();
+        setInterval(lookForUpdate, LOOK_EVERY_MS);
+        window.addEventListener('online', lookForUpdate);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') lookForUpdate();
         });
       }).catch((err) => {
         console.warn('[SW] Registration failed:', err);
