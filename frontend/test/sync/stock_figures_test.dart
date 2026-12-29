@@ -9,10 +9,13 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:srisurart_pos/core/errors/pos_exception.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
+import 'package:srisurart_pos/data/repositories/mechanics_repository.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api/api_returns_repository.dart';
 import 'package:srisurart_pos/data/repositories/api/api_sales_repository.dart';
+import 'package:srisurart_pos/data/repositories/api/api_wire.dart';
 import 'package:srisurart_pos/data/repositories/api_customers_repository.dart';
 import 'package:srisurart_pos/data/repositories/api_mechanics_repository.dart';
 import 'package:srisurart_pos/data/repositories/api_products_repository.dart';
@@ -122,6 +125,7 @@ void main() {
     await mechanics.syncFromServer();
   });
   tearDown(() async {
+    PendingWrites.now = DateTime.now;
     sync.dispose();
     await db.close();
   });
@@ -148,6 +152,116 @@ void main() {
     server.handle(req);
     return http.Response('<html>504</html>', 504);
   }
+
+  void later(Duration by) {
+    final then = DateTime.now().add(by);
+    PendingWrites.now = () => then;
+  }
+
+  // Recorded, the answer lost, and the page left open with its ลองอีกครั้ง.
+  group('sent again after eleven minutes', () {
+    Future<Object?> count([Object? action]) => products.adjustStock(
+      'p1', 6, 'adjustment-in', 'Manual adjustment', action: action,
+    );
+    Future<Object?> pay([Object? action]) => mechanics.addCreditPayment(
+      mechanicId: 'm1', amount: 50, paymentMethod: 'เงินสด', action: action,
+    );
+    Future<void> lose(Future<Object?> Function() press) async {
+      net = commitThen504;
+      await expectLater(press(), throwsA(anything));
+      net = null;
+      later(const Duration(minutes: 11));
+    }
+
+    Object? owed() => server.mechanics['m1']!['creditBalance'];
+
+    setUp(() => server.sellElsewhere(customer: 'c1', mechanic: 'm1'));
+
+    test('by the same page, an adjustment is made once', () async {
+      server.setStock('p1', 4);
+      final page = Object();
+      await lose(() => count(page));
+      await count(page);
+      expect(server.products['p1']!['stock'], 10);
+      expect(await stock(), 10);
+    });
+
+    test('by the same dialog, a payment is taken once', () async {
+      await pullAll();
+      final dialog = Object();
+      await lose(() => pay(dialog));
+      await pay(dialog);
+      expect(owed(), '50.00');
+    });
+
+    test('a refund is made once', () async {
+      await sales.saveSale(bill(3));
+      Future<Object?> back() => returns.createReturn(
+        const ReturnInput(
+          saleId: 'sale-1',
+          refundMethod: 'หักจากเครดิต',
+          items: [
+            ReturnLineInput(productId: 'p1', name: 'p1', qty: 1, price: 100),
+          ],
+        ),
+      );
+      await lose(back);
+      await back();
+      expect(server.notes, hasLength(1));
+    });
+
+    test('by another dialog it is another adjustment, and payment', () async {
+      await pullAll();
+      await lose(() => count(Object()));
+      await count(Object());
+      expect(server.products['p1']!['stock'], 22);
+      PendingWrites.now = DateTime.now;
+      await lose(() => pay(Object()));
+      await pay(Object());
+      expect(owed(), '0.00');
+    });
+
+    test('a day later nothing is sent: the server has forgotten the key', () async {
+      final page = Object();
+      await lose(() => count(page));
+      later(const Duration(hours: 24));
+      asked.clear();
+      await expectLater(
+        count(page),
+        throwsA(isA<PosException>().having((e) => e.code, 'code', 'RETRY_TOO_LATE')),
+      );
+      expect(asked, isEmpty);
+    });
+  });
+
+  test('a queued payment the server had long ago: its answer is old', () async {
+    server.sellElsewhere(customer: 'c1', mechanic: 'm1');
+    await pullAll();
+    net = (req) async {
+      net = null;
+      server.handle(req);
+      // The till hears of the next sale before it gives the answer up.
+      server
+        ..sellElsewhere(customer: 'c1', mechanic: 'm1')
+        ..addMechanic('m2'); // the cursor goes past m1
+      await pullAll();
+      return gone(req);
+    };
+    await expectLater(
+      mechanics.addCreditPayment(
+        mechanicId: 'm1', amount: 50, paymentMethod: 'เงินสด',
+      ),
+      throwsA(isA<CreditPaymentQueued>()),
+    );
+    await sync.push();
+    await pullAll();
+    expect(await db.select(db.outboxOps).get(), isEmpty);
+    expect(server.mechanics['m1']!['creditBalance'], '150.00');
+    final m = await (db.select(
+      db.mechanics,
+    )..where((t) => t.id.equals('m1'))).getSingle();
+    expect(m.creditBalance, 150);
+  });
 
   group('a sale waits to be sent, and the shelf is counted elsewhere', () {
     late String op;

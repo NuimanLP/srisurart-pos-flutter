@@ -87,6 +87,7 @@ class _StubMechanicsRepo extends MechanicsRepository {
     String? note,
     required String paymentMethod,
     bool allowOverpayment = false,
+    Object? action,
   }) async {
     if (onAddCreditPayment != null) {
       return onAddCreditPayment!(allowOverpayment: allowOverpayment);
@@ -98,6 +99,7 @@ class _StubMechanicsRepo extends MechanicsRepository {
       note: note,
       paymentMethod: paymentMethod,
       allowOverpayment: allowOverpayment,
+      action: action,
     );
   }
 }
