@@ -426,6 +426,23 @@ void main() {
     });
   });
 
+  testWidgets('adjust stock: บันทึก stays above the iPad keyboard',
+      (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(() async {
+      await _pump(tester, db, const ProductsScreen());
+      tester.view.physicalSize = const Size(1180, 820) *
+          tester.view.devicePixelRatio;
+      addTearDown(tester.view.reset);
+      await _openAdjust(tester);
+      tester.view.viewInsets =
+          FakeViewPadding(bottom: 400 * tester.view.devicePixelRatio);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(_saveButton).bottom, lessThan(420));
+      await db.close();
+    });
+  });
+
   testWidgets('adjust stock: a refused save is shown inside the dialog',
       (tester) async {
     final db = AppDatabase(NativeDatabase.memory());

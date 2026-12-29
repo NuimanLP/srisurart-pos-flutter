@@ -4044,183 +4044,206 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
       insetAnimationDuration: Duration.zero,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
-        // Scrolls under whole-screen zoom instead of overflowing.
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'ปรับสต็อก',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                spacing: 12,
-                children: [
-                  SizedBox(
-                    height: MediaQuery.textScalerOf(context).scale(62),
-                    child: StockBlock(p),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+        // The fields scroll (whole-screen zoom, iPad keyboard); the error and
+        // บันทึก stay in sight above the keyboard.
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'ปรับสต็อก',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      spacing: 12,
                       children: [
-                        Text(_shownName(p), style: AppType.name),
-                        Text(p.partNo, style: AppType.partNo),
+                        SizedBox(
+                          height: MediaQuery.textScalerOf(context).scale(62),
+                          child: StockBlock(p),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_shownName(p), style: AppType.name),
+                              Text(p.partNo, style: AppType.partNo),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'จำนวนที่ปรับ (+ เพิ่ม / - ลด)',
-                style: theme.textTheme.labelMedium,
-              ),
-              const SizedBox(height: 4),
-              TextField(
-                controller: _delta,
-                // Not on a phone: the keyboard would cover the ± steps.
-                autofocus:
-                    MediaQuery.sizeOf(context).width >= AppBreakpoints.compact,
-                keyboardType: const TextInputType.numberWithOptions(
-                  signed: true,
-                ),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 22),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  hintText: '+10 หรือ -3',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() => _saveError = null),
-              ),
-              const SizedBox(height: 8),
-              // Big ± steps: no need to type a minus sign on a phone keypad.
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (final n in const [-10, -5, -1, 1, 5, 10])
-                    OutlinedButton(
-                      key: Key('adjust-step-$n'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(52, 48),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        foregroundColor: theme.colorScheme.onSurface,
+                    const SizedBox(height: 14),
+                    Text(
+                      'จำนวนที่ปรับ (+ เพิ่ม / - ลด)',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    TextField(
+                      controller: _delta,
+                      // Not on a phone: the keyboard would cover the ± steps.
+                      autofocus:
+                          MediaQuery.sizeOf(context).width >=
+                          AppBreakpoints.compact,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        signed: true,
                       ),
-                      onPressed: () => _bump(n),
-                      child: Text(
-                        n > 0 ? '+$n' : '$n',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 22),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: '+10 หรือ -3',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() => _saveError = null),
+                    ),
+                    const SizedBox(height: 8),
+                    // Big ± steps: no need to type a minus sign on a phone keypad.
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final n in const [-10, -5, -1, 1, 5, 10])
+                          OutlinedButton(
+                            key: Key('adjust-step-$n'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(52, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              foregroundColor: theme.colorScheme.onSurface,
+                            ),
+                            onPressed: () => _bump(n),
+                            child: Text(
+                              n > 0 ? '+$n' : '$n',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text('หมายเหตุ', style: theme.textTheme.labelMedium),
+                    const SizedBox(height: 4),
+                    TextField(
+                      controller: _note,
+                      onChanged: (_) {
+                        if (_saveError != null) {
+                          setState(() => _saveError = null);
+                        }
+                      },
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: 'เหตุผลในการปรับ…',
+                        border: OutlineInputBorder(),
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text('หมายเหตุ', style: theme.textTheme.labelMedium),
-              const SizedBox(height: 4),
-              TextField(
-                controller: _note,
-                onChanged: (_) {
-                  if (_saveError != null) setState(() => _saveError = null);
-                },
-                decoration: const InputDecoration(
-                  isDense: true,
-                  hintText: 'เหตุผลในการปรับ…',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (after != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppTones.of(context).quiet,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          'สต็อกหลังปรับ',
-                          style: TextStyle(color: theme.colorScheme.secondary),
+                    if (after != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppTones.of(context).quiet,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'สต็อกหลังปรับ',
+                                style: TextStyle(
+                                  color: theme.colorScheme.secondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${p.stock} → $after',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    color: after <= p.minStock
+                                        ? AppTones.of(context).warning
+                                        : AppTones.of(context).success,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
+                      // The store clamps a manual cut at 0 — say so before saving.
+                      if (d != null && p.stock + d < 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
                           child: Text(
-                            '${p.stock} → $after',
+                            'ลดได้มากสุด ${p.stock} ชิ้น — สต็อกจะเหลือ 0', // owner-ratified 2026-10-12
                             style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: after <= p.minStock
-                                  ? AppTones.of(context).warning
-                                  : AppTones.of(context).success,
+                              color: AppTones.of(context).warning,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                      ),
                     ],
-                  ),
+                  ],
                 ),
-                // The store clamps a manual cut at 0 — say so before saving.
-                if (d != null && p.stock + d < 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      'ลดได้มากสุด ${p.stock} ชิ้น — สต็อกจะเหลือ 0', // owner-ratified 2026-10-12
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_saveError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _saveError!,
+                      key: const Key('adjust-save-error'),
                       style: TextStyle(
-                        color: AppTones.of(context).warning,
+                        color: AppTones.of(context).danger,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-              ],
-              if (_saveError != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _saveError!,
-                  key: const Key('adjust-save-error'),
-                  style: TextStyle(
-                    color: AppTones.of(context).danger,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('ยกเลิก'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    // Nothing to save until a whole number is typed (_save
-                    // would return early anyway), nor while a save runs.
-                    onPressed: d == null || _saving ? null : _save,
-                    child: const Text('บันทึก'),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(false),
+                        child: const Text('ยกเลิก'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        // Nothing to save until a whole number is typed (_save
+                        // would return early anyway), nor while a save runs.
+                        onPressed: d == null || _saving ? null : _save,
+                        child: const Text('บันทึก'),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
