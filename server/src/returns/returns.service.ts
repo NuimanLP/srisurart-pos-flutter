@@ -12,6 +12,7 @@ import { returning } from '../common/sql.js';
 import { DocNumberService } from '../documents/doc-number.service.js';
 import { TenantCache } from '../infra/tenant-cache.service.js';
 import { ShiftsService } from '../shifts/shifts.service.js';
+import { enqueueAfterCommit } from '../queue/enqueue-after-commit.js';
 import { JOB_RETURN_CREATED, QUEUE_SALE_POST } from '../queue/queue.constants.js';
 import { saleNotFound } from '../sales/sale-reads.service.js';
 import {
@@ -335,27 +336,13 @@ export class ReturnsService {
     onTransactionCommit(() => this.metrics.recordDocument('return'));
 
     if (this.salePostQueue) {
-      const queue = this.salePostQueue;
       const productIds = demands.map((d) => d.productId);
-      onTransactionCommit(async () => {
-        try {
-          await queue.add(
-            JOB_RETURN_CREATED,
-            {
-              tenantId,
-              correlationId: returnId,
-              returnId,
-              cnNo,
-              productIds,
-            },
-            {
-              jobId: `return-created:${tenantId}:${returnId}`,
-            },
-          );
-        } catch {
-          // Worker/queue failure must not fail an already committed transaction
-        }
-      });
+      enqueueAfterCommit(
+        this.salePostQueue,
+        JOB_RETURN_CREATED,
+        { tenantId, correlationId: returnId, returnId, cnNo, productIds },
+        `return-created:${tenantId}:${returnId}`,
+      );
     }
 
     return {
@@ -1036,9 +1023,9 @@ export class ReturnsService {
    * Reverses the customer's spend and points in proportion.
    *
    * `basePoints` falls back to `floor(total / 10)` when the bill recorded none, which
-   * is what `returns_repository.dart` does for bills imported from the old app; the
-   * reversal is then `floor(basePoints × ratio)`, floored exactly as the reference
-   * floors it, so a quarter of a 34-point bill gives back 8, not 9.
+   * is what `returns_repository.dart` does for bills imported from the old app. The
+   * points are floored over all the credit notes of the bill together (`thisNotesShare`):
+   * a quarter of a 34-point bill gives back 8, not 9, and the last quarter the rest.
    */
   private async reverseCustomer(
     manager: EntityManager,
@@ -1051,12 +1038,7 @@ export class ReturnsService {
       sale.points_granted > 0
         ? sale.points_granted
         : Math.floor(money.saleTotalSatang / 1000);
-    const pointsToReverse =
-      money.saleTotalSatang > 0
-        ? Math.floor(
-            (basePoints * money.refundTotalSatang) / money.saleTotalSatang,
-          )
-        : 0;
+    const pointsToReverse = thisNotesShare(basePoints, money, Math.floor);
 
     const rows = returning<{ id: string; points: number; total_spend: string }>(
       await manager.query(
@@ -1110,10 +1092,7 @@ export class ReturnsService {
       sale.mechanic_delta === null ? 0 : satangOf(sale.mechanic_delta);
     // In proportion to what this credit note takes back, never in full — the same
     // share `reverseCustomer` uses for the points.
-    const inProportion = (satang: number): number =>
-      money.saleTotalSatang > 0
-        ? Math.round((satang * money.refundTotalSatang) / money.saleTotalSatang)
-        : 0;
+    const inProportion = (satang: number): number => thisNotesShare(satang, money, Math.round);
     // A negative delta was a discount given to the mechanic, a positive one a markup.
     const reverseCredit = origDelta < 0 ? inProportion(-origDelta) : 0;
     const reverseMarkup = origDelta > 0 ? inProportion(origDelta) : 0;
@@ -1182,12 +1161,37 @@ export class ReturnsService {
   }
 }
 
-/** The four figures on the credit note, in integer satang. */
+/** The figures on the credit note, in integer satang. */
 interface RefundAmounts {
   refundSubtotalSatang: number;
   refundDiscountSatang: number;
   refundTotalSatang: number;
   saleTotalSatang: number;
+  /** What the bill's earlier credit notes gave back. */
+  creditedTotalSatang: number;
+}
+
+/**
+ * This credit note's share of something the bill gave once ([whole]: its points, the
+ * mechanic's discount), counted over all the credit notes of the bill together like the
+ * discount in `refundAmounts`: the share of everything given back so far, less the share of
+ * the earlier notes. Rounding each note on its own left points behind on a bill given back
+ * piece by piece. Notes made before this rule took the same or fewer points, so nothing is
+ * ever taken twice. Same arithmetic as `thisNotesShare` in `return_plan.dart`.
+ */
+function thisNotesShare(
+  whole: number,
+  money: RefundAmounts,
+  round: (v: number) => number,
+): number {
+  const total = money.saleTotalSatang;
+  if (total <= 0) return 0;
+  // Capped for the notes of an imported history, whose figures are not ours.
+  const upTo = (satang: number) => round((whole * Math.min(satang, total)) / total);
+  return (
+    upTo(money.creditedTotalSatang + money.refundTotalSatang) -
+    upTo(money.creditedTotalSatang)
+  );
 }
 
 /** The money of the credit notes a bill already has. */
@@ -1242,6 +1246,7 @@ function refundAmounts(
     // a no-op here.
     refundTotalSatang: refundSubtotalSatang - refundDiscountSatang,
     saleTotalSatang: satangOf(sale.total),
+    creditedTotalSatang: credited.subtotalSatang - credited.discountSatang,
   };
 }
 

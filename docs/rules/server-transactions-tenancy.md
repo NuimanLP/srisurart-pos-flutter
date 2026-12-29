@@ -23,6 +23,11 @@
   `503 IDEMPOTENCY_KEY_IN_FLIGHT` unreachable). A pool holder writing a table clients pull
   by `updated_at` must commit through the guard (tenant export is the only opt-out).
 
+- 🔴 **A job for BullMQ goes through `enqueueAfterCommit`, never `await queue.add()` in a request.**
+  With redis-queue down `add()` never settles, and an awaited one held back the answer to a saved bill.
+  The add is sent when redis-queue is back; an API restart in between drops it, so a job may only do
+  work that can be late or missing (today: the low-stock log line and the quote purge).
+
 **Lock order (money/stock writes):** `sales` → mechanic → products → `doc_counters` →
 customer, with a `shifts` `FOR SHARE` read inserted between the sale and mechanic locks
 on void/return paths. Keep this order in any new write touching more than one of these.
