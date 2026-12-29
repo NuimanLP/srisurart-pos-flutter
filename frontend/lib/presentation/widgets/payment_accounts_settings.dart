@@ -12,8 +12,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/backup_pick_options.dart';
 import '../../core/utils/qr_image.dart';
 import '../../data/db/database.dart';
@@ -23,6 +23,7 @@ import 'app_button.dart';
 import 'app_card.dart';
 import 'confirm_dialog.dart';
 import 'instant_keyboard_inset.dart';
+import 'status_chip.dart';
 import 'sync_status_builder.dart';
 
 /// The section body (not scrollable itself — the settings pane scrolls).
@@ -154,9 +155,7 @@ class _PaymentAccountsSectionState extends State<PaymentAccountsSection> {
                         children: [
                           Text(
                             'บัญชีรับเงิน ${accounts.length}/$maxPaymentAccounts', // เจ้าของรับรอง 2026-10-10
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: AppType.name,
                           ),
                           if (canEdit)
                             AppButton(
@@ -172,7 +171,7 @@ class _PaymentAccountsSectionState extends State<PaymentAccountsSection> {
                           padding: const EdgeInsets.only(top: 6),
                           child: Text(
                             paymentAccountLimitMessage,
-                            style: theme.textTheme.bodySmall?.copyWith(
+                            style: AppType.second.copyWith(
                               color: AppTones.of(context).warning,
                             ),
                           ),
@@ -251,19 +250,14 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.warning.withValues(alpha: 0.08),
-        border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
-        borderRadius: BorderRadius.circular(8),
-      ),
+    final color = AppTones.of(context).warning;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: AppColors.warning),
+          Icon(icon, size: 18, color: color),
           const SizedBox(width: 8),
-          Expanded(child: Text(text)),
+          Expanded(child: Text(text, style: TextStyle(color: color))),
         ],
       ),
     );
@@ -295,16 +289,9 @@ class _AccountTile extends StatelessWidget {
         ? 'พร้อมเพย์ ${a.promptpayId ?? ''}' // เจ้าของรับรอง 2026-10-10
         : 'รูป QR'; // เจ้าของรับรอง 2026-10-10
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
-        border: Border.all(
-          color: a.isDefault
-              ? theme.colorScheme.primary
-              : theme.dividerColor,
-          width: a.isDefault ? 1.5 : 1,
-        ),
-        borderRadius: BorderRadius.circular(10),
+        border: Border(top: BorderSide(color: theme.dividerColor)),
       ),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
@@ -324,37 +311,16 @@ class _AccountTile extends StatelessWidget {
                   children: [
                     Text(
                       a.nickname,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: AppType.name,
                     ),
                     if (a.isDefault)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary.withValues(
-                            alpha: 0.12,
-                          ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          'ค่าเริ่มต้น', // เจ้าของรับรอง 2026-10-10
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ),
+                      const StatusChip('ค่าเริ่มต้น'), // เจ้าของรับรอง 2026-10-10
                   ],
                 ),
                 const SizedBox(height: 4),
-                BankLabel(a.bankCode, style: theme.textTheme.bodySmall),
+                BankLabel(a.bankCode, style: AppType.second),
                 const SizedBox(height: 2),
-                Text(detail, style: theme.textTheme.bodySmall),
+                Text(detail, style: AppType.second),
               ],
             ),
           ),

@@ -19,6 +19,9 @@ import 'package:srisurart_pos/presentation/screens/cash_drawer_screen.dart';
 import 'package:srisurart_pos/presentation/screens/mechanics_screen.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/screens/reports_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/stock_block.dart';
+
+import 'support/stock_tasks.dart';
 
 /// Content beside the menu rail on an iPad.
 const _portrait = Size(746, 1000);
@@ -87,9 +90,17 @@ void main() {
               .replace(ps[1].copyWith(stock: 2, minStock: 5));
         },
       );
-      for (final label in ['มีของ', 'ใกล้หมด', 'หมด']) {
-        expect(find.text(label), findsWidgets, reason: label);
-      }
+      expect(find.text('ใกล้หมด 1'), findsOneWidget);
+      expect(find.text('หมด 1'), findsOneWidget);
+      final blocks = find.byType(StockBlock);
+      expect(
+        find.descendant(of: blocks, matching: find.text('หมด')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: blocks, matching: find.text('เหลือ')),
+        findsWidgets,
+      );
       for (final old in ['In Stock', 'Low Stock', 'Out of Stock', 'Min']) {
         expect(find.text(old), findsNothing, reason: old);
       }
@@ -98,7 +109,7 @@ void main() {
 
   testWidgets('สินค้า: คำนวณราคา has no English halves', (tester) async {
     await _pump(tester, const ProductsScreen(), size: _landscape);
-    await tester.tap(find.widgetWithText(Tab, 'คำนวณราคา'));
+    await tapStockTask(tester, find.text('คำนวณราคา'));
     await tester.pumpAndSettle();
     for (final label in [
       'ราคาทุน ฿',
@@ -152,7 +163,7 @@ void main() {
         }
       },
     );
-    await tester.tap(find.widgetWithText(Tab, 'รายงานสต็อก'));
+    await tapStockTask(tester, find.text('รายงานสต็อก'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('ประวัติสต็อก'));
     await tester.pumpAndSettle();
@@ -222,8 +233,8 @@ void main() {
           ),
     );
     expect(tester.takeException(), isNull);
-    for (final amount in ['฿925,430.75', '฿825,000.25', '฿100,000.25']) {
-      final f = find.text(amount);
+    Future<void> readable(String amount) async {
+      final f = find.textContaining(amount);
       expect(f, findsWidgets, reason: amount);
       for (var i = 0; i < f.evaluate().length; i++) {
         expect(
@@ -231,9 +242,24 @@ void main() {
           greaterThanOrEqualTo(12),
           reason: amount,
         );
-        expect(tester.getSize(f.at(i)).height, lessThan(26), reason: amount);
+        final p = tester.renderObject<RenderParagraph>(
+          find.descendant(of: f.at(i), matching: find.byType(RichText)),
+        );
+        expect(
+          p.size.height,
+          lessThan(p.text.style!.fontSize! * 2),
+          reason: '$amount on one line',
+        );
       }
     }
+
+    await readable('฿825,000.25');
+    await readable('฿100,000.25');
+    // What they bought in all is on their own page.
+    await tester.tap(find.textContaining('M001'));
+    await tester.pumpAndSettle();
+    await readable('฿925,430.75');
+    await readable('฿825,000.25');
   });
 
   void expect44(WidgetTester tester, Finder control, String reason) =>
@@ -278,18 +304,20 @@ void main() {
           .update(db.mechanics)
           .write(const MechanicsCompanion(creditBalance: Value(700))),
     );
-    expect44(tester, inkWell('ทั้งหมด (3)'), 'tab');
-    await tester.tap(find.text('M001'));
+    expect44(tester, inkWell('ทั้งหมด 3'), 'tab');
+    await tester.tap(find.textContaining('M001'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('รับชำระ'));
     await tester.pumpAndSettle();
     expect44(tester, find.widgetWithText(OutlinedButton, '฿500'), 'amount');
   });
 
-  testWidgets('สินค้า: category chips are 44 px tall', (tester) async {
+  testWidgets('สินค้า: filter and category chips are 44 px tall', (tester) async {
     await _pump(tester, const ProductsScreen());
-    expect44(tester, inkWell('เบรก'), 'filter');
-    await tester.tap(find.text('จัดการประเภท'));
+    for (final key in ['products-tasks', 'products-category']) {
+      expect44(tester, find.byKey(Key(key)), key);
+    }
+    await tapStockTask(tester, find.text('จัดการประเภท'));
     await tester.pumpAndSettle();
     final chips = find.byType(Chip);
     for (var i = 0; i < chips.evaluate().length; i++) {

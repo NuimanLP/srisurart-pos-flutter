@@ -89,7 +89,7 @@ class AppTextField extends StatelessWidget {
       errorText: errorText,
       suffixIcon: suffix,
       isDense: true,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
     );
     // A secret field always gets the show/hide toggle as its suffix.
     final Widget field = obscureText

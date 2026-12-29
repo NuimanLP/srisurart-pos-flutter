@@ -12,13 +12,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/shifts_repository.dart';
 import '../../domain/reports/drawer_expense.dart';
+import 'amount_row.dart';
 import 'empty_state.dart';
 import 'thai_format.dart';
 
@@ -89,7 +90,7 @@ class _DrawerExpenseSummaryViewState extends State<DrawerExpenseSummaryView> {
                 child: Text(
                   'เงินสดออกไปไหน',
                   style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -156,7 +157,6 @@ class _DrawerExpenseSummaryViewState extends State<DrawerExpenseSummaryView> {
   }
 
   Widget _body(BuildContext context, DrawerExpenseSummary s) {
-    final theme = Theme.of(context);
     if (s.count == 0) {
       return const EmptyState(message: 'ไม่มีรายการเงินออกในเดือนนี้');
     }
@@ -166,86 +166,21 @@ class _DrawerExpenseSummaryViewState extends State<DrawerExpenseSummaryView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final g in s.groups)
-            _row(context, g.group, g.count, g.satang, bold: false),
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: theme.dividerColor, width: 2),
-              ),
+            AmountRow(
+              g.group,
+              baht(g.satang / 100),
+              note: '${thaiInt(g.count)} รายการ',
             ),
-            child: _row(
-              context,
-              'รวมเงินออกทั้งเดือน',
-              s.count,
-              s.totalSatang,
-              bold: true,
-            ),
+          AmountRow(
+            'รวมเงินออกทั้งเดือน',
+            baht(s.totalSatang / 100),
+            note: '${thaiInt(s.count)} รายการ',
+            total: true,
           ),
           const SizedBox(height: 12),
           Text(
             'นับเฉพาะรายการเงินออกที่บันทึกในเครื่องนี้',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppTones.of(context).muted,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _row(
-    BuildContext context,
-    String label,
-    int count,
-    int satang, {
-    required bool bold,
-  }) {
-    final theme = Theme.of(context);
-    final weight = bold ? FontWeight.w800 : FontWeight.w600;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: bold
-          ? null
-          : BoxDecoration(
-              border: Border(bottom: BorderSide(color: theme.dividerColor)),
-            ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: weight,
-                  ),
-                ),
-                Text(
-                  '${thaiInt(count)} รายการ',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTones.of(context).muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Text(
-                baht(satang / 100),
-                maxLines: 1,
-                softWrap: false,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: weight,
-                  color: bold ? null : AppColors.error,
-                ),
-              ),
-            ),
+            style: AppType.second.copyWith(color: AppTones.of(context).muted),
           ),
         ],
       ),

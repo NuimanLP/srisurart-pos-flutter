@@ -1,10 +1,10 @@
-// AppShell header, UX review "Tier 2" (owner decisions 2026-11-30):
+// Who is signed in, and the dark-mode switch.
 //
-// - The header shows who is signed in (display name, else username) instead
-//   of the static "Cashier"; the Drift build, with nobody signed in, keeps
-//   the label it showed before (the settings' cashier name, else "Cashier").
-// - The dark-mode toggle moved from the header into ตั้งค่า → 🎨 ธีม (the same
-//   ThemeModeCubit); the online pill and the date/time stay in the header.
+// - New look (owner 2026-12-29): a wide window has no top bar. The state at the
+//   foot of the rail, tapped, says the shop's name and who is signed in: the
+//   display name, else the username; in the Drift build, with nobody signed in,
+//   the settings' cashier name.
+// - The dark-mode toggle is in ตั้งค่า → 🎨 ธีม (owner 2026-11-30).
 //
 // Harness as app_shell_rail_test.dart: the real SrisurartApp, Drift DB,
 // requireLogin: false.
@@ -142,10 +142,16 @@ void main() {
     await db.close();
   }
 
-  Finder inHeader(Finder f) => find.descendant(
-    of: find.byKey(const Key('app-shell-top-bar')),
-    matching: f,
-  );
+  /// Opens the state's dialog and looks in it.
+  Future<Finder> inState(WidgetTester tester, String text) async {
+    expect(find.byKey(const Key('app-shell-top-bar')), findsNothing);
+    await tester.tap(find.byType(SyncStatusIndicator));
+    await settle(tester);
+    return find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(text),
+    );
+  }
 
   group('who is signed in', () {
     testWidgets('the display name replaces "Cashier"', (tester) async {
@@ -160,9 +166,10 @@ void main() {
           ),
         );
         expect(auth.state, isA<Authenticated>());
-        expect(inHeader(find.text('Noi Test')), findsOneWidget);
-        expect(inHeader(find.text('Cashier')), findsNothing);
-        expect(inHeader(find.text('แคชเชียร์')), findsNothing);
+        expect(await inState(tester, 'Noi Test'), findsOneWidget);
+        expect(find.text('ศรีสุราษฎร์เจริญยนต์'), findsOneWidget);
+        expect(find.text('Cashier'), findsNothing);
+        expect(find.text('แคชเชียร์'), findsNothing);
         await finish(tester);
       });
     });
@@ -173,7 +180,7 @@ void main() {
           tester,
           const AuthUser(id: 'u-2', username: 'owner01', role: 'owner'),
         );
-        expect(inHeader(find.text('owner01')), findsOneWidget);
+        expect(await inState(tester, 'owner01'), findsOneWidget);
         await finish(tester);
       });
     });
@@ -185,22 +192,26 @@ void main() {
         await pumpApp(tester, null);
         expect(auth.state, isNot(isA<Authenticated>()));
         // The seeded settings' cashier name.
-        expect(inHeader(find.text('แคชเชียร์')), findsOneWidget);
+        expect(await inState(tester, 'แคชเชียร์'), findsOneWidget);
         await finish(tester);
       });
     });
   });
 
   group('dark mode', () {
-    testWidgets('not in the header any more; the online pill and the date '
-        'stay', (tester) async {
+    testWidgets('not in the shell; the state is in the rail', (tester) async {
       await tester.runAsync(() async {
         await pumpApp(tester, null);
-        expect(inHeader(find.byIcon(Icons.dark_mode)), findsNothing);
-        expect(inHeader(find.byIcon(Icons.light_mode)), findsNothing);
-        expect(inHeader(find.byTooltip('โหมดมืด')), findsNothing);
-        expect(inHeader(find.byType(SyncStatusIndicator)), findsOneWidget);
-        expect(inHeader(find.textContaining('·')), findsWidgets);
+        expect(find.byIcon(Icons.dark_mode), findsNothing);
+        expect(find.byIcon(Icons.light_mode), findsNothing);
+        expect(find.byTooltip('โหมดมืด'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('app-shell-rail')),
+            matching: find.byType(SyncStatusIndicator),
+          ),
+          findsOneWidget,
+        );
         await finish(tester);
       });
     });
