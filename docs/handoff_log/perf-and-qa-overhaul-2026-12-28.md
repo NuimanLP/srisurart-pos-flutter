@@ -224,6 +224,25 @@ The outside review of the whole release (`329eb2ed` to `develop`) put 24 known f
 
 **Left, known:** a drawer entry whose amount or note is changed after an error is a second entry; if the first had reached the server, both count. Pulls are slow while a refused bill waits for the owner. The stock page can show only a spinner for up to 15 seconds. The app shows an empty page when `main.dart.js` fails to load while opening (a reload helps; fix written, comes after this release).
 
+### 23:07 The second release is on the Pi
+
+PC `main` = GitHub `main` = Pi = `23f14ca3fa5dd3263e63821ed7a82004e8d5c9ed` (#926, merge commit, 22:46; `bedd328` still an ancestor). All 58 checks of the pull request green, then both workflows on `main` green. The new gate worked on the real thing: with one workflow green it offered no deploy, with both it did.
+
+- **Before:** #917's read-only query gave four zeros; backup on the Pi and on Drive at 22:58.
+- **Deploy 22:59 to 23:01:** `failed=0`, `/health/ready` 200, bundle `main.23f14ca3fa5d.dart.js`, both migrations there and all four CHECKs valid, products and stock the same as before (2 products, 9 pieces, 0 sales).
+- **`provision.yml`:** new backup, restore and checksum scripts; backup every hour from 08:00 to 19:00 (full at 10:00 and 19:00); disk check every hour. `.env` and the firewall are unchanged. Backup and disk check both run once by hand: fine (disk healthy, 0 bad sectors, 45 °C).
+- **Data checksums on**, app stopped for 25 s.
+- Monitors green after it, no alert, certificate and CA unchanged.
+
+**Not tried:** a real iPad, real printing, a sale on the live Pi. The hourly schedule has not come round yet: the first run by the clock is at 08:00.
+
+### 23:20 A small third release: the empty page, and tests
+
+- #940 the program file that fails to load while the app opens is asked for again (after 1, 2 and 4 seconds), then the page says so in Thai with a `ลองใหม่` button (draft wording). Before, the page stayed empty.
+- Tests only: #934 one fixture test instead of two, #936 what is sold is the bill that was made, #937 every screen at the largest text, #938 how many rows and requests, #939 shorter waits.
+
+No migration, no server change.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.

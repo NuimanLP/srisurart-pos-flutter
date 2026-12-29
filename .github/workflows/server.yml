@@ -877,7 +877,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
 
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         if: github.ref == 'refs/heads/main'
         with:
           registry: ghcr.io
@@ -909,7 +909,7 @@ jobs:
       run:
         working-directory: .
     steps:
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

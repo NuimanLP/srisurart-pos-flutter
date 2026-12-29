@@ -296,6 +296,8 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 ## Release log (newest first)
 
+**2026-12-29 (third release) — an empty page asks again.** Merge commit. #940: when `main.dart.js` does not arrive while the app opens, the page asks for it again and then says so. The rest is tests (#934, #936 to #939). No migration, no server change.
+
 **2026-12-29 (second release, #926) — late answers, honest books, backups to trust, a product by photo.** Merge commit; `bedd328` still an ancestor. Migrations `1788652805500` (platform tables read-only for the app) and `1788652806500` (four CHECKs on the books; it stops at an old bill that does not add up, so run #917's read-only query first: four zeros). Deploy evidence and what happened hour by hour: `docs/handoff_log/perf-and-qa-overhaul-2026-12-28.md`.
 
 - **Money and stock:** #913, #916, #923, #931, #933 an answer that comes late or twice neither undoes nor doubles a figure; #917 wrong books are refused, told to the owner, or found by the check at 04:30. The first check after a restore or an import may raise one alert.
