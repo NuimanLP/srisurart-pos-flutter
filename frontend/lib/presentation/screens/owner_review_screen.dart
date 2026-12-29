@@ -328,6 +328,7 @@ class _RejectedAndStuckTab extends StatelessWidget {
                     const JsonEncoder.withIndent('  ').convert(op.payload),
                     style: const TextStyle(
                       fontFamily: 'monospace',
+                      fontFamilyFallback: ['Sarabun'],
                       fontSize: 14,
                     ),
                   ),
