@@ -166,8 +166,7 @@ class CheckoutCartLine extends StatelessWidget {
       'ชิ้นละ ${baht(item.price)}${item.overridden ? ' ✎' : ''}';
 
   Widget _quantity(BuildContext context) {
-    // Its own Material, so the ripples show; smaller than the finger's box on
-    // no side.
+    // Its own Material, so the ripples show.
     return Material(
       color: Colors.transparent,
       shape: RoundedRectangleBorder(

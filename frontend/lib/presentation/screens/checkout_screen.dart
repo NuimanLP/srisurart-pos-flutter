@@ -390,9 +390,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       } else {
         if (p.price != l.price) {
           // agent ร่าง — owner approval
-          news.add(
-            '$name: ราคาเปลี่ยนจาก ${baht(l.price)} เป็น ${baht(p.price)}',
-          );
+          news.add('$name: ราคาเปลี่ยนจาก ${baht(l.price)} เป็น ${baht(p.price)}');
         }
         now.add(
           CartLine(
@@ -1396,7 +1394,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// that stands in the way of [selling] (null: about any). True when
   /// there was one, whatever became of it: the caller stops, and the cashier
   /// starts again.
-  Future<bool> _settleUnclear({UnclearSale? sale, Set<String>? selling}) async {
+  Future<bool> _settleUnclear({
+    UnclearSale? sale,
+    Set<String>? selling,
+  }) async {
     if (_settling) return true;
     _settling = true;
     final sales = context.read<SalesRepository>();
@@ -1424,8 +1425,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         } else if (cartCubit.sentAs == open.id) {
           cartCubit.clear();
           cartCubit.saveNote = (
-            text:
-                'ขายสำเร็จ ${baht(bill.sale.total)}', // agent ร่าง — owner approval
+            text: 'ขายสำเร็จ ${baht(bill.sale.total)}', // agent ร่าง — owner approval
             sold: true,
             unclear: null,
           );
@@ -1440,8 +1440,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final result = await showDialog<UnclearSaleResult>(
         context: context,
         barrierDismissible: false,
-        builder: (_) =>
-            UnclearSaleDialog(sale: open, check: check, resend: resend),
+        builder: (_) => UnclearSaleDialog(
+          sale: open,
+          check: check,
+          resend: resend,
+        ),
       );
       if (!mounted) return true;
       final bill = result?.recorded;

@@ -45,7 +45,7 @@ class QrPaymentPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final a = selected;
     final card = Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: BorderRadius.circular(10),
@@ -80,7 +80,7 @@ class QrPaymentPanel extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 Center(
                   child: QrCodeView(account: a, total: total, size: 180),
                 ),
@@ -100,10 +100,10 @@ class QrPaymentPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         card,
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         // เจ้าของรับรอง 2026-10-10
-        const Text('เปลี่ยนบัญชี', style: TextStyle(fontSize: 17)),
-        const SizedBox(height: 6),
+        const Text('เปลี่ยนบัญชี', style: AppType.second),
+        const SizedBox(height: 4),
         Wrap(
           spacing: 8,
           runSpacing: 8,
