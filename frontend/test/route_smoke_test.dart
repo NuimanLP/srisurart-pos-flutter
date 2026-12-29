@@ -30,6 +30,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/fake_sale_photos_repository.dart';
 import 'package:srisurart_pos/data/repositories/sale_photos_repository.dart';
@@ -58,6 +59,7 @@ import 'package:srisurart_pos/presentation/screens/owner_review_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/sale_photo_camera.dart';
 
 import 'support/fake_camera_platform.dart';
+import 'support/real_fonts.dart';
 
 /// One screen under test: a human label + a builder for the widget.
 class _ScreenCase {
@@ -88,14 +90,26 @@ const Size _phone = Size(400, 800);
 
 /// Whole-screen zoom (blocs/ui_zoom_cubit.dart, widgets/ui_zoom.dart): a 1920x1080 screen at 3x and a
 /// 1366x768 laptop at 2x lay the app out on a ~640x360 / ~683x384 logical screen.
-const List<(String, Size, double)> _cases = [
-  ('tablet', _tablet, 1.0),
-  ('phone', _phone, 1.0),
-  ('zoom3x-fullhd', Size(1920, 1080), 3.0),
-  ('zoom2x-laptop', Size(1366, 768), 2.0),
+const List<(String, Size, double, double)> _cases = [
+  ('tablet', _tablet, 1.0, 1.0),
+  ('phone', _phone, 1.0, 1.0),
+  ('zoom3x-fullhd', Size(1920, 1080), 3.0, 1.0),
+  ('zoom2x-laptop', Size(1366, 768), 2.0, 1.0),
   // Capped to ~569x320: the shortest logical height the cap allows.
-  ('zoom3x-laptop', Size(1366, 768), 3.0),
+  ('zoom3x-laptop', Size(1366, 768), 3.0, 1.0),
+  // The largest text the settings offer (`fontScalePresets`).
+  ('tablet-large-text', _tablet, 1.0, 1.25),
+  ('phone-large-text', _phone, 1.0, 1.25),
 ];
+
+/// As `app.dart` does it.
+Widget _scaled(BuildContext context, double text, double zoom, Widget child) =>
+    MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(text)),
+      child: UiZoom(zoom: zoom, child: child),
+    );
 
 /// Sale photo evidence (10_SALE_PHOTO_EVIDENCE.md §2.5): the surfaces that open
 /// ON TOP of a screen — the capture sheet (five photos), the Reports bill sheet
@@ -198,6 +212,7 @@ void main() {
     await initializeDateFormatting('th', null);
     SharedPreferences.setMockInitialValues({});
     GoogleFonts.config.allowRuntimeFetching = false;
+    await loadRealFonts();
   });
 
   // The camera surfaces swap in a fake platform; put the real one back.
@@ -206,7 +221,7 @@ void main() {
     CameraPlatform.instance = realCamera;
   });
 
-  for (final (sizeLabel, size, zoom) in _cases) {
+  for (final (sizeLabel, size, zoom, text) in _cases) {
     group('$sizeLabel (${size.width.toInt()}x${size.height.toInt()})', () {
       for (final sc in _screens) {
         testWidgets('${sc.label} renders without exception', (tester) async {
@@ -248,11 +263,12 @@ void main() {
                     BlocProvider<CartCubit>(create: (_) => CartCubit()),
                   ],
                   child: MaterialApp(
+                    theme: AppTheme.light,
                     // A bare Scaffold parent gives screens an Overlay/Navigator
                     // and Material ancestor without pulling in go_router.
                     home: Scaffold(body: sc.build()),
                     builder: (context, child) =>
-                        UiZoom(zoom: zoom, child: child!),
+                        _scaled(context, text, zoom, child!),
                   ),
                 ),
               ),
@@ -277,7 +293,7 @@ void main() {
       }
     });
   }
-  for (final (sizeLabel, size, zoom) in _cases) {
+  for (final (sizeLabel, size, zoom, text) in _cases) {
     group(
       'sale photos at $sizeLabel (${size.width.toInt()}x${size.height.toInt()})',
       () {
@@ -301,11 +317,12 @@ void main() {
                   child: RepositoryProvider<SalePhotosRepository?>.value(
                     value: repo,
                     child: MaterialApp(
+                      theme: AppTheme.light,
                       home: Scaffold(
                         body: _Opener((c) => surface.value(c, repo)),
                       ),
                       builder: (context, child) =>
-                          UiZoom(zoom: zoom, child: child!),
+                          _scaled(context, text, zoom, child!),
                     ),
                   ),
                 ),
