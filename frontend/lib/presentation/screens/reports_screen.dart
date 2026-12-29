@@ -156,17 +156,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
     final products = await productsRepo.getAll();
 
-    // Pre-resolve a color per distinct category we will plot (catColor is async).
+    // A color per distinct category we will plot.
     final cats = <String>{};
     for (final p in products) {
       final c = p.category.isNotEmpty ? p.category : (p.zone ?? 'อื่นๆ');
       cats.add(c);
     }
     cats.add('อื่นๆ');
-    final catColors = <String, String>{};
-    for (final c in cats) {
-      catColors[c] = await productsRepo.catColor(c);
-    }
+    final known = await productsRepo.getCategories();
+    final catColors = {
+      for (final c in cats) c: ProductsRepository.catColor(c, known),
+    };
 
     return _ReportsData(
       sales: sales,
