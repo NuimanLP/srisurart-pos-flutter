@@ -28,10 +28,11 @@
   `/health/ready` and **before** `.current_sha` is written, so a release that is healthy but broken rolls back by itself
   (before: a crash-looping worker and a login answering 500 were both recorded as good). Read-only: served web files =
   the web image's, login of an invented user → 401, two lists without a token → 401, `api-1..3`/`worker`/`bull-board` on this
-  image and up for 30 s. Up to 4 rounds, only for the checks that failed, so a slow Pi passes. Takes effect with the next
+  image and up for 30 s. The checks that failed are repeated for 3 minutes, so a slow Pi passes. Takes effect with the next
   release (no reinstall of `/usr/local/bin/pos-deploy`). 🔴 Keep the invented user name random per attempt: the server
   limits logins per name across all addresses, so a fixed name could be used up from outside and good releases would
-  roll back. HTTP 429 there = a warning (`login UNPROVEN`, log in once by hand), never a rollback. Escape hatch when the
+  roll back. Only HTTP 429 to the end = a warning (`UNPROVEN`, log in once by hand), no
+  rollback; a wrong answer (500, a list open without a token) is remembered until the same check passes. Escape hatch when the
   smoke itself is wrong: a deploy by hand with `-e skip_smoke=true`.
 - **Deploy rehearsal (job `deploy-rehearsal` in `server.yml`, 2026-12-29):** `deploy/scripts/test/deploy-rehearsal.sh` deploys the
   live release (`:main`, its own playbook) on the runner, upgrades it to the checkout, deploys a healthy-but-broken release

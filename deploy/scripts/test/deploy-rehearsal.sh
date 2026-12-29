@@ -70,7 +70,7 @@ docker tag "$WEB:$LIVE" "$WEB:$NEW"
 docker tag "$WEB:$LIVE" "$WEB:$BROKEN"
 docker build -q -t "$SERVER:$BROKEN" - <<DOCKERFILE
 FROM $SERVER:$NEW
-RUN echo 'AuthService.prototype.login = async () => { throw new Error("rehearsal"); };' >> dist/auth/auth.service.js \
+RUN printf '\n%s\n' 'AuthService.prototype.login = async () => { throw new Error("rehearsal"); };' >> dist/auth/auth.service.js \
  && echo 'process.exit(1);' > dist/worker.js
 DOCKERFILE
 
@@ -177,7 +177,7 @@ shop sell
 # ── 3 ─────────────────────────────────────────────────────────────────────────────────────────────
 step "3. a release that is healthy but broken"
 fingerprint > "$WORK/before"
-if pos_deploy auto "$BROKEN" SMOKE_ROUNDS=2; then
+if pos_deploy auto "$BROKEN" SMOKE_GIVE_UP_SECONDS=60; then
   tail -n 40 "$WORK/deploy.log"
   die "a release with a dead worker and a broken login was accepted"
 fi

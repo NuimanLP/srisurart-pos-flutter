@@ -20,22 +20,25 @@
 #   * 5 a minute per user name, whatever the address. So the name is random and new for every attempt:
 #     a fixed one could be used up beforehand by anyone who can reach the login page.
 #   * 10 a minute per address. Requests from this host normally have an address of their own, but
-#     others may share it. The smoke uses at most $ROUNDS of them.
+#     others may share it. The smoke uses at most 3 of them.
 #   * Nginx's 30 requests a second per address.
 # So 429 is not a broken release. It is retried after Retry-After; if it never stops, the smoke warns
-# what is unproven and does not fail for it, or whoever fills a limit could keep releases out.
+# what is unproven and does not fail for it, or whoever fills a limit could keep releases out. But 429
+# never hides a fault: a check that once got a wrong answer fails the release unless it passes later.
 # A 401 or 429 is not a 5xx, so no alert rule reads it.
 #
-# A slow host (Raspberry Pi) must not cost a good release: only the checks that failed are repeated,
-# up to $ROUNDS times, each request waits 15 s, and a container that restarted once but then stays up
-# passes. A healthy release takes about $SETTLE s; giving up takes about 3 minutes, 9 at the very
-# worst (every request timing out, a minute's wait after every 429), inside pos-deploy.sh's 20.
+# A slow host must not cost a good release: only the checks that failed are repeated, for $GIVE_UP
+# seconds, each request waits 15 s, and a container that restarted once but then stays up passes.
+# (The shop's Raspberry Pi, 2026-12-29: 502 for at least 45 s after a cold start, with two API
+# containers unhealthy in between. A deploy is gentler and comes here only after readiness.)
+# A healthy release takes about $SETTLE s; a broken one is refused after 3 to 5 minutes, inside the 20
+# that pos-deploy.sh allows the playbook.
 set -uo pipefail
 
 : "${IMAGE_TAG:?IMAGE_TAG is required}"
 APP_DIR="${APP_DIR:-/opt/pos}"
 BASE="${SMOKE_BASE_URL:-https://127.0.0.1}"
-ROUNDS="${SMOKE_ROUNDS:-4}"
+GIVE_UP="${SMOKE_GIVE_UP_SECONDS:-180}"
 SETTLE="${SMOKE_SETTLE_SECONDS:-30}"
 PAUSE="${SMOKE_PAUSE_SECONDS:-20}"
 WEB_IMAGE="ghcr.io/nuimanlp/srisurart-pos-web:$IMAGE_TAG"
@@ -60,35 +63,42 @@ check_web() {
   done <<<"$want"
 }
 
-# <check> -> seconds to wait, for a check whose last run was stopped by nothing but HTTP 429.
+# <check> -> seconds to wait, when its last run was stopped by HTTP 429.
 declare -A limited
+# <check> -> 1 once it got an answer that is neither right nor 429. Only a pass clears it.
+declare -A broken
 
-api() { # <path> [curl args...]: sets $code, and $retry_after on a 429
-  local path="$1" answer
-  shift
+expect_401() { # <check> <what it is> <path> [curl args...]
+  local check="$1" what="$2" path="$3" answer code retry_after
+  shift 3
   answer=$(get -D - -o /dev/null -w '%{http_code}' "$@" "$BASE/api/v1/$path") || true
   code="${answer##*$'\n'}"
-  retry_after=$(sed -nE 's/^retry-after: *([0-9]{1,4}).*/\1/Ip' <<<"$answer" | head -n 1)
-  retry_after="${retry_after:-$PAUSE}"
+  case "$code" in
+    401) return 0 ;;
+    429)
+      retry_after=$(sed -nE 's/^retry-after: *([0-9]{1,4}).*/\1/Ip' <<<"$answer" | head -n 1)
+      limited[$check]="${retry_after:-$PAUSE}" ;;
+    "" | 000) ;; # no answer: not a fault yet, but not a pass either
+    *) broken[$check]=1 ;;
+  esac
+  bad "$what answered HTTP ${code:-000}, expected 401"
 }
 
 check_login() {
-  local name code retry_after
-  unset 'limited[login]'
+  local name
   name="smoke-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
-  api auth/token -H 'content-type: application/json' -d "{\"username\":\"$name\",\"password\":\"$name\"}"
-  if [[ "$code" == 429 ]]; then limited[login]="$retry_after"; fi
-  [[ "$code" == 401 ]] || bad "login of an unknown user answered HTTP $code, expected 401"
+  expect_401 login "login of an unknown user" auth/token \
+    -H 'content-type: application/json' -d "{\"username\":\"$name\",\"password\":\"$name\"}"
 }
 
+# Always both: one list that answers 200 without a login is a broken release, even while the other
+# one is rate limited. A list that only ever answered 429 is unproven, not broken.
 check_lists() {
-  local path code retry_after
-  unset 'limited[lists]'
+  local rc=0 path
   for path in products sales; do
-    api "$path"
-    if [[ "$code" == 429 ]]; then limited[lists]="$retry_after"; fi
-    [[ "$code" == 401 ]] || { bad "GET /api/v1/$path without a token answered HTTP $code, expected 401"; return 1; }
+    expect_401 lists "GET /api/v1/$path without a token" "$path" || rc=1
   done
+  return "$rc"
 }
 
 # "<service> <status> <started at> <image>" per app service. Not RestartCount: a container this
@@ -119,33 +129,36 @@ check_containers() {
 }
 
 pending=(web login lists containers)
-for ((round = 1; round <= ROUNDS; round++)); do
+for ((round = 1; ; round++)); do
   failed=()
+  limited=()
   for check in "${pending[@]}"; do
     case "$check" in
       web) check_web ;;
       login) check_login ;;
       lists) check_lists ;;
       containers) check_containers ;;
-    esac || failed+=("$check")
+    esac || { failed+=("$check"); continue; }
+    unset "broken[$check]"
   done
   if [[ ${#failed[@]} -eq 0 ]]; then
     echo "SMOKE OK: $IMAGE_TAG (round $round)"
     exit 0
   fi
   pending=("${failed[@]}")
-  echo "SMOKE: round $round/$ROUNDS failed: ${pending[*]}"
-  if ((round < ROUNDS)); then
-    wait="$PAUSE"
-    # The server's windows are one minute, so never wait longer than that.
-    for seconds in "${limited[@]}"; do ((seconds > wait)) && wait="$seconds"; done
-    sleep "$((wait < 60 ? wait : 60))"
-  fi
+  echo "SMOKE: round $round failed after ${SECONDS}s: ${pending[*]}"
+  ((SECONDS < GIVE_UP)) || break
+  wait="$PAUSE"
+  # The server's windows are one minute, so never wait longer than that.
+  for seconds in "${limited[@]}"; do ((seconds > wait)) && wait="$seconds"; done
+  sleep "$((wait < 60 ? wait : 60))"
 done
-broken=0
-for check in "${pending[@]}"; do [[ -n "${limited[$check]:-}" ]] || broken=1; done
-if ((!broken)); then
-  echo "::warning::SMOKE OK for $IMAGE_TAG, but UNPROVEN: ${pending[*]} (still HTTP 429 after $ROUNDS attempts). Log in once by hand."
+unproven=1
+for check in "${pending[@]}"; do
+  [[ -n "${limited[$check]:-}" && -z "${broken[$check]:-}" ]] || unproven=0
+done
+if ((unproven)); then
+  echo "::warning::SMOKE OK for $IMAGE_TAG, but UNPROVEN: ${pending[*]} (still HTTP 429 after ${SECONDS}s). Log in once by hand."
   exit 0
 fi
 echo "::error::SMOKE FAILED for $IMAGE_TAG: ${pending[*]}"

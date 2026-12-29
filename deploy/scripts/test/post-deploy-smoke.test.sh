@@ -38,15 +38,18 @@ url="${@: -1}"
 echo "$url" >> "$STUB_DIR/requests"
 [ "$(wc -l < "$STUB_DIR/requests")" -le "${STUB_SLOW:-0}" ] && { printf 000; exit 28; }
 case "$url" in
-  */auth/token)
-    grep -o '"username":"[^"]*"' <<<"$*" >> "$STUB_DIR/names"
-    code="${STUB_LOGIN:-401}"
-    # STUB_LIMITED=n: the first n logins are rate limited.
-    [ "$(wc -l < "$STUB_DIR/names")" -le "${STUB_LIMITED:-0}" ] && code=429
+  */api/v1/*)
+    path="${url##*/}"
+    [ "$path" = token ] && grep -o '"username":"[^"]*"' <<<"$*" >> "$STUB_DIR/names"
+    echo x >> "$STUB_DIR/n.$path"
+    # A list of answers, one per attempt; the last one stays.
+    case "$path" in token) codes=${STUB_LOGIN:-401} ;; products) codes=${STUB_PRODUCTS:-401} ;; *) codes=${STUB_SALES:-401} ;; esac
+    set -- $codes
+    n=$(wc -l < "$STUB_DIR/n.$path"); [ "$n" -gt $# ] && n=$#
+    code="${!n}"
     printf 'HTTP/2 %s \r\n' "$code"
-    [ "$code" = 429 ] && printf 'retry-after: 1\r\n'
+    [ "$code" = 429 ] && printf 'retry-after: 0\r\n'
     printf '\r\n%s' "$code" ;;
-  */api/v1/*) printf '%s' "${STUB_LIST:-401}" ;;
   */"${STUB_STALE:-none}") echo "<html>index</html>" ;;
   *) echo "body of ${url##*/}" ;;
 esac
@@ -56,9 +59,9 @@ chmod +x "$STUBS/docker" "$STUBS/curl"
 fails=0
 smoke() { # <accept|refuse> <text the output must hold> <description>; stub settings come from the environment
   local want="$1" text="$2" what="$3" got=refuse
-  rm -f "$WORK/looks" "$WORK/requests" "$WORK/names"
+  rm -f "$WORK/looks" "$WORK/requests" "$WORK/names" "$WORK"/n.*
   PATH="$STUBS:$PATH" STUB_DIR="$WORK" STUB_FILES="$FILES" IMAGE_TAG=new APP_DIR="$WORK" \
-    SMOKE_SETTLE_SECONDS=0 SMOKE_PAUSE_SECONDS=0 bash "$SCRIPT" > "$WORK/out" 2>&1 && got=accept
+    SMOKE_SETTLE_SECONDS=0 SMOKE_PAUSE_SECONDS=0 SMOKE_GIVE_UP_SECONDS="${GIVE_UP:-6}" bash "$SCRIPT" > "$WORK/out" 2>&1 && got=accept
   if [[ "$got" == "$want" ]] && grep -qF -- "$text" "$WORK/out"; then
     echo "ok   - $what"
   else
@@ -68,18 +71,23 @@ smoke() { # <accept|refuse> <text the output must hold> <description>; stub sett
 
 smoke accept "round 1" "a working release passes in the first round"
 STUB_LOGIN=500 smoke refuse "HTTP 500" "a login that answers 500"
-if [[ "$(sort -u "$WORK/names" | wc -l)" -eq 4 && "$(wc -l < "$WORK/names")" -eq 4 ]]; then
-  echo "ok   - four attempts, four user names (a name can be used up from outside)"
+STUB_LOGIN="500 429" smoke refuse "FAILED for new: login" "500, then rate limited for good: the 500 is not forgotten"
+if [[ "$(wc -l < "$WORK/names")" -gt 1 && "$(sort -u "$WORK/names" | wc -l)" -eq "$(wc -l < "$WORK/names")" ]]; then
+  echo "ok   - another user name for every attempt (a name can be used up from outside)"
 else
   echo "FAIL - user names: $(tr '\n' ' ' < "$WORK/names")"; fails=$((fails + 1))
 fi
 STUB_LOGIN=429 smoke accept "UNPROVEN: login (still" "a login limited for good does not roll back, but warns"
-STUB_LIMITED=2 smoke accept "SMOKE OK: new (round 3)" "a login limited for a while is retried"
-STUB_LIMITED=2 STUB_LOGIN=500 smoke refuse "HTTP 500" "a limit does not hide a login that then answers 500"
+STUB_LOGIN="429 429 401" smoke accept "SMOKE OK: new (round 3)" "a login limited for a while is retried"
+STUB_LOGIN="500 429 401" smoke accept "SMOKE OK: new (round 3)" "a login that failed and then works passes"
+STUB_LOGIN="429 500" smoke refuse "HTTP 500" "a limit does not hide a login that then answers 500"
 STUB_LOGIN=429 STUB_SICK=worker STUB_SICKNESS=restarting smoke refuse "worker is restarting" "a limited login does not excuse a dead worker"
-STUB_LIST=429 smoke accept "UNPROVEN: lists" "lists limited for good (a shop behind one address) do not roll back"
-STUB_LIST=502 smoke refuse "HTTP 502" "a list that answers 502"
-STUB_LIST=200 smoke refuse "HTTP 200" "a list that answers without a token"
+STUB_PRODUCTS=429 STUB_SALES=429 smoke accept "UNPROVEN: lists" "lists limited for good (a shop behind one address) do not roll back"
+STUB_PRODUCTS=429 smoke accept "UNPROVEN: lists" "one list right, the other limited for good: unproven, not broken"
+STUB_PRODUCTS=429 STUB_SALES=200 smoke refuse "sales without a token answered HTTP 200" "one list open to everyone while the other is limited"
+STUB_SALES="200 429" smoke refuse "FAILED for new: lists" "a list that was open once and is then limited"
+STUB_PRODUCTS=502 smoke refuse "HTTP 502" "a list that answers 502"
+STUB_PRODUCTS="502 502 401" smoke accept "round 3" "502 while the host is still starting"
 STUB_STALE=sqlite3.wasm smoke refuse "/sqlite3.wasm is not" "index.html served in place of a missing file"
 STUB_SICK=worker STUB_SICKNESS=restarting smoke refuse "worker is restarting" "a worker that waits to be restarted"
 STUB_SICK=worker STUB_SICKNESS=looping smoke refuse "worker did not stay up" "a worker that crashes between two looks"
