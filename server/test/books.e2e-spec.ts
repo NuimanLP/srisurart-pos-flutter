@@ -322,6 +322,14 @@ describe('the books (e2e)', () => {
       expect(await asApp((run) => checkBooks(run.manager))).toEqual([]);
     });
 
+    it('agrees with a tab that was overpaid on purpose', async () => {
+      const m = await mechanic();
+      await post('/sales', bill([line(await part(1), 1)], { paymentMethod: CREDIT, mechanicId: m }));
+      const paid = await post(`/mechanics/${m}/credit-payments`, { amount: '130.00', paymentMethod: CASH, allowOverpayment: true });
+      expect(paid.status).toBe(201);
+      expect(await asApp((run) => checkBooks(run.manager))).toEqual([]);
+    });
+
     it('sees one shop only', async () => {
       const other = 'abababab-8888-4888-8888-abababababab';
       await resetTenant(admin, other, { cache });

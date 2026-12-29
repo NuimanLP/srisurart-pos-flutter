@@ -70,9 +70,12 @@ mp AS (SELECT tenant_id, mechanic_id, sum(amount) AS paid FROM credit_payments G
 -- the owner was told: the tab stopped at 0 (review-items/credit-not-deducted.ts)
 mt AS (SELECT tenant_id, (details->>'mechanicId')::uuid AS mechanic_id, sum((details->>'notDeducted')::numeric) AS told
          FROM owner_review_items WHERE kind='credit_not_deducted' GROUP BY 1,2),
-mech AS (SELECT m.tenant_id, m.id, m.credit_balance, m.total_sales, COALESCE(mb.bal,0)-COALESCE(mp.paid,0)+COALESCE(mt.told,0) AS bal, COALESCE(mb.sales,0) AS sales
+-- the counter confirmed a payment above the tab, which stopped at 0 (credit-payments.service.ts)
+mo AS (SELECT tenant_id, entity_id AS mechanic_id, sum((after->>'amount')::numeric - (after->>'creditBalanceBefore')::numeric) AS over
+         FROM audit_log WHERE action='mechanic.credit_payment_overpayment' GROUP BY 1,2),
+mech AS (SELECT m.tenant_id, m.id, m.credit_balance, m.total_sales, COALESCE(mb.bal,0)-COALESCE(mp.paid,0)+COALESCE(mt.told,0)+COALESCE(mo.over,0) AS bal, COALESCE(mb.sales,0) AS sales
    FROM mechanics m LEFT JOIN mb ON mb.tenant_id=m.tenant_id AND mb.mechanic_id=m.id LEFT JOIN mp ON mp.tenant_id=m.tenant_id AND mp.mechanic_id=m.id
-   LEFT JOIN mt ON mt.tenant_id=m.tenant_id AND mt.mechanic_id=m.id),
+   LEFT JOIN mt ON mt.tenant_id=m.tenant_id AND mt.mechanic_id=m.id LEFT JOIN mo ON mo.tenant_id=m.tenant_id AND mo.mechanic_id=m.id),
 cust AS (SELECT c.tenant_id, c.id, c.points, c.total_spend,
    COALESCE(sum(s.total - s.refunded) FILTER (WHERE NOT s.manual_void),0) AS spend,
    COALESCE(sum(s.points_granted - CASE WHEN s.total>0 THEN floor(s.points_granted*least(s.refunded,s.total)/s.total) ELSE 0 END)
