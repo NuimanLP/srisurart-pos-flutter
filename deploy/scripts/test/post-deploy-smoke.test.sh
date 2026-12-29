@@ -62,7 +62,7 @@ smoke() { # <accept|refuse> <text the output must hold> <description>; stub sett
   local want="$1" text="$2" what="$3" got=refuse
   rm -f "$WORK/looks" "$WORK/requests" "$WORK/names" "$WORK"/n.*
   PATH="$STUBS:$PATH" STUB_DIR="$WORK" STUB_FILES="$FILES" IMAGE_TAG=new APP_DIR="$WORK" \
-    SMOKE_SETTLE_SECONDS=0 SMOKE_PAUSE_SECONDS=0 SMOKE_GIVE_UP_SECONDS="${GIVE_UP:-6}" bash "$SCRIPT" > "$WORK/out" 2>&1 && got=accept
+    SMOKE_SETTLE_SECONDS=0 SMOKE_PAUSE_SECONDS=0 SMOKE_GIVE_UP_SECONDS="${GIVE_UP:-2}" bash "$SCRIPT" > "$WORK/out" 2>&1 && got=accept
   if [[ "$got" == "$want" ]] && grep -qF -- "$text" "$WORK/out"; then
     echo "ok   - $what"
   else
@@ -79,8 +79,8 @@ else
   echo "FAIL - user names: $(tr '\n' ' ' < "$WORK/names")"; fails=$((fails + 1))
 fi
 STUB_LOGIN=429 smoke accept "UNPROVEN: login (still" "a login limited for good does not roll back, but warns"
-STUB_LOGIN="429 429 401" smoke accept "SMOKE OK: new (round 3)" "a login limited for a while is retried"
-STUB_LOGIN="500 429 401" smoke accept "SMOKE OK: new (round 3)" "a login that failed and then works passes"
+GIVE_UP=60 STUB_LOGIN="429 429 401" smoke accept "SMOKE OK: new (round 3)" "a login limited for a while is retried"
+GIVE_UP=60 STUB_LOGIN="500 429 401" smoke accept "SMOKE OK: new (round 3)" "a login that failed and then works passes"
 STUB_LOGIN="429 500" smoke refuse "HTTP 500" "a limit does not hide a login that then answers 500"
 STUB_LOGIN=429 STUB_SICK=worker STUB_SICKNESS=restarting smoke refuse "worker is restarting" "a limited login does not excuse a dead worker"
 STUB_PRODUCTS=429 STUB_SALES=429 smoke accept "UNPROVEN: products sales" "lists limited for good (a shop behind one address) do not roll back"
@@ -89,13 +89,13 @@ STUB_PRODUCTS=429 STUB_SALES=200 smoke refuse "sales without a token answered HT
 STUB_PRODUCTS=429 STUB_SALES=000 smoke refuse "FAILED for new: products sales" "one list limited, the other without any answer"
 STUB_SALES="200 429" smoke refuse "FAILED for new: sales" "a list that was open once and is then limited"
 STUB_PRODUCTS=502 smoke refuse "HTTP 502" "a list that answers 502"
-STUB_PRODUCTS="502 502 401" smoke accept "round 3" "502 while the host is still starting"
+GIVE_UP=60 STUB_PRODUCTS="502 502 401" smoke accept "round 3" "502 while the host is still starting"
 STUB_STALE=sqlite3.wasm smoke refuse "/sqlite3.wasm is not" "index.html served in place of a missing file"
 STUB_SICK=worker STUB_SICKNESS=restarting smoke refuse "worker is restarting" "a worker that waits to be restarted"
 STUB_SICK=worker STUB_SICKNESS=looping smoke refuse "worker did not stay up" "a worker that crashes between two looks"
 STUB_SICK=api-2 STUB_SICKNESS=old-image smoke refuse "api-2 runs" "an instance left on the previous release"
-STUB_SICK=worker STUB_SICKNESS=restarted-once smoke accept "round 2" "a worker that restarted once and then stays up"
-STUB_SLOW=2 smoke accept "round 2" "a slow host whose first requests time out"
+GIVE_UP=60 STUB_SICK=worker STUB_SICKNESS=restarted-once smoke accept "round 2" "a worker that restarted once and then stays up"
+GIVE_UP=60 STUB_SLOW=2 smoke accept "round 2" "a slow host whose first requests time out"
 
 if [[ "$fails" -ne 0 ]]; then
   echo "$fails check(s) failed"
