@@ -1323,6 +1323,14 @@ describe('POST /returns (e2e)', () => {
       'คืนเกินจำนวนที่ขาย:\nOil Filter: คืนได้อีก 1 แต่ขอคืน 2',
     );
     expect(await returnCount()).toBe(0);
+
+    // The same over two credit notes: the dearer piece comes back once.
+    const dearer = credit(testId('s_bucket'), [
+      { productId: testId('p1'), name: 'Oil Filter', qty: 1, price: '85.00' },
+    ]);
+    expect((await post(dearer)).status).toBe(201);
+    expect((await post(dearer)).body.error.code).toBe('OVER_REFUND');
+    expect(await returnCount()).toBe(1);
   });
 
   it('restores a soft-deleted product, exactly as the void does', async () => {

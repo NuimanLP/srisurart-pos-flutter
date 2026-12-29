@@ -154,30 +154,40 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
     expect(pk.get('platform_admins')).toEqual(['id']);
   });
 
-  it('RLS is enabled and forced on every tenant-scoped table, with one policy each — import_jobs gets none', async () => {
+  // The tables come from the catalogue, not from the lists above: a migration that adds one
+  // without RLS, or with a policy that does not compare the tenant, fails here by itself.
+  it('every table but the global ones and import_jobs has forced RLS and one policy on app.tenant_id', async () => {
     const r = await owner.query<{
-      relname: string;
+      name: string;
       rls: boolean;
       forced: boolean;
-      policies: number;
+      policies: { command: string; using: string | null; check: string | null }[] | null;
     }>(
-      `SELECT c.relname, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
-              (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid)::int AS policies
+      `SELECT c.relname AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+              (SELECT json_agg(json_build_object(
+                        'command', p.polcmd,
+                        'using', pg_get_expr(p.polqual, p.polrelid),
+                        'check', pg_get_expr(p.polwithcheck, p.polrelid)))
+                 FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
          FROM pg_class c
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`,
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'm', 'v')`,
     );
-    const byName = new Map(r.rows.map((x) => [x.relname, x]));
-    for (const t of TENANT_SCOPED_TABLES) {
-      expect(byName.get(t), t).toMatchObject({
+    // No tenant_id column, or (#239) only ever touched through ADMIN_DATA_SOURCE.
+    const without = ['migrations', 'platform_admins', 'tenants', IMPORT_JOBS_TABLE];
+    const open = r.rows.filter((t) => !t.rls && !t.forced && t.policies === null);
+    expect(open.map((t) => t.name).sort()).toEqual(without.sort());
+
+    const tenantOnly = /^\(tenant_id = \(?(NULLIF\()?current_setting\('app\.tenant_id'::text, true\)(, ''::text\)\))?::uuid\)$/;
+    for (const t of r.rows.filter((row) => !without.includes(row.name))) {
+      expect(t, t.name).toEqual({
+        name: t.name,
         rls: true,
         forced: true,
-        policies: 1,
+        policies: [
+          { command: '*', using: expect.stringMatching(tenantOnly), check: expect.stringMatching(tenantOnly) },
+        ],
       });
     }
-    expect(byName.get('tenants')).toMatchObject({ rls: false, policies: 0 });
-    // #239: no RLS at all — only ADMIN_DATA_SOURCE (which bypasses RLS regardless) ever
-    // touches this table, so a policy would guard nothing real.
-    expect(byName.get(IMPORT_JOBS_TABLE)).toMatchObject({ rls: false, forced: false, policies: 0 });
   });
 
   it(`${APP_ROLE} is neither superuser, BYPASSRLS, nor the owner of any table`, async () => {

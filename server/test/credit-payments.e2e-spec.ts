@@ -442,14 +442,14 @@ describe('POST /mechanics/:id/credit-payments (e2e)', () => {
 
   it('a client id that names a different payment is refused', async () => {
     await pay({ id: testId('cp-client-2'), amount: '500.00', paymentMethod: 'เงินสด' });
-    const clash = await pay({
-      id: testId('cp-client-2'),
-      amount: '700.00',
-      paymentMethod: 'เงินสด',
-    });
-
-    expect(clash.status).toBe(409);
-    expect(clash.body.error.code).toBe('CREDIT_PAYMENT_ID_REUSED');
+    for (const other of [
+      { amount: '700.00', paymentMethod: 'เงินสด' },
+      { amount: '500.00', paymentMethod: 'โอน/QR' },
+    ]) {
+      const clash = await pay({ id: testId('cp-client-2'), ...other });
+      expect(clash.status).toBe(409);
+      expect(clash.body.error.code).toBe('CREDIT_PAYMENT_ID_REUSED');
+    }
     expect(await paymentRows()).toHaveLength(1);
     expect(await balanceOf()).toBe('2500.00');
   });
