@@ -12,7 +12,7 @@ enum ChipTone { plain, low, out }
 
 /// A 48 px button on the page: a filter, a screen of the place, a menu.
 /// Navy when [selected], else white; [tone] is for the low and out-of-stock
-/// filters only.
+/// filters only. Without [onTap] and not selected it is off: grey.
 ///
 ///   PageChip(selected: _all, onTap: _showAll, child: Text('ทั้งหมด 1,248'))
 ///   PageChip(onTap: _menu, trailing: Icons.expand_more, child: Text('งานสต็อก'))
@@ -47,7 +47,10 @@ class PageChip extends StatelessWidget {
         : selected
         ? (scheme.primary, scheme.onPrimary)
         : switch (tone) {
-            ChipTone.plain => (scheme.surface, scheme.onSurface),
+            ChipTone.plain => (
+              scheme.surface,
+              onTap == null ? scheme.outline : scheme.onSurface,
+            ),
             ChipTone.low => (AppColors.low, AppColors.onLow),
             ChipTone.out => (
               scheme.surface,

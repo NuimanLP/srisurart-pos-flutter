@@ -75,7 +75,7 @@ const List<NavPlace> navPlaces = [
   // Opens on ช่าง: only mechanics can owe the shop money.
   // agent ร่าง — owner approval
   NavPlace(Icons.people_outlined, 'ลูกค้า·ช่าง', [
-    NavScreen(AppRoutes.mechanics, 'ช่าง'),
+    NavScreen(AppRoutes.mechanics, 'ช่าง', ownControls: true),
     NavScreen(AppRoutes.customers, 'ลูกค้า'),
   ]),
   // agent ร่าง — owner approval

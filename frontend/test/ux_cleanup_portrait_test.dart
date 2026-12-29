@@ -65,7 +65,7 @@ void main() {
     tester,
   ) async {
     await _pump(tester, const MechanicsScreen());
-    final phone = find.text('081-555-1111');
+    final phone = find.textContaining('081-555-1111');
     expect(phone, findsOneWidget);
     expect(tester.getSize(phone).height, lessThan(26));
   });
@@ -87,7 +87,7 @@ void main() {
           ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byIcon(Icons.warning_amber_rounded), findsWidgets);
+    expect(find.text('เกินวงเงิน'), findsWidgets);
   });
 
   // iPad landscape, 1.25x text, both banners up and the keyboard open leaves
