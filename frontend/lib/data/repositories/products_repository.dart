@@ -352,11 +352,11 @@ class ProductsRepository {
   /// (02_API_SCREENS.md §3.2.1). Never on the Drift build.
   Future<bool> isAiSuggestionEnabled() async => false;
 
-  /// Reads a product photo ([jpeg], already shrunk) into a proposal; writes
-  /// nothing. API build only — callers gate on [isAiSuggestionEnabled].
-  /// Completing [abort] cancels the request.
-  Future<AiProductSuggestion> suggestFromPhoto(
-    Uint8List jpeg, {
+  /// Reads the photos of one product ([jpegs]: 1 to 4, already shrunk, the
+  /// main one first) into a proposal; writes nothing. API build only — callers
+  /// gate on [isAiSuggestionEnabled]. Completing [abort] cancels the request.
+  Future<AiProductSuggestion> suggestFromPhotos(
+    List<Uint8List> jpegs, {
     Future<void>? abort,
   }) => throw UnsupportedError('AI suggestions need the server');
 

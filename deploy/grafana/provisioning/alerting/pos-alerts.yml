@@ -328,6 +328,198 @@ groups:
         annotations:
           summary: 'No green nightly backup in the last 26 hours — read /opt/pos/backups/backup-cron.log.'
 
+      # pos_backup_rows (backup-db.sh) is counted in the dump file itself: a backup of an empty database is
+      # a valid file, uploaded and on time, and "backup stale" stays quiet.
+      - uid: pos-backup-no-shop
+        title: Backup without a shop
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                min(pos_backup_rows{table="tenants"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: lt, params: [1] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: 'The last database dump holds no shop. Do not delete older backups; check the database now.'
+
+      # Against the most rows of the last 7 days (Prometheus keeps no more). Small tables are left out: one
+      # deleted product of three is not a loss.
+      - uid: pos-backup-rows-dropped
+        title: Backup lost rows
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max by (table) (pos_backup_rows)
+                / (max by (table) (max_over_time(pos_backup_rows[7d])) > 50)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: lt, params: [0.9] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: 'The last database dump holds over 10% fewer {{ $labels.table }} than a dump of the last 7 days.'
+
+      # The Pi 5 data disk's USB bridge hides its write cache; without pi-durability.sh (a new or swapped
+      # disk) Linux sends no flush and a power cut loses bills the till showed as saved.
+      - uid: pos-disk-no-flush
+        title: Disk is written but never flushed
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                sum by (device) (increase(node_disk_writes_completed_total{device=~"sd[a-z]+"}[1h]))
+                and on (device) (increase(node_disk_flush_requests_total{device=~"sd[a-z]+"}[1h]) == 0)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [100] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: 'Disk {{ $labels.device }} was written but never told to flush for an hour — a power cut can lose saved bills. Run pi-durability.sh status.'
+
+      - uid: pos-filesystem-readonly
+        title: Filesystem is read-only
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max by (mountpoint) (node_filesystem_readonly{mountpoint=~"/|/srv/pos-data"})
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: 'Filesystem {{ $labels.mountpoint }} is read-only — the disk reported errors and nothing can be saved.'
+
+      # pos_disk_* : disk-health.sh, hourly, only on a host with /srv/pos-data.
+      - uid: pos-disk-failing
+        title: Data disk is failing
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max(pos_disk_bad_sectors) > 0 or max(pos_disk_health_passed == bool 0)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: 'SMART reports bad sectors, a failed self-assessment or no answer from the data disk — check the backup and replace the disk.'
+
+      - uid: pos-disk-hot
+        title: Data disk is hot
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max(pos_disk_temperature_celsius)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [55] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: 'The data disk has been above 55 °C for 30 minutes.'
+
+      # The Pi 5 slows itself down at 80-85 °C.
+      - uid: pos-cpu-hot
+        title: CPU is hot
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: Prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                max(node_thermal_zone_temp)
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions: [{ evaluator: { type: gt, params: [80] } }]
+        noDataState: OK
+        execErrState: Alerting
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 'The CPU has been above 80 °C for 10 minutes — check the fan and the case.'
+
       # The nightly books check (worker `books.check`, 04:30 and at every worker start). It fires on a
       # CHANGE, for a day: a shop with imported history always has differences its bills do not explain.
       - uid: pos-books-changed

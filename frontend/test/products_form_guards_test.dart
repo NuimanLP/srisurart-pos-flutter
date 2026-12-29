@@ -1,6 +1,7 @@
 // Add-product form guards (UX overhaul stage A, 2026-12-25): no preselected
 // category, one question for a ฿0 price / 0 stock, no margin without a cost.
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -355,6 +356,24 @@ void main() {
     await _tap(tester, _save);
     expect(_ask, findsNothing);
     expect((await saved(db, 'EDIT-1'))!.brand, 'NGK');
+  });
+
+  formTest('edit: only what was changed is written, a newer cost stays', (
+    tester,
+    db,
+  ) async {
+    await openEdit(tester, db, category: 'เบรก', price: 200);
+    // While the form is open a purchase order moves the average cost, and
+    // another till changes the price.
+    await (db.update(db.products)..where((t) => t.partNo.equals('EDIT-1')))
+        .write(const ProductsCompanion(cost: Value(130), price: Value(250)));
+    await _type(tester, 'ชื่อ (TH)', 'ชื่อใหม่');
+    await _tap(tester, _save);
+
+    final row = (await saved(db, 'EDIT-1'))!;
+    expect(row.nameTH, 'ชื่อใหม่');
+    expect(row.cost, 130);
+    expect(row.price, 250);
   });
 
   formTest('the price calculator gives no verdict without a cost', (
