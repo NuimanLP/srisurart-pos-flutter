@@ -17,7 +17,7 @@
 # 🔴 Destroys /opt/pos and every srisurart-pos volume of the machine it runs on. It refuses to start
 # unless REHEARSAL_THROWAWAY_HOST=yes and neither exists yet.
 #
-# Needs: root, docker + compose, ansible-core, git, curl, openssl, python3, port 80/443 free, and the
+# Needs: root, systemd, docker + compose, ansible-core, git, curl, jq, openssl, python3, 127.0.0.1:80/443 free, and the
 # full git history. SERVER_IMAGE = an image built from this checkout (built here when unset).
 set -euo pipefail
 
@@ -84,6 +84,13 @@ DOCKERFILE
 
 # ── the host, as provision.yml and setup-mob04-runner.sh leave it ─────────────────────────────────
 step "host"
+# Some GitHub runners have a proxy of their own on 127.0.0.2:443, and "443:443" asks for port 443 of every
+# address: nginx could not start (seen 2026-12-29). So on this machine "every address" is 127.0.0.1.
+[[ ! -e /etc/docker/daemon.json ]] || cp /etc/docker/daemon.json "$WORK/daemon.json"
+[[ -s "$WORK/daemon.json" ]] || echo '{}' > "$WORK/daemon.json"
+jq '."default-network-opts".bridge."com.docker.network.bridge.host_binding_ipv4" = "127.0.0.1"' \
+  "$WORK/daemon.json" > /etc/docker/daemon.json
+systemctl restart docker
 getent group docker >/dev/null || groupadd docker
 id deploy >/dev/null 2>&1 || useradd --create-home --shell /bin/bash deploy
 usermod -aG docker deploy
@@ -130,16 +137,9 @@ pos_deploy() { # <auto|manual> <sha> [VAR=value ...]; the log is $WORK/deploy.lo
 must_deploy() {
   local rc=0
   pos_deploy "$@" || rc=$?
-  # Seen once in about a dozen runs (2026-12-29): port 443 of a fresh runner was taken before our first nginx
-  # started. That is the machine, not the release, so only this message gets a second try; a release
-  # that binds a port twice fails that one too.
   if [[ "$rc" != 0 ]] && grep -q 'address already in use' "$WORK/deploy.log"; then
-    echo "::warning::a port of this machine is taken, trying once more. Who has it:"
+    echo "who has the port:"
     ss -ltnp '( sport = :80 or sport = :443 )'
-    docker ps -a --format '{{.Names}} {{.Status}} {{.Ports}}'
-    sleep 30
-    rc=0
-    pos_deploy "$@" || rc=$?
   fi
   [[ "$rc" == 0 ]] || { tail -n 80 "$WORK/deploy.log"; die "deploying $2 failed"; }
   [[ "$(cat "$APP/.current_sha")" == "$2" ]] || { tail -n 80 "$WORK/deploy.log"; die ".current_sha is not $2"; }
