@@ -22,6 +22,11 @@ class CartLine {
   final double cost;
   final int qty;
 
+  /// Put on the bill from this device's products, before the server had said
+  /// what they cost now. Not a line of a quote or a parked bill: its price is
+  /// agreed.
+  final bool unchecked;
+
   const CartLine({
     required this.productId,
     this.partNo,
@@ -31,6 +36,7 @@ class CartLine {
     required this.originalPrice,
     required this.cost,
     required this.qty,
+    this.unchecked = false,
   });
 
   CartLine copyWith({double? price, int? qty}) => CartLine(
@@ -42,13 +48,14 @@ class CartLine {
     originalPrice: originalPrice,
     cost: cost,
     qty: qty ?? this.qty,
+    unchecked: unchecked,
   );
 
   bool get overridden => price != originalPrice;
 }
 
 /// The rest of an open bill, which lives in the checkout screen: kept here
-/// while the counter goes to the cash drawer and back, or while it is saved.
+/// while the counter looks at another screen, or while it is saved.
 class CheckoutDraft {
   final CustomerRow? customer;
   final MechanicRow? mechanic;
@@ -95,6 +102,26 @@ class CartCubit extends Cubit<List<CartLine>> {
   CheckoutDraft? _draft;
 
   void keepDraft(CheckoutDraft draft) => _draft = draft;
+
+  /// What the open sell screen holds of this bill. It is asked for when that
+  /// screen goes, so the bill is whole again wherever the counter went.
+  CheckoutDraft Function()? _screen;
+
+  /// A sell screen opens: what the last one kept, or holds still (a page that
+  /// is left stays for the time of its animation).
+  CheckoutDraft? openScreen(CheckoutDraft Function() holds) {
+    final draft = takeDraft() ?? _screen?.call();
+    _screen = holds;
+    return draft;
+  }
+
+  /// The screen that [holds] the bill goes. Nothing is kept when another one has
+  /// taken over, or the till was handed over ([signedOut]).
+  void closeScreen(CheckoutDraft Function() holds) {
+    if (_screen != holds) return;
+    _screen = null;
+    if (!saving) _draft = holds();
+  }
 
   /// The kept draft, once; while [saving] as often as a screen opens.
   CheckoutDraft? takeDraft() {
@@ -168,6 +195,7 @@ class CartCubit extends Cubit<List<CartLine>> {
   void signedOut() {
     heldScans.clear();
     if (saveNote?.sold ?? false) saveNote = null;
+    _screen = null;
     clear();
   }
 
@@ -178,26 +206,28 @@ class CartCubit extends Cubit<List<CartLine>> {
     emit(lines);
   }
 
-  void _change(List<CartLine> lines) {
+  /// The same bill with other [lines].
+  void changeLines(List<CartLine> lines) {
     unclear = null;
     emit(lines);
   }
 
   /// Add one unit of [p]. Returns an error string when it would exceed stock,
-  /// else null (mirrors JS addToCart's stock-cap warning).
-  String? add(ProductRow p) {
+  /// else null (mirrors JS addToCart's stock-cap warning). A new line is
+  /// [CartLine.unchecked] when told so; one that is there stays what it is.
+  String? add(ProductRow p, {bool unchecked = false}) {
     final existing = state.where((i) => i.productId == p.id).firstOrNull;
     final newQty = (existing?.qty ?? 0) + 1;
     if (newQty > p.stock) {
       return 'สต็อก "${p.name}" เหลือเพียง ${p.stock} ชิ้น';
     }
     if (existing != null) {
-      _change([
+      changeLines([
         for (final i in state)
           i.productId == p.id ? i.copyWith(qty: newQty) : i,
       ]);
     } else {
-      _change([
+      changeLines([
         ...state,
         CartLine(
           productId: p.id,
@@ -208,6 +238,7 @@ class CartCubit extends Cubit<List<CartLine>> {
           originalPrice: p.price,
           cost: p.cost,
           qty: 1,
+          unchecked: unchecked,
         ),
       ]);
     }
@@ -217,13 +248,13 @@ class CartCubit extends Cubit<List<CartLine>> {
   /// Set qty; qty<=0 removes the line. Returns an error when over stock.
   String? setQty(String productId, int qty, ProductRow? product) {
     if (qty <= 0) {
-      _change(state.where((i) => i.productId != productId).toList());
+      changeLines(state.where((i) => i.productId != productId).toList());
       return null;
     }
     if (product != null && qty > product.stock) {
       return 'สต็อก "${product.name}" เหลือเพียง ${product.stock} ชิ้น';
     }
-    _change([
+    changeLines([
       for (final i in state)
         i.productId == productId ? i.copyWith(qty: qty) : i,
     ]);
@@ -237,7 +268,7 @@ class CartCubit extends Cubit<List<CartLine>> {
     if (newPrice < item.cost) {
       return 'ราคา ฿$newPrice ต่ำกว่าทุน ฿${item.cost} — ห้ามขายต่ำกว่าทุน';
     }
-    _change([
+    changeLines([
       for (final i in state)
         i.productId == productId ? i.copyWith(price: newPrice) : i,
     ]);
@@ -245,7 +276,7 @@ class CartCubit extends Cubit<List<CartLine>> {
   }
 
   void resetPrice(String productId) {
-    _change([
+    changeLines([
       for (final i in state)
         i.productId == productId ? i.copyWith(price: i.originalPrice) : i,
     ]);

@@ -21,6 +21,7 @@ import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api/api_sales_repository.dart';
 import 'package:srisurart_pos/data/repositories/customers_repository.dart';
 import 'package:srisurart_pos/data/repositories/mechanics_repository.dart';
+import 'package:srisurart_pos/data/repositories/parked_repository.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/repositories/quotes_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
@@ -31,10 +32,12 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
+import 'package:srisurart_pos/presentation/widgets/page_controls.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 
 import 'support/checkout_actions.dart';
 import 'support/key_typing.dart';
+import 'support/real_fonts.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -162,7 +165,7 @@ void main() {
       cart.add(products.firstWhere((p) => p.stock > 0));
       await settle(tester);
       final total = baht(cart.subtotal);
-      expect(find.text('ชำระเงิน  $total'), findsOneWidget);
+      expect(find.text('ชำระเงิน $total'), findsOneWidget);
       await openPayment(tester);
       await tester.tap(find.byKey(const ValueKey('cash-exact')));
       await settle(tester);
@@ -224,7 +227,7 @@ void main() {
         await confirmPayment(tester);
         await Future<void>.delayed(const Duration(milliseconds: 200));
         await settle(tester);
-        await tester.tap(find.text(api ? 'ไว้ทีหลัง' : 'ปิด'));
+        await tester.tap(find.text(api ? 'ไว้ทีหลัง' : 'บิลต่อไป'));
         await settle(tester);
         expect(tester.takeException(), isNull);
         // Put off, the unclear bill waits behind its banner, not in the cart.
@@ -233,7 +236,7 @@ void main() {
           find.byKey(const Key('unclear-sale-banner')),
           api ? findsOneWidget : findsNothing,
         );
-        expect(find.byKey(Key('pos-card-image-${p.id}')), findsOneWidget);
+        expect(find.byKey(Key('pos-card-${p.id}')), findsOneWidget);
       });
     });
   }
@@ -425,6 +428,7 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, customer.nameTH).first);
       await settle(tester);
       await pickBillMechanic(tester, mechanic.nameTH!);
+      await openBillDiscount(tester);
       await tester.tap(find.text('%'));
       await settle(tester);
       await tester.enterText(find.widgetWithText(TextField, '0'), '10');
@@ -497,11 +501,63 @@ void main() {
           await settle(tester);
           expect(tester.takeException(), isNull);
           expect(find.text('ไปหน้าสั่งซื้อ'), findsOneWidget);
-          await tester.tap(find.text('ย่อ'));
+          await tester.tap(find.widgetWithText(TextButton, 'ปิด').last);
           await settle(tester);
           expect(tester.takeException(), isNull);
           expect(find.text('ดูรายการ'), findsOneWidget);
           expect(lowStockShownThisSession, isFalse);
+        },
+      );
+    });
+  }
+
+  // Owner 2026-12-29: a parked bill is a customer's goods.
+  for (final size in const [landscape, Size(390, 844)]) {
+    testWidgets('${size.width.toInt()} px: the number of parked bills is in '
+        'sight with goods on the bill, and a tap lists them', (tester) async {
+      await run(
+        tester,
+        size: size,
+        setup: (db) async {
+          await ParkedRepository(db).parkSale(const ParkedInput(items: []));
+          await ParkedRepository(db).parkSale(const ParkedInput(items: []));
+        },
+        (db, cart, products) async {
+          cart.add(products.firstWhere((p) => p.stock > 0));
+          await settle(tester);
+          if (size.width < 600) {
+            expect(find.textContaining('พัก 2').hitTestable(), findsOneWidget);
+          }
+          await openBillTab(tester);
+          expect(find.text('บิลที่พัก (2)').hitTestable(), findsOneWidget);
+          await tester.tap(find.byKey(const Key('parked-open')));
+          await settle(tester);
+          expect(find.byType(AlertDialog), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    });
+
+    testWidgets('${size.width.toInt()} px: ค้นหารุ่น stays in sight beside 12 '
+        'categories, the last of which can be scrolled to', (tester) async {
+      await tester.runAsync(loadRealFonts);
+      await run(
+        tester,
+        size: size,
+        setup: (db) => db.batch(
+          (b) => b.insertAll(db.categories, [
+            for (var i = 1; i <= 12; i++)
+              CategoriesCompanion.insert(name: 'หมวด $i', position: 100 + i),
+          ]),
+        ),
+        (db, cart, products) async {
+          final vehicles = find.byKey(const Key('checkout-vehicle-search'));
+          expect(vehicles.hitTestable(), findsOneWidget);
+          final last = find.widgetWithText(PageChip, 'หมวด 12');
+          await tester.ensureVisible(last);
+          await settle(tester);
+          expect(last.hitTestable(), findsOneWidget);
+          expect(vehicles.hitTestable(), findsOneWidget);
         },
       );
     });

@@ -54,6 +54,7 @@ import 'package:srisurart_pos/presentation/widgets/font_scale_controller.dart';
 import 'package:srisurart_pos/presentation/widgets/theme_controller.dart';
 
 import 'support/fake_sync_facade.dart';
+import 'support/stock_tasks.dart';
 
 class _NoStorage implements TokenStorage {
   @override
@@ -222,10 +223,9 @@ void main() {
     }
   });
 
-  Finder menuItem(String label) => find.descendant(
-    of: find.byType(NavigationRail),
-    matching: find.text(label),
-  );
+  final rail = find.byKey(const Key('app-shell-rail'));
+  Finder menuItem(String label) =>
+      find.descendant(of: rail, matching: find.text(label));
   OutboxOpView refused(String id) => OutboxOpView(
     opId: id,
     type: 'sale.create',
@@ -249,7 +249,6 @@ void main() {
       '$label: five places + ตั้งค่า apart, no scrolling, big enough',
       (tester) async {
         await withApp(tester, size, () async {
-          final rail = find.byType(NavigationRail);
           final labels = tester
               .widgetList<Text>(
                 find.descendant(of: rail, matching: find.byType(Text)),
@@ -257,7 +256,8 @@ void main() {
               .map((t) => t.data)
               .toList();
           expect(labels, [
-            'ขาย', 'บิล', 'สินค้า', 'ลูกค้า·ช่าง', 'ร้านวันนี้', 'ตั้งค่า', //
+            'ขาย', 'บิล', 'สินค้า', 'ลูกค้า·ช่าง', 'ร้านวันนี้', //
+            'ออนไลน์', 'ตั้งค่า',
           ]);
 
           final scroll = tester.state<ScrollableState>(
@@ -308,8 +308,16 @@ void main() {
         );
         await settle(tester);
         await tapAndSettle(tester, menuItem(place));
-        if (find.byType(screen).evaluate().isEmpty) {
-          final button = segment(path);
+        if (path == AppRoutes.purchaseOrders) {
+          await tapStockTask(
+            tester,
+            find.byKey(const Key('products-purchase-orders')),
+          );
+          await settle(tester);
+        } else if (find.byType(screen).evaluate().isEmpty) {
+          final button = path == AppRoutes.vehicleSearch
+              ? find.byKey(const Key('checkout-vehicle-search'))
+              : segment(path);
           expect(
             tester.getSize(button).height,
             greaterThanOrEqualTo(48),
@@ -325,11 +333,18 @@ void main() {
         }
         expect(find.byType(screen), findsOneWidget, reason: path);
         // The menu still says which place this is.
-        final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
-        final selected = rail.selectedIndex == null
-            ? 'ตั้งค่า'
-            : (rail.destinations[rail.selectedIndex!].label as Text).data;
-        expect(selected, place, reason: path);
+        final selected = find.descendant(
+          of: rail,
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && (w.properties.selected ?? false),
+          ),
+        );
+        expect(selected, findsOneWidget, reason: path);
+        expect(
+          find.descendant(of: selected, matching: find.text(place)),
+          findsOneWidget,
+          reason: path,
+        );
       }
       expect(tester.takeException(), isNull);
     });
@@ -368,6 +383,20 @@ void main() {
             ?.supplier,
         'ร้านทดสอบ',
       );
+    });
+  });
+
+  // The page is on its way out when its first data comes, and only then builds
+  // its controls. GoRouterState.of never returned there: the app froze.
+  testWidgets('any screen can be left before it has loaded', (tester) async {
+    await withApp(tester, _landscape, () async {
+      for (final (path, _, _) in _screens) {
+        goTo(tester, path);
+        await tester.pump();
+        goTo(tester, AppRoutes.checkout);
+        await settle(tester);
+        expect(find.byType(CheckoutScreen), findsOneWidget, reason: path);
+      }
     });
   });
 
@@ -442,12 +471,12 @@ void main() {
             matching: find.text('2'),
           ),
         );
-        expect(badgeIn(find.byType(NavigationRail)), findsNothing);
+        expect(badgeIn(rail), findsNothing);
         facade.emitNeedsOwner([
           for (final id in ['op_1', 'op_2']) refused(id),
         ]);
         await settle(tester);
-        expect(badgeIn(find.byType(NavigationRail)), findsOneWidget);
+        expect(badgeIn(rail), findsOneWidget);
 
         await tapAndSettle(tester, menuItem('ร้านวันนี้'));
         expect(badgeIn(segment(AppRoutes.ownerReview)), findsOneWidget);
@@ -505,7 +534,6 @@ void main() {
         signedIn: true,
         reviews: reviews,
         () async {
-          final rail = find.byType(NavigationRail);
           expect(count(rail, '3'), findsOneWidget);
           expect(asked, 1);
 
@@ -528,11 +556,21 @@ void main() {
     },
   );
 
-  // The iPad's on-screen keyboard, the largest text and both banners: a strip
-  // of its own overflowed ช่าง and คืนสินค้า, which fitted before stage D.
+  testWidgets('ค้นหารุ่น has no switcher over it but a way back', (tester) async {
+    await withApp(tester, const Size(390, 844), () async {
+      goTo(tester, AppRoutes.vehicleSearch);
+      await settle(tester);
+      expect(segment(AppRoutes.checkout), findsNothing);
+      await tapAndSettle(tester, find.byKey(const Key('place-back')));
+      expect(find.byType(CheckoutScreen), findsOneWidget);
+      expect(find.byKey(const Key('place-back')), findsNothing);
+    });
+  });
+
+  // The iPad's on-screen keyboard, the largest text and both banners.
   testWidgets(
-    'keyboard open: the switcher moves to the top bar, the page keeps '
-    'its room and what is typed',
+    'keyboard open on an iPad: the switcher stays, the page fits and keeps '
+    'what is typed',
     (tester) async {
       final reviews = ReviewItemsRepository(
         ApiClient(
@@ -548,7 +586,6 @@ void main() {
         () async {
           fontScale.emit(1.25);
           facade.emitNeedsOwner([refused('op_1')]);
-          final topBar = find.byKey(const Key('app-shell-top-bar'));
           for (final (path, keyboard) in const [
             (AppRoutes.mechanics, 380.0),
             (AppRoutes.returns, 325.0),
@@ -556,22 +593,15 @@ void main() {
             goTo(tester, path);
             await settle(tester);
             expect(tester.takeException(), isNull, reason: path);
-            final inTopBar = find.descendant(
-              of: topBar,
-              matching: segment(path),
-            );
-            expect(inTopBar, findsNothing, reason: path);
-
             await tester.enterText(find.byType(TextField).first, 'กข');
             tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
             await settle(tester);
             expect(tester.takeException(), isNull, reason: path);
-            expect(inTopBar, findsOneWidget, reason: path);
+            expect(segment(path).hitTestable(), findsOneWidget, reason: path);
             expect(find.text('กข'), findsOneWidget, reason: path);
 
             tester.view.viewInsets = FakeViewPadding.zero;
             await settle(tester);
-            expect(inTopBar, findsNothing, reason: path);
             expect(find.text('กข'), findsOneWidget, reason: path);
           }
         },
@@ -708,23 +738,27 @@ void main() {
       () async {
         final rows = await db.select(db.mechanics).get();
         await tapAndSettle(tester, menuItem('ลูกค้า·ช่าง'));
-        double y(int i) => tester.getTopLeft(find.text(rows[i].code).first).dy;
+        Finder row(int i) => find.textContaining(rows[i].code);
+        double y(int i) => tester.getTopLeft(row(i).first).dy;
         expect(find.byType(MechanicsScreen), findsOneWidget);
         expect(y(2), lessThan(y(1)));
-        expect(find.text(rows[0].code), findsNothing, reason: 'owes nothing');
+        expect(row(0), findsNothing, reason: 'owes nothing');
 
         final search = find.descendant(
           of: find.byType(MechanicsScreen),
           matching: find.byType(TextField),
         );
-        await tapAndSettle(tester, find.text('มียอดค้าง (2)'));
+        await tapAndSettle(tester, find.text('มียอดค้าง 2'));
         await tester.enterText(search, rows[0].code);
         await tester.pumpAndSettle();
-        expect(find.text(rows[0].code), findsWidgets);
+        expect(
+          find.descendant(of: find.byType(DataTable), matching: row(0)),
+          findsOneWidget,
+        );
         await tester.enterText(search, '');
         await tester.pumpAndSettle();
 
-        await tapAndSettle(tester, find.text('ทั้งหมด (${rows.length})'));
+        await tapAndSettle(tester, find.text('ทั้งหมด ${rows.length}'));
         expect(y(1), lessThan(y(0)));
       },
     );

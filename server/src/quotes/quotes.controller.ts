@@ -20,13 +20,14 @@ import { RequireDeviceRole } from '../common/decorators/device-role.decorator.js
 import { DeviceRoleForbiddenException } from '../common/device-role-forbidden.exception.js';
 import { TenantGuard } from '../common/guards/tenant.guard.js';
 import { ParseUuidPipe } from '../common/parse-uuid.pipe.js';
-import { currentRequestContext, onTransactionCommit } from '../common/request-context.js';
+import { currentRequestContext } from '../common/request-context.js';
 import { TenantService } from '../common/database/tenant.service.js';
 import { newUuid } from '../common/ids.js';
 import { Paginated, pageParams } from '../common/paginated.js';
 import { idempotencyParamsOf } from '../idempotency/idempotency.runner.js';
 import { IdempotencyService } from '../idempotency/idempotency.service.js';
 import { isoDate } from '../people/people.dto.js';
+import { enqueueAfterCommit } from '../queue/enqueue-after-commit.js';
 import {
   JOB_QUOTES_PURGE,
   QUEUE_MAINTENANCE,
@@ -117,23 +118,15 @@ export class QuotesController {
 
         const jobId = `quotes-purge:${tenantId}:${jobIdKey}`;
         // After commit, never inside the transaction (like the sale/return jobs): with
-        // redis-queue down `add()` does not return (`maxRetriesPerRequest: null`), and
-        // inside `runTx` it held this request's pool connection for as long. The `jobId`
-        // is ours, so the reply needs nothing back from Redis, and BullMQ still drops a
-        // second add under the same id. A failed add is logged by `runTx` ('post-commit
-        // hook failed'); the purge is maintenance and the next one catches up.
-        const queue = this.maintenanceQueue;
-        onTransactionCommit(async () => {
-          await queue.add(
-            JOB_QUOTES_PURGE,
-            {
-              tenantId,
-              correlationId,
-              olderThanDays,
-            } satisfies QuotesPurgeJobPayload,
-            { jobId },
-          );
-        });
+        // redis-queue down `add()` does not return, and inside `runTx` it held this
+        // request's pool connection for as long. The `jobId` is ours, so the reply needs
+        // nothing back from Redis; the purge is maintenance and the next one catches up.
+        enqueueAfterCommit(
+          this.maintenanceQueue,
+          JOB_QUOTES_PURGE,
+          { tenantId, correlationId, olderThanDays } satisfies QuotesPurgeJobPayload,
+          jobId,
+        );
 
         return {
           queued: true,

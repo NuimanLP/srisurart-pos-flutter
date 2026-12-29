@@ -20,8 +20,11 @@ import '../../core/utils/product_image.dart';
 import '../../domain/models/ai_product_suggestion.dart';
 import '../db/database.dart';
 import '../services/tenant_cache_guard.dart';
+import '../sync/outbox_ledger_refs.dart' show earlierStamp;
+import '../sync/outbox_product_refs.dart';
 import '../sync/single_pull.dart';
 import 'api/api_wire.dart';
+import 'api/reply_figures.dart';
 import 'movements_repository.dart';
 import 'products_repository.dart';
 
@@ -116,6 +119,19 @@ class ApiProductsRepository extends ProductsRepository {
 
   late final SinglePull _pull = SinglePull(db);
 
+  /// See [SinglePull.cutShort].
+  bool get pullCutShort => _pull.cutShort;
+
+  @override
+  bool get upToDate => _pull.whole;
+
+  @override
+  Stream<void> get caughtUp => _pull.caughtUp;
+
+  /// After a write whose reply had a figure that was left out ([ReplyFigures]):
+  /// the write is done, so a failure is ignored, as in every pull.
+  Future<void> _pullNow() => _pull.run(() => _pullPages(false, false), own: true);
+
   Future<void> _pullPages(bool forceFull, bool throwOnFailure) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
     final gen = db.cacheGeneration;
@@ -134,44 +150,16 @@ class ApiProductsRepository extends ProductsRepository {
           updatedSince = dt.subtract(const Duration(seconds: 30)).toIso8601String();
           afterId = null;
         } else {
-          updatedSince = '1970-01-01T00:00:00.000Z';
+          updatedSince = pullStart;
           afterId = null;
         }
       } else {
-        updatedSince = '1970-01-01T00:00:00.000Z';
+        updatedSince = pullStart;
         afterId = null;
       }
 
-      // Collect product IDs associated with active pending ops in outbox_ops.
-      // ADR-0010 §D3 / 08 §15: pull must NOT overwrite local stock of products with pending ops.
-      final pendingOps = await (db.select(db.outboxOps)
-            ..where((t) => t.status.isIn(const ['pending', 'stuck'])))
-          .get();
-      final pendingProductIds = <String>{};
-      for (final op in pendingOps) {
-        try {
-          final aggs = jsonDecode(op.aggregates);
-          if (aggs is List) {
-            for (final a in aggs) {
-              if (a is String && a.startsWith('product:')) {
-                pendingProductIds.add(a.substring('product:'.length));
-              }
-            }
-          }
-        } catch (_) {}
-        try {
-          final payload = jsonDecode(op.payload);
-          if (payload is Map && payload['items'] is List) {
-            for (final item in payload['items']) {
-              if (item is Map && item['productId'] != null) {
-                pendingProductIds.add(item['productId'].toString());
-              }
-            }
-          }
-        } catch (_) {}
-      }
-
       bool hasMore = true;
+      String? protectedFloor;
 
       while (hasMore) {
         final queryParams = <String, dynamic>{
@@ -180,47 +168,64 @@ class ApiProductsRepository extends ProductsRepository {
         };
         if (afterId != null) queryParams['afterId'] = afterId;
 
-        final res = await apiClient.getPaginated('/api/v1/products', queryParameters: queryParams);
+        final res = await _pull.page(
+          gen,
+          () => apiClient.getPaginated('/api/v1/products', queryParameters: queryParams),
+        );
         final items = res.data;
         final next = res.nextCursor;
         final pageCursor = next?['updatedSince'] as String?;
 
         if (items.isNotEmpty) {
-          final companions = <ProductsCompanion>[];
-          for (final item in items) {
-            if (item is Map) {
+          if (!await db.writeCacheIfCurrent(gen, () async {
+            // 08 §15: the stock of a product with an unsent op is this till's. The
+            // server's is not lost: the row stays as old as it was and the cursor
+            // before it, so the pull after that op reads it again. Asked with the
+            // page in hand, for ops come and go while it is on its way.
+            final guarded = await productIdsInOutbox(db);
+            final companions = <ProductsCompanion>[];
+            for (final item in items) {
+              if (item is! Map) continue;
               var comp = _productToCompanion(Map<String, dynamic>.from(item));
-              final prodId = comp.id.value;
-              if (pendingProductIds.contains(prodId)) {
-                final localProd = await (db.select(db.products)
-                      ..where((t) => t.id.equals(prodId)))
+              if (guarded.contains(comp.id.value)) {
+                final local = await (db.select(db.products)
+                      ..where((t) => t.id.equals(comp.id.value)))
                     .getSingleOrNull();
-                if (localProd != null) {
-                  // Protect local stock from being overwritten by server.
-                  comp = comp.copyWith(stock: Value(localProd.stock));
+                // Drift keeps whole seconds.
+                if (local != null &&
+                    comp.updatedAt.value?.copyWith(
+                          millisecond: 0,
+                          microsecond: 0,
+                        ) !=
+                        local.updatedAt) {
+                  protectedFloor = earlierStamp(
+                    protectedFloor,
+                    item['updatedAt'],
+                  );
                 }
+                comp = _ownStock(comp, local);
               }
               companions.add(comp);
             }
-          }
-
-          if (companions.isNotEmpty) {
-            if (!await db.writeCacheIfCurrent(gen, () async {
-              await db.batch((batch) {
-                for (final comp in companions) {
-                  batch.insert(
-                    db.products,
-                    comp,
-                    onConflict: DoUpdate((old) => comp),
-                  );
-                }
-              });
-              if (pageCursor != null) {
-                await savePullCursor(db, 'products', pageCursor);
+            await db.batch((batch) {
+              for (final comp in companions) {
+                batch.insert(
+                  db.products,
+                  comp,
+                  onConflict: DoUpdate((old) => comp),
+                );
               }
-            })) {
-              return;
+            });
+            if (pageCursor != null) {
+              await savePullCursor(
+                db,
+                'products',
+                earlierStamp(pageCursor, protectedFloor),
+                asked: updatedSince!,
+              );
             }
+          })) {
+            return;
           }
         }
 
@@ -231,8 +236,9 @@ class ApiProductsRepository extends ProductsRepository {
           afterId = next!['afterId'] as String?;
         }
       }
-    } catch (_) {
+    } catch (e) {
       // Network failure or degraded mode: gracefully ignore and rely on Drift cache
+      _pull.failed(gen, e);
       if (throwOnFailure) rethrow;
     }
   }
@@ -362,7 +368,11 @@ class ApiProductsRepository extends ProductsRepository {
     }
     if (res is Map) {
       final comp = _productToCompanion(Map<String, dynamic>.from(res));
-      await db.into(db.products).insertOnConflictUpdate(comp);
+      // One that is here came with a pull, after this answer was made.
+      await db.into(db.products).insert(
+            comp,
+            onConflict: DoNothing(target: [db.products.id]),
+          );
       final row = await (db.select(db.products)..where((t) => t.id.equals(comp.id.value))).getSingle();
       _pendingAdds.close(attempt);
       _addFateUnknown.remove(partKey);
@@ -370,6 +380,17 @@ class ApiProductsRepository extends ProductsRepository {
     }
     throw unreadableResponse();
   }
+
+  /// The server's row [comp] with the stock of [local], which counts an op that
+  /// is not sent yet. It stays as old as it was, so that the pull after that op
+  /// reads the server's.
+  ProductsCompanion _ownStock(ProductsCompanion comp, ProductRow? local) =>
+      local == null
+          ? comp
+          : comp.copyWith(
+              stock: Value(local.stock),
+              updatedAt: Value(local.updatedAt),
+            );
 
   @override
   Future<bool> update(String id, ProductsCompanion patch) async {
@@ -384,10 +405,19 @@ class ApiProductsRepository extends ProductsRepository {
     if (patch.minStock.present) body['minStock'] = patch.minStock.value;
     if (patch.compat.present) body['compat'] = patch.compat.value;
 
+    final figures = await ReplyFigures.before(db, products: [id]);
     final res = await rethrowCounterError(() => apiClient.patch('/api/v1/products/$id', body: body, headers: idempotencyKey()));
     if (res is Map) {
       final comp = _productToCompanion(Map<String, dynamic>.from(res));
-      await db.into(db.products).insertOnConflictUpdate(comp);
+      await db.transaction(() async {
+        if (!await figures.isNewest(id)) return;
+        final local = (await productIdsInOutbox(db)).contains(id)
+            ? await (db.select(db.products)..where((t) => t.id.equals(id)))
+                .getSingleOrNull()
+            : null;
+        await db.into(db.products).insertOnConflictUpdate(_ownStock(comp, local));
+      });
+      if (figures.withheld) await _pullNow();
       return true;
     }
     return true;
@@ -425,6 +455,8 @@ class ApiProductsRepository extends ProductsRepository {
     if (note != null) body['note'] = note;
 
     final attempt = _pendingAdjusts.of(jsonEncode([productId, delta, type, note]));
+    final figures = attempt.figures ??=
+        await ReplyFigures.before(db, products: [productId]);
     final Object? res;
     try {
       res = await apiClient.post(
@@ -451,11 +483,14 @@ class ApiProductsRepository extends ProductsRepository {
     final resMap = Map<String, dynamic>.from(res);
     final stockAfter = (resMap['stockAfter'] as num?)?.toInt() ?? (p.stock + delta);
     // Patch row directly without client clock stamping on updatedAt (ADR-0010 §5)
-    await (db.update(db.products)..where((t) => t.id.equals(productId))).write(
-      ProductsCompanion(
-        stock: Value(stockAfter),
-      ),
-    );
+    await db.transaction(() async {
+      if (!await figures.isNewest(productId)) return;
+      await (db.update(db.products)..where((t) => t.id.equals(productId))).write(
+        ProductsCompanion(
+          stock: Value(stockAfter),
+        ),
+      );
+    });
 
     final mv = resMap['movement'];
     if (mv is Map<String, dynamic>) {
@@ -473,6 +508,7 @@ class ApiProductsRepository extends ProductsRepository {
     }
     // Closed only after the local apply: if it throws, the next press replays.
     _pendingAdjusts.close(attempt);
+    if (figures.withheld) await _pullNow();
   }
 
   /// URLs for this shop's pictures: the tenant the local cache belongs to
@@ -525,27 +561,46 @@ class ApiProductsRepository extends ProductsRepository {
     }
   }
 
-  /// `POST /ai/product-suggestions` (02 §3.2.1). Writes nothing, so no
-  /// `Idempotency-Key`, no [PendingWrites], no outbox. Every failure is a Thai
-  /// [PosException]; a 5xx that is not the api's own (a proxy's HTML) and an
-  /// unreadable answer read as `AI_UNAVAILABLE`.
+  /// `POST /ai/product-suggestions` (02 §3.2.1): one photo as its raw bytes,
+  /// several as JSON. Writes nothing, so no `Idempotency-Key`, no
+  /// [PendingWrites], no outbox. Every failure is a Thai [PosException]; a 5xx
+  /// that is not the api's own (a proxy's HTML) and an unreadable answer read
+  /// as `AI_UNAVAILABLE`.
   @override
-  Future<AiProductSuggestion> suggestFromPhoto(
-    Uint8List jpeg, {
+  Future<AiProductSuggestion> suggestFromPhotos(
+    List<Uint8List> jpegs, {
     Future<void>? abort,
   }) async {
     PosException refused(String code) =>
         PosException(code, ServerErrorResolver.resolve(code));
+    Future<dynamic> send(List<int> body, String contentType) =>
+        apiClient.sendBytes(
+          'POST',
+          '/api/v1/ai/product-suggestions',
+          body,
+          contentType: contentType,
+          timeout: aiSuggestionTimeout,
+          abort: abort,
+        );
+    Future<dynamic> sendFirst() => send(jpegs.first, 'image/jpeg');
+    Future<dynamic> sendAll() async {
+      final body = utf8.encode(
+        jsonEncode({
+          'photos': [for (final jpeg in jpegs) base64Encode(jpeg)],
+        }),
+      );
+      try {
+        return await send(body, 'application/json');
+      } on ApiException catch (e) {
+        // A server that takes one raw photo only (or a body over its limit).
+        if (const {400, 413, 415}.contains(e.statusCode)) return sendFirst();
+        rethrow;
+      }
+    }
+
     final Object? res;
     try {
-      res = await apiClient.sendBytes(
-        'POST',
-        '/api/v1/ai/product-suggestions',
-        jpeg,
-        contentType: 'image/jpeg',
-        timeout: aiSuggestionTimeout,
-        abort: abort,
-      );
+      res = await (jpegs.length == 1 ? sendFirst() : sendAll());
     } on ApiException catch (e) {
       if (e.statusCode >= 500 &&
           e.code != 'IMAGE_BUSY' &&

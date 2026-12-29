@@ -32,12 +32,14 @@ import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/ui_zoom_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/page_controls.dart';
 import 'package:srisurart_pos/presentation/widgets/stocktake_view.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'api_customers_repository_test.dart' show InMemoryTokenStorage;
 import 'support/fake_sync_facade.dart';
 import 'support/key_typing.dart';
+import 'support/stock_tasks.dart';
 
 /// The real Drift repository, except that [failOn] refuses its adjustment.
 class _FailingRepo extends ProductsRepository {
@@ -377,8 +379,7 @@ void main() {
     }
 
     Future<void> openStocktake(WidgetTester tester) async {
-      await tester.ensureVisible(find.byKey(const Key('stocktake-open')));
-      await tester.tap(find.byKey(const Key('stocktake-open')));
+      await tapStockTask(tester, find.byKey(const Key('stocktake-open')));
       await settle(tester);
       expect(find.byType(StocktakePage), findsOneWidget);
     }
@@ -484,7 +485,7 @@ void main() {
               ?.findAncestorStateOfType<EditableTextState>(),
           isNull,
         );
-        await tester.tap(find.widgetWithText(ChoiceChip, 'ทั้งหมด'));
+        await tester.tap(find.widgetWithText(PageChip, 'ทั้งหมด'));
         await settle(tester);
         expect(find.textContaining('ไม่พบรหัส'), findsNothing);
 
@@ -541,9 +542,9 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.textContaining('ไม่สำเร็จที่ ${b.name}'), findsOneWidget);
+        expect(find.textContaining('ไม่สำเร็จที่ ${b.nameTH}'), findsOneWidget);
         expect(
-          find.text('${a.name} (${a.partNo}) → ${a.stock + 1}'),
+          find.text('${a.nameTH} (${a.partNo}) → ${a.stock + 1}'),
           findsOneWidget,
         );
         // The applied row left the list; the failed and the untried stay.

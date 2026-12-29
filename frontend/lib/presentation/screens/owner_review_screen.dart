@@ -9,11 +9,17 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
+import '../../core/utils/money.dart';
 import '../../data/repositories/review_items_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../../domain/models/review_item.dart';
 import '../blocs/review_count_cubit.dart';
+import '../widgets/app_button.dart';
+import '../widgets/app_card.dart';
 import '../widgets/instant_keyboard_inset.dart';
+import '../widgets/page_controls.dart';
+import '../widgets/status_chip.dart';
 
 class OwnerReviewScreen extends StatefulWidget {
   const OwnerReviewScreen({super.key});
@@ -22,21 +28,9 @@ class OwnerReviewScreen extends StatefulWidget {
   State<OwnerReviewScreen> createState() => _OwnerReviewScreenState();
 }
 
-class _OwnerReviewScreenState extends State<OwnerReviewScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
+class _OwnerReviewScreenState extends State<OwnerReviewScreen> {
+  /// The รอตรวจ list is open, not the refused and stuck ones.
+  bool _pending = false;
 
   @override
   Widget build(BuildContext context) {
@@ -56,51 +50,40 @@ class _OwnerReviewScreenState extends State<OwnerReviewScreen>
         final outboxCount = outboxOps.length;
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text(
-              'รายการรอเจ้าของ',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            // The page's own colours: the app bar above is already navy.
-            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-            foregroundColor: Theme.of(context).colorScheme.onSurface,
-            bottom: TabBar(
-              controller: _tabController,
-              indicatorWeight: 3,
-              labelColor: Theme.of(context).colorScheme.primary,
-              unselectedLabelColor: AppTones.of(context).muted,
-              isScrollable: true,
-              tabAlignment: TabAlignment.center,
-              tabs: [
-                Tab(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Text('ถูกปฏิเสธ / ค้าง'),
-                      if (outboxCount > 0) ...[
-                        const SizedBox(width: 8),
-                        Badge.count(
-                          count: outboxCount,
-                          backgroundColor: AppColors.error,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const Tab(
-                  child: Text('รอตรวจ'),
-                ),
-              ],
-            ),
-          ),
-          body: TabBarView(
-            controller: _tabController,
+          body: Column(
             children: [
-              _RejectedAndStuckTab(
-                ops: outboxOps,
-                syncFacade: syncFacade,
+              PageControls(
+                actions: [
+                  PageChip(
+                    selected: !_pending,
+                    onTap: () => setState(() => _pending = false),
+                    child: Row(
+                      spacing: 8,
+                      children: [
+                        const Text('ถูกปฏิเสธ / ค้าง'),
+                        if (outboxCount > 0)
+                          Badge.count(
+                            count: outboxCount,
+                            backgroundColor: AppColors.error,
+                          ),
+                      ],
+                    ),
+                  ),
+                  PageChip(
+                    selected: _pending,
+                    onTap: () => setState(() => _pending = true),
+                    child: const Text('รอตรวจ'),
+                  ),
+                ],
               ),
-              const _PendingReviewItemsTab(),
+              Expanded(
+                child: _pending
+                    ? const _PendingReviewItemsTab()
+                    : _RejectedAndStuckTab(
+                        ops: outboxOps,
+                        syncFacade: syncFacade,
+                      ),
+              ),
             ],
           ),
         );
@@ -191,13 +174,7 @@ class _RejectedAndStuckTab extends StatelessWidget {
         // iPad keyboard: scroll the field into view above it.
         return InstantKeyboardInset(child: AlertDialog(
           scrollable: true,
-          title: Row(
-            children: [
-              Icon(Icons.warning_amber_rounded, color: AppTones.of(context).danger),
-              SizedBox(width: 8),
-              Flexible(child: Text('ยืนยันการทิ้งรายการ')),
-            ],
-          ),
+          title: const Text('ยืนยันการทิ้งรายการ'),
           content: Form(
             key: formKey,
             child: Column(
@@ -211,7 +188,7 @@ class _RejectedAndStuckTab extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   'การทิ้งรายการจะยกเลิกการส่งรายการนี้ไปยังเซิร์ฟเวอร์ กรุณาระบุหมายเหตุหรือเหตุผลประกอบ',
-                  style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
+                  style: TextStyle(fontSize: 14.5, color: AppTones.of(context).muted),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -238,17 +215,13 @@ class _RejectedAndStuckTab extends StatelessWidget {
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('ยกเลิก'),
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.error,
-                foregroundColor: AppColors.white,
-              ),
+            AppButton.danger(
               onPressed: () {
                 if (formKey.currentState?.validate() ?? false) {
                   Navigator.of(dialogContext).pop(true);
                 }
               },
-              child: const Text('ยืนยันการทิ้ง'),
+              label: 'ยืนยันการทิ้ง',
             ),
           ],
         ));
@@ -296,7 +269,7 @@ class _RejectedAndStuckTab extends StatelessWidget {
     final dateFormat = DateFormat('dd/MM/yyyy HH:mm');
 
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
       itemCount: ops.length + 1,
       itemBuilder: (context, i) {
         if (i == 0) {
@@ -310,184 +283,74 @@ class _RejectedAndStuckTab extends StatelessWidget {
         final op = ops[index];
         final isRejected = op.status == OutboxOpStatus.rejected;
 
-        return Card(
-          margin: const EdgeInsets.only(bottom: 16),
-          elevation: 2,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: isRejected
-                  ? AppColors.error.withValues(alpha: 0.4)
-                  : AppColors.warning.withValues(alpha: 0.4),
-              width: 1.5,
+        final muted = AppType.second.copyWith(color: AppTones.of(context).muted);
+        return _ItemSheet(
+          head: [
+            StatusChip(
+              isRejected ? 'ถูกปฏิเสธ' : 'ค้างส่ง',
+              tone: isRejected ? StatusTone.danger : StatusTone.warning,
             ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Text(_opTypeThai(op.type), style: AppType.name),
+            if (op.docNo != null) Text(op.docNo!, style: AppType.name),
+          ],
+          body: [
+            Wrap(
+              spacing: 12,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isRejected
-                            ? AppColors.error.withValues(alpha: 0.12)
-                            : AppColors.warning.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        isRejected ? 'ถูกปฏิเสธ' : 'ค้างส่ง',
-                        style: TextStyle(
-                          color: isRejected
-                              ? AppTones.of(context).danger
-                              : AppTones.of(context).warning,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _opTypeThai(op.type),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                      ),
-                    ),
-                    if (op.docNo != null)
-                      Text(
-                        op.docNo!,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: AppTones.of(context).muted,
-                          fontSize: 14,
-                        ),
-                      ),
-                  ],
+                Text('พยายามส่งแล้ว: ${op.attempts} ครั้ง', style: muted),
+                Text(dateFormat.format(op.createdAt), style: muted),
+              ],
+            ),
+            if (op.lastMessage != null) Text(op.lastMessage!),
+            if (op.lastCode != null)
+              Text(
+                'รหัสข้อผิดพลาด: ${op.lastCode}',
+                style: AppType.second.copyWith(
+                  color: AppTones.of(context).danger,
                 ),
-                const Divider(height: 24),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: [
-                    Text(
-                      'พยายามส่งแล้ว: ${op.attempts} ครั้ง',
-                      style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
-                    ),
-                    Text(
-                      dateFormat.format(op.createdAt),
-                      style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
-                    ),
-                  ],
-                ),
-                if (op.lastCode != null || op.lastMessage != null) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (op.lastCode != null)
-                          Text(
-                            'รหัสข้อผิดพลาด: ${op.lastCode}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppTones.of(context).danger,
-                            ),
-                          ),
-                        if (op.lastMessage != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            op.lastMessage!,
-                            style: const TextStyle(
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ],
+              ),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              shape: const Border(),
+              title: Text(
+                'ดูข้อมูลที่ส่ง', // agent ร่าง — owner approval
+                style: muted,
+              ),
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTones.of(context).quiet,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    const JsonEncoder.withIndent('  ').convert(op.payload),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontFamilyFallback: ['Sarabun'],
+                      fontSize: 14,
                     ),
                   ),
-                ],
-                const SizedBox(height: 10),
-                Theme(
-                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                  child: ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: EdgeInsets.zero,
-                    title: Text(
-                      'ดูข้อมูลที่ส่ง', // agent ร่าง — owner approval
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppTones.of(context).muted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    children: [
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.navyDeep,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          const JsonEncoder.withIndent('  ').convert(op.payload),
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 13,
-                            color: AppColors.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTones.of(context).danger,
-                        side: BorderSide(color: AppTones.of(context).danger),
-                        minimumSize: const Size(0, 44),
-                      ),
-                      onPressed: () => _handleDiscard(context, op),
-                      icon: const Icon(Icons.delete_outline, size: 18),
-                      label: const Text('ทิ้ง'),
-                    ),
-                    const SizedBox(width: 12),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTones.of(context).action,
-                        foregroundColor: AppTones.of(context).onAction,
-                        minimumSize: const Size(0, 44),
-                      ),
-                      onPressed: () => _handleResend(context, op),
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: const Text('ส่งใหม่'),
-                    ),
-                  ],
                 ),
               ],
             ),
-          ),
+          ],
+          actions: [
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppTones.of(context).danger,
+              ),
+              onPressed: () => _handleDiscard(context, op),
+              child: const Text('ทิ้ง'),
+            ),
+            AppButton.secondary(
+              label: 'ส่งใหม่',
+              icon: Icons.refresh,
+              onPressed: () => _handleResend(context, op),
+            ),
+          ],
         );
       },
     );
@@ -580,29 +443,36 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
     }
   }
 
-  Color _kindColor(ReviewItemKind kind) {
-    switch (kind) {
-      case ReviewItemKind.voidOffline:
-        return AppTones.of(context).danger;
-      case ReviewItemKind.creditOverride:
-        return AppTones.of(context).warning;
-      case ReviewItemKind.shiftUncounted:
-        return AppTones.of(context).warning;
-      case ReviewItemKind.dateFlag:
-        return AppTones.of(context).muted;
-      case ReviewItemKind.deviceForceRetired:
-        return AppTones.of(context).warning;
-      case ReviewItemKind.receiptRenumbered:
-        return AppTones.of(context).muted;
-      case ReviewItemKind.quoteConflict:
-        return AppTones.of(context).warning;
-      case ReviewItemKind.drawerOverdrawnOffline:
-        return AppTones.of(context).danger;
-      case ReviewItemKind.productCreated:
-        return AppTones.of(context).success;
-      case ReviewItemKind.unknown:
-        return AppTones.of(context).muted;
+  static StatusTone _kindTone(ReviewItemKind kind) => switch (kind) {
+    ReviewItemKind.voidOffline ||
+    ReviewItemKind.drawerOverdrawnOffline => StatusTone.danger,
+    ReviewItemKind.creditOverride ||
+    ReviewItemKind.shiftUncounted ||
+    ReviewItemKind.deviceForceRetired ||
+    ReviewItemKind.creditNotDeducted ||
+    ReviewItemKind.quoteConflict => StatusTone.warning,
+    ReviewItemKind.productCreated => StatusTone.success,
+    ReviewItemKind.dateFlag ||
+    ReviewItemKind.receiptRenumbered ||
+    ReviewItemKind.unknown => StatusTone.neutral,
+  };
+
+  /// What is known of [item]; the raw fields where nobody has named them yet.
+  static List<(String, String)> _facts(ReviewItem item) {
+    final d = item.details;
+    if (item.kind != ReviewItemKind.creditNotDeducted) {
+      return [for (final e in d.entries) (e.key, e.value?.toString() ?? '-')];
     }
+    String money(Object? v) => baht2(double.tryParse('$v') ?? 0);
+    // agent ร่าง — owner approval
+    return [
+      ('บิล', '${d['receiptNo'] ?? '-'}'),
+      d['cnNo'] == null
+          ? ('ยกเลิกบิล', money(d['amount']))
+          : ('ใบลดหนี้', '${d['cnNo']} ${money(d['amount'])}'),
+      ('ช่าง', '${d['mechanicName'] ?? '-'}'),
+      ('หักไม่ได้ ต้องคืนเงินให้ช่าง', money(d['notDeducted'])),
+    ];
   }
 
   @override
@@ -626,11 +496,7 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
               style: TextStyle(color: AppTones.of(context).danger),
             ),
             const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: _loadItems,
-              icon: const Icon(Icons.refresh),
-              label: const Text('ลองใหม่'),
-            ),
+            AppButton(label: 'ลองใหม่', onPressed: _loadItems),
           ],
         ),
       );
@@ -660,7 +526,7 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
     return RefreshIndicator(
       onRefresh: _loadItems,
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
         itemCount: _items.length + 1,
         itemBuilder: (context, i) {
           if (i == 0) {
@@ -670,121 +536,89 @@ class _PendingReviewItemsTabState extends State<_PendingReviewItemsTab> {
             );
           }
           final item = _items[i - 1];
-          final color = _kindColor(item.kind);
-
-          return Card(
-            margin: const EdgeInsets.only(bottom: 16),
-            elevation: 2,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Wrap: on a phone the date drops to its own line instead
-                  // of squeezing the reference.
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+          final muted = AppType.second.copyWith(
+            color: AppTones.of(context).muted,
+          );
+          return _ItemSheet(
+            head: [
+              StatusChip(item.kind.labelTh, tone: _kindTone(item.kind)),
+              if (item.kind != ReviewItemKind.creditNotDeducted)
+                Text('อ้างอิง: ${item.refId}', style: AppType.name),
+              Text(dateFormat.format(item.createdAt), style: muted),
+            ],
+            body: [
+              for (final (label, value) in _facts(item))
+                Text.rich(
+                  TextSpan(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          item.kind.labelTh,
-                          style: TextStyle(
-                            color: color,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        'อ้างอิง: ${item.refId}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
-                      Text(
-                        dateFormat.format(item.createdAt),
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppTones.of(context).muted,
-                        ),
-                      ),
+                      TextSpan(text: '$label: ', style: muted),
+                      TextSpan(text: value),
                     ],
                   ),
-                  if (item.details.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: item.details.entries.map((entry) {
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${entry.key}: ',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    entry.value?.toString() ?? '-',
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.forestGreen,
-                        foregroundColor: AppColors.white,
-                        minimumSize: const Size(0, 44),
-                      ),
-                      onPressed: () => _handleMarkReviewed(item),
-                      icon: const Icon(Icons.check, size: 18),
-                      label: const Text('ตรวจแล้ว'),
-                    ),
-                  ),
-                ],
+                ),
+            ],
+            actions: [
+              AppButton.secondary(
+                label: 'ตรวจแล้ว',
+                icon: Icons.check,
+                onPressed: () => _handleMarkReviewed(item),
               ),
-            ),
+            ],
           );
         },
       ),
     );
   }
+}
+
+/// One item of either list: its state and name, what is known, and what to do
+/// with it (at the right, or under it in a narrow window).
+class _ItemSheet extends StatelessWidget {
+  const _ItemSheet({
+    required this.head,
+    required this.body,
+    required this.actions,
+  });
+
+  final List<Widget> head;
+  final List<Widget> body;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: AppCard(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final text = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 4,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: head,
+              ),
+              ...body,
+            ],
+          );
+          final buttons = Wrap(spacing: 10, runSpacing: 10, children: actions);
+          return box.maxWidth >= 600
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [Expanded(child: text), buttons],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: 10,
+                  children: [text, buttons],
+                );
+        },
+      ),
+    ),
+  );
 }
 
 /// "Nothing to do" state: same icon/text as before, but it scrolls instead of
@@ -845,21 +679,7 @@ class _ActionHint extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.touch_app_outlined, size: 20, color: AppTones.of(context).muted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.secondary,
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: Text(text, style: TextStyle(color: AppTones.of(context).muted)),
     );
   }
 }

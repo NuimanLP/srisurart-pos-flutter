@@ -27,6 +27,7 @@ import {
 import { isZipUpload, streamZipUpload } from './backup/zip-upload.js';
 import {
   deviceTokenFromHeader,
+  PRODUCT_SUGGESTION_BODY_LIMIT,
   PRODUCT_SUGGESTION_ROUTE,
 } from './ai/ai.controller.js';
 import { PRODUCT_IMAGE_ROUTE } from './products/product-images.controller.js';
@@ -34,6 +35,7 @@ import { posDeviceTokenFromHeader, SALE_PHOTO_ROUTE } from './sale-photos/sale-p
 import {
   PRODUCT_IMAGE_CONTENT_TYPES,
   PRODUCT_IMAGE_MAX_BYTES,
+  productImageInvalid,
   productImageTooLarge,
 } from './product-images/image-pipeline.js';
 import { createMetricsMiddleware } from './metrics/metrics.middleware.js';
@@ -218,14 +220,16 @@ export async function configureApp(
       next(err);
     });
   });
-  // AI field suggestion: the same raw body and limit, earned only by a verified access token of
-  // an enrolled device, and only while the feature is on — off, nobody's photo is even read.
+  // AI field suggestion: the same raw body and limit, or several photos of one product in JSON
+  // (`PRODUCT_SUGGESTION_BODY_LIMIT`), earned only by a verified access token of an enrolled
+  // device, and only while the feature is on — off, nobody's photo is even read.
   let aiEnabled = false;
   try {
     aiEnabled = !!app.get<AppConfig>(APP_CONFIG, { strict: false })?.ai;
   } catch {
     // APP_CONFIG not bound: the feature is off
   }
+  const photosJson = json({ limit: PRODUCT_SUGGESTION_BODY_LIMIT });
   app.use(PRODUCT_SUGGESTION_ROUTE, (req: Request, res: Response, next: NextFunction) => {
     if (
       req.method !== 'POST' ||
@@ -233,11 +237,18 @@ export async function configureApp(
       !tenantVerifier ||
       !deviceTokenFromHeader(req.headers.authorization, tenantVerifier)
     ) {
+      // Nest's own parser would answer JSON over 100 KB with a 413; a client whose token has
+      // expired needs the guard's 401. Without a type nobody reads the body.
+      delete req.headers['content-type'];
       return next();
     }
-    imageRaw(req, res, (err?: unknown) => {
-      if ((err as { type?: unknown } | undefined)?.type === 'entity.too.large') {
-        const { status, body } = toErrorEnvelope(productImageTooLarge());
+    const parse = req.is('json') ? photosJson : imageRaw;
+    parse(req, res, (err?: unknown) => {
+      const type = (err as { type?: unknown } | undefined)?.type;
+      if (type === 'entity.too.large' || type === 'entity.parse.failed') {
+        const { status, body } = toErrorEnvelope(
+          type === 'entity.too.large' ? productImageTooLarge() : productImageInvalid(),
+        );
         res.status(status).json(body);
         return;
       }

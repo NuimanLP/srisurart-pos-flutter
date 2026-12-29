@@ -60,14 +60,13 @@ x-app-env: &app-env
   # override must still include 172.30.0.20, or platform-ui passes nginx's `allow` and then
   # dies at the guard (see docker-compose.yml's `platform-ui` service and
   # docs/Backend_design/07_CICD_DEPLOY.md "platform-ui" for the three things that move together).
-  # Both also land on `worker` and `bull-board` through this anchor; neither serves the API, so
-  # both variables are inert there — bull-board is protected by its loopback port + basic auth.
+  # Both also land on `worker` through this anchor; it does not serve the API, so they are inert there.
   CORS_ORIGINS: ${CORS_ORIGINS:-}
   PLATFORM_ADMIN_IPS: ${PLATFORM_ADMIN_IPS:-172.30.0.20}
   # #443: `user:password,user:password` — platform admins every api instance upserts at boot
   # (main.ts → db/platform-admins-env.ts). Optional: blank = no sync. A bad entry (no `:`, empty
   # user, duplicate, password < 12 chars) or an unreachable Postgres exits the api (restart loop).
-  # Names dropped from the list are kept in the DB. Inert on worker/bull-board (only main.ts reads it).
+  # Names dropped from the list are kept in the DB. Inert on worker (only main.ts reads it).
   PLATFORM_ADMINS: ${PLATFORM_ADMINS:-}
   # #410: only `true` lets the app boot with the public placeholders from .env.example
   # (config.ts `refusePublicSecret`). Local dev / CI only; vm.override.yml forces it empty.
@@ -117,7 +116,7 @@ x-api: &api
 
 services:
   nginx:
-    image: nginx:1.30.6-alpine@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
     restart: unless-stopped
     mem_limit: 64m
     ports:
@@ -151,7 +150,7 @@ services:
   # container on this network. It proxies through the MAIN nginx instead — the plane's one
   # trusted hop (`trust proxy` = 1) — the same way a browser reaching the real thing would.
   platform-ui:
-    image: nginx:1.30.6-alpine@sha256:970364228b1e4f932abc22d321932816782cca8a20b85a77552a7cfe9acfb3b5
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
     restart: unless-stopped
     mem_limit: 32m
     networks: { default: { ipv4_address: 172.30.0.20 } }
@@ -264,10 +263,13 @@ services:
     mem_limit: 128m
     depends_on:
       api-1: { condition: service_started }
-    # Registers every queue in ALL_QUEUES (src/bull-board.ts) against redis-queue;
-    # `<<: *app-env` below carries REDIS_QUEUE_URL with the password.
+    # Registers every queue in ALL_QUEUES (src/bull-board.ts) against redis-queue. Exactly what that
+    # file reads, never `*app-env`: a web page for looking at jobs has no use for the database, the
+    # platform key or the admin list.
     environment:
-      <<: *app-env
+      REDIS_QUEUE_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis-queue:6379
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ALLOW_DEV_SECRETS: ${ALLOW_DEV_SECRETS:-}
       PORT: "3100"
       BULL_BOARD_USER: ${BULL_BOARD_USER:-admin}
       BULL_BOARD_PASSWORD: ${BULL_BOARD_PASSWORD:?BULL_BOARD_PASSWORD is required}
@@ -285,6 +287,9 @@ services:
     environment:
       POSTGRES_DB: pos
       POSTGRES_USER: postgres
+      # Read only when the volume is empty: a new host starts with data checksums. An existing one is
+      # switched by deploy/scripts/pg-checksums.sh.
+      POSTGRES_INITDB_ARGS: --data-checksums
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POS_APP_PASSWORD: ${POS_APP_PASSWORD:?POS_APP_PASSWORD is required}
     volumes:

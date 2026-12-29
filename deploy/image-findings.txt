@@ -1,0 +1,59 @@
+# Known CRITICAL/HIGH holes in the images we only run (not build), with the reason why each cannot hurt us
+# here. Read by deploy/scripts/scan-images.sh; anything not listed is red. A fix we can take by bumping
+# the digest is not a reason to write a line. Our own images never come here (ADR-0013: no .trivyignore).
+#
+# <image> <CVE id, or HIGH = every HIGH> <package, or *> <look again by> <reason>
+#   A CRITICAL is always named by its id. No `*` for nginx: it is the one the network can reach.
+
+# The network's door. Its shell and wget only run our own entry point and health check.
+nginx CVE-2026-124747 busybox 2027-03-31 wget resuming an FTP download: nothing here fetches by FTP
+nginx CVE-2026-124747 busybox-binsh 2027-03-31 same busybox
+nginx CVE-2026-124747 ssl_client 2027-03-31 same busybox
+nginx CVE-2026-140044 busybox 2027-03-31 busybox's own web server, never started
+nginx CVE-2026-140044 busybox-binsh 2027-03-31 same busybox
+nginx CVE-2026-140044 ssl_client 2027-03-31 same busybox
+nginx CVE-2026-38754 busybox 2027-03-31 the shell splitting hostile text: it only runs the image's own scripts
+nginx CVE-2026-38754 busybox-binsh 2027-03-31 same busybox
+nginx CVE-2026-38754 ssl_client 2027-03-31 same busybox
+
+# No port: only our api, worker and backup reach it, with a password, inside the compose network.
+postgres CVE-2025-68121 stdlib 2027-03-31 only in gosu, which drops root at start, then is gone; it opens no connection
+postgres HIGH stdlib 2027-03-31 same gosu
+postgres HIGH krb5-libs 2027-03-31 Kerberos login is not configured; we log in with a password
+postgres HIGH libxml2 2027-03-31 no xml column or function in our schema or queries
+postgres HIGH libxslt 2027-03-31 only the xml2 extension uses it, not installed
+postgres HIGH libssl3 2027-03-31 TLS is off inside the compose network
+postgres HIGH libcrypto3 2027-03-31 parses no certificate or key from outside: TLS is off
+postgres HIGH zlib 2027-03-31 only compresses our own dumps
+postgres HIGH musl 2027-03-31 reachable only through our own api's queries
+postgres HIGH musl-utils 2027-03-31 command line tools, not run
+postgres HIGH busybox 2027-03-31 shell for the entry point and health check only
+postgres HIGH busybox-binsh 2027-03-31 same busybox
+postgres HIGH ssl_client 2027-03-31 same busybox
+
+# No port: only our api and worker reach it, with a password.
+redis HIGH libssl3 2027-03-31 TLS is off inside the compose network
+redis HIGH libcrypto3 2027-03-31 same, TLS is off
+redis HIGH zlib 2027-03-31 not used by the server
+redis HIGH musl 2027-03-31 reachable only through our own api's commands
+redis HIGH musl-utils 2027-03-31 command line tools, not run
+redis HIGH busybox 2027-03-31 shell for the entry point and health check only
+redis HIGH busybox-binsh 2027-03-31 same busybox
+redis HIGH ssl_client 2027-03-31 same busybox
+
+# Holds one setting (log level). No port, root password, and only our api and worker talk to it.
+gcr.io/etcd-development/etcd CVE-2026-37236 github.com/grpc-ecosystem/grpc-gateway/v2 2027-03-31 skips a proxy's check by HTTP method; no proxy in front, etcd checks the login itself
+gcr.io/etcd-development/etcd HIGH * 2027-03-31 reached only by our own api, worker and etcd-init, with a password
+
+# Run once at start, open no port, and read only our own input.
+alpine/openssl HIGH * 2027-03-31 makes our certificate and one password file, then exits
+curlimages/curl CVE-2026-31789 libcrypto3 2027-03-31 32-bit systems only; ours are 64-bit
+curlimages/curl CVE-2026-31789 libssl3 2027-03-31 32-bit systems only; ours are 64-bit
+curlimages/curl HIGH * 2027-03-31 etcd-init: talks to our own etcd without TLS, then exits
+
+# Monitoring: no port, or the host's loopback only.
+prom/node-exporter HIGH * 2027-03-31 no port; only our Prometheus asks it
+prom/prometheus HIGH * 2027-03-31 loopback only; asks only our own containers
+twinproduction/gatus HIGH * 2027-03-31 loopback only; asks only our own addresses
+grafana/grafana CVE-2026-111497 brotli-libs 2027-03-31 only the curl command in the image uses it; Grafana itself does not
+grafana/grafana HIGH * 2027-03-31 loopback only, behind its login; asks only our own Prometheus and Discord

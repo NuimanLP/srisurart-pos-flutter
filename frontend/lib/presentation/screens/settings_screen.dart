@@ -1,6 +1,7 @@
 // SettingsScreen — Settings hub (ported from pos/SettingsScreen.jsx + ExportCSV.jsx).
 //
-// Sub-tabs:
+// A plain list of topics; each opens its part beside the list, or over it on a
+// narrow window (with a way back):
 //   ⚙ ทั่วไป       — shop info form → SettingsRepository.updateSettings
 //   บัญชีรับเงิน QR — the shop's QR payment accounts (PaymentAccountsSection,
 //                     widgets/payment_accounts_settings.dart; owner 2026-10-10)
@@ -29,15 +30,16 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
-import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/backup_file.dart';
 import '../../core/utils/backup_pick_options.dart';
 import '../../core/utils/csv_safe.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/file_export.dart';
 import '../../core/utils/money.dart';
+import '../../core/utils/storage_persisted.dart';
 import '../../core/utils/tax_identity.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/customers_repository.dart';
@@ -57,8 +59,10 @@ import '../widgets/device_enrolment_dialog.dart';
 import '../widgets/font_scale_controller.dart';
 import '../widgets/login_dialog.dart';
 import '../widgets/offline_pin_setup_dialog.dart';
+import '../widgets/page_controls.dart';
 import '../widgets/payment_accounts_settings.dart';
 import '../widgets/sales_tax_report_section.dart';
+import '../widgets/status_chip.dart';
 import '../widgets/sync_status_builder.dart';
 import '../widgets/thai_format.dart';
 import '../widgets/theme_controller.dart';
@@ -90,7 +94,7 @@ Future<void> _showSavedFileDialog(
                 const SizedBox(height: 8),
                 const Text(
                   'ดูในโฟลเดอร์ดาวน์โหลดของเบราว์เซอร์',
-                  style: TextStyle(fontSize: 12),
+                  style: AppType.second,
                 ),
               ]
             : [
@@ -98,7 +102,11 @@ Future<void> _showSavedFileDialog(
                 const SizedBox(height: 8),
                 SelectableText(
                   path,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontFamilyFallback: ['Sarabun'],
+                    fontSize: 14,
+                  ),
                 ),
               ],
       ),
@@ -172,103 +180,24 @@ class SalesTaxScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
-            child: AppCard(
-              child: SalesTaxReportSection(
-                onDownloadCsv: (rows, filename) =>
-                    _downloadCsv(context, rows, filename),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
-
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends State<SettingsScreen> {
-  // (key, label, icon) — matches JS TABS + account tab for device enrolment & auth.
-  static const _tabs = [
-    ('general', 'ทั่วไป', Icons.settings_outlined),
-    ('account', 'บัญชี / ผูกเครื่อง', Icons.lock_outline),
-    ('qr', 'บัญชีรับเงิน QR', Icons.qr_code_2), // เจ้าของรับรอง 2026-10-10
-    ('theme', 'ธีม', Icons.palette_outlined),
-    ('backup', 'สำรอง/กู้คืน', Icons.save_outlined),
-    ('export', 'ส่งออก CSV', Icons.file_download_outlined),
-  ];
-
-  String _subTab = 'general';
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
       body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── Tab bar ──
-          Material(
-            color: theme.colorScheme.surface,
-            child: Container(
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: theme.dividerColor)),
-              ),
-              // Phone and iPad portrait: all six tabs stay visible as chips on
-              // two lines — a sideways strip hid backup/export.
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final phone = constraints.maxWidth < 900;
-                  final buttons = [
-                    for (final t in _tabs)
-                      _TabButton(
-                        label: t.$2,
-                        icon: t.$3,
-                        active: _subTab == t.$1,
-                        chip: phone,
-                        onTap: () => setState(() => _subTab = t.$1),
-                      ),
-                  ];
-                  if (phone) {
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                      child: Wrap(spacing: 8, runSpacing: 8, children: buttons),
-                    );
-                  }
-                  return SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(children: buttons),
-                  );
-                },
+          const PageControls(),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 820),
+                  child: AppCard(
+                    child: SalesTaxReportSection(
+                      onDownloadCsv: (rows, filename) =>
+                          _downloadCsv(context, rows, filename),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-          // ── Content ──
-          Expanded(
-            child: switch (_subTab) {
-              'general' => const _GeneralTab(),
-              'account' => const _AccountTab(),
-              'qr' => const _ContentPane(
-                title: 'บัญชีรับเงิน QR', // เจ้าของรับรอง 2026-10-10
-                subtitle: 'บัญชีที่ลูกค้าสแกนจ่ายเงินตอนคิดเงิน', // owner-ratified 2026-10-12
-                children: [PaymentAccountsSection()],
-              ),
-              'theme' => const _ThemeTab(),
-              'backup' => const _BackupTab(),
-              'export' => const _ExportTab(),
-              _ => const SizedBox.shrink(),
-            },
           ),
         ],
       ),
@@ -276,148 +205,277 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 }
 
-class _TabButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool active;
-  final VoidCallback onTap;
+/// Whether the browser may throw this device's data away by itself. Under the
+/// topics, so it is seen whichever is open.
+class _StorageNote extends StatelessWidget {
+  const _StorageNote({required this.locked});
 
-  /// Phone: a bordered chip (in a Wrap) instead of an underlined tab.
-  final bool chip;
-  const _TabButton({
-    required this.label,
-    required this.icon,
-    required this.active,
-    required this.onTap,
-    this.chip = false,
-  });
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = active
-        ? theme.colorScheme.onSurface
-        : theme.colorScheme.secondary;
-    final content = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 18, color: color),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: color,
-          ),
-        ),
-      ],
-    );
-    if (chip) {
-      final shape = RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(
-          color: active ? theme.colorScheme.primary : theme.dividerColor,
-          width: active ? 2 : 1,
-        ),
-      );
-      return Material(
-        color: active
-            ? theme.colorScheme.primary.withValues(alpha: 0.12)
-            : theme.colorScheme.surface,
-        shape: shape,
-        child: InkWell(
-          customBorder: shape,
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            // widthFactor 1: hug the label inside the Wrap, not fill the row.
-            child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: content,
+    final tones = AppTones.of(context);
+    if (locked) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            Icon(Icons.lock_outline, size: 18, color: tones.success),
+            Expanded(
+              child: Text(
+                'ที่เก็บข้อมูลของเครื่องนี้ถูกล็อกไว้แล้ว', // agent ร่าง — owner approval
+                style: AppType.second.copyWith(color: tones.muted),
+              ),
             ),
-          ),
+          ],
         ),
       );
     }
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: active ? theme.colorScheme.primary : Colors.transparent,
-              width: 3,
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                Icon(Icons.lock_open, size: 22, color: tones.warning),
+                const Expanded(
+                  child: Text(
+                    'เครื่องนี้ยังไม่ได้ล็อกที่เก็บข้อมูล', // agent ร่าง — owner approval
+                    style: AppType.name,
+                  ),
+                ),
+              ],
             ),
-          ),
+            const Text(
+              // agent ร่าง — owner approval
+              'บิลที่ยังไม่ได้ส่งขึ้นเซิร์ฟเวอร์อาจหายได้ ถ้าเบราว์เซอร์ล้างข้อมูลเอง ให้เพิ่มแอปนี้ไว้ที่หน้าจอโฮมแล้วเปิดจากไอคอนนั้น และอย่าล้างข้อมูลเว็บไซต์ขณะยังมีบิลค้างส่ง',
+              style: AppType.second,
+            ),
+          ],
         ),
-        child: content,
       ),
     );
   }
 }
 
-// Shared content scroll wrapper (maxWidth 820, padding) — matches stS.content.
-class _ContentPane extends StatelessWidget {
-  final String title;
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key, this.storageLocked = storagePersisted});
 
-  /// One plain line under the title saying what this tab is for.
-  final String? subtitle;
-  final List<Widget> children;
-  const _ContentPane({
-    required this.title,
-    this.subtitle,
-    required this.children,
+  /// Null = not known, or not a browser: nothing is said.
+  final bool? Function() storageLocked;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  // (key, label, what it is for) — the JS TABS + the account and QR topics.
+  static const _topics = [
+    (
+      'general',
+      'ทั่วไป',
+      // owner-ratified 2026-10-12, like the other lines here
+      'ชื่อร้าน ที่อยู่ และค่าที่ใช้พิมพ์บนใบเสร็จและใบเสนอราคา',
+    ),
+    (
+      'account',
+      'บัญชี / ผูกเครื่อง',
+      'ผู้ที่เข้าสู่ระบบ บทบาทของเครื่องนี้ และ PIN สำหรับขายตอนออฟไลน์',
+    ),
+    // เจ้าของรับรอง 2026-10-10
+    ('qr', 'บัญชีรับเงิน QR', 'บัญชีที่ลูกค้าสแกนจ่ายเงินตอนคิดเงิน'),
+    ('theme', 'ธีม', 'สีพื้นหลัง ขนาดตัวอักษร และการขยายหน้าจอ'),
+    (
+      'backup',
+      'สำรอง/กู้คืน',
+      'เก็บสำเนาข้อมูลร้านไว้เป็นไฟล์ หรือนำไฟล์สำรองกลับมาใช้',
+    ),
+    (
+      'export',
+      'ส่งออก CSV',
+      'ดาวน์โหลดยอดขายและสต็อกเป็นไฟล์ CSV เปิดใน Excel ได้',
+    ),
+  ];
+
+  /// The open topic; null = the list alone, on a narrow window.
+  String? _open;
+
+  /// Keeps what is typed in the open topic when the iPad is turned.
+  final _topicKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final wide = box.maxWidth >= 900;
+          if (wide) _open ??= _topics.first.$1;
+          final open = _open;
+          final list = SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(14, 14, wide ? 0 : 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppCard(
+                  padding: const EdgeInsets.all(6),
+                  child: Column(
+                    children: [
+                      for (final t in _topics)
+                        _TopicRow(
+                          label: t.$2,
+                          about: t.$3,
+                          selected: open == t.$1,
+                          onTap: () => setState(() => _open = t.$1),
+                        ),
+                    ],
+                  ),
+                ),
+                if (widget.storageLocked() case final locked?)
+                  _StorageNote(locked: locked),
+              ],
+            ),
+          );
+          if (open == null) return list;
+          final topic = KeyedSubtree(
+            key: _topicKey,
+            child: switch (open) {
+              'account' => const _AccountTab(),
+              'qr' => const _ContentPane(children: [PaymentAccountsSection()]),
+              'theme' => const _ThemeTab(),
+              'backup' => const _BackupTab(),
+              'export' => const _ExportTab(),
+              _ => const _GeneralTab(),
+            },
+          );
+          if (wide) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(width: 326, child: list),
+                Expanded(child: topic),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    PageChip(
+                      key: const Key('settings-back'),
+                      onTap: () => setState(() => _open = null),
+                      child: const Row(
+                        spacing: 6,
+                        children: [Icon(Icons.arrow_back), Text('ตั้งค่า')],
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        _topics.firstWhere((t) => t.$1 == open).$2,
+                        style: AppType.amount,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(child: topic),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// One topic in the list: navy when it is the open one.
+class _TopicRow extends StatelessWidget {
+  final String label;
+  final String about;
+  final bool selected;
+  final VoidCallback onTap;
+  const _TopicRow({
+    required this.label,
+    required this.about,
+    required this.selected,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final side = AppBreakpoints.isPhone(constraints.maxWidth) ? 16.0 : 28.0;
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(side, 24, side, 28),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 820),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? scheme.primary : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: AppType.name.copyWith(
+                          color: selected ? scheme.onPrimary : null,
                         ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            subtitle!,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.secondary,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+                      ),
+                      Text(
+                        about,
+                        style: AppType.second.copyWith(
+                          color: selected
+                              ? scheme.onPrimary
+                              : AppTones.of(context).muted,
+                        ),
+                      ),
+                    ],
                   ),
-                  ...children,
-                ],
-              ),
+                ),
+                Icon(
+                  Icons.chevron_right,
+                  color: selected
+                      ? scheme.onPrimary
+                      : AppTones.of(context).muted,
+                ),
+              ],
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
+}
+
+/// A topic's sheets, one under the other.
+class _ContentPane extends StatelessWidget {
+  final List<Widget> children;
+  const _ContentPane({required this.children});
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.all(14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: children,
+    ),
+  );
 }
 
 /// Text with a trailing button: side by side when there is room, the button
@@ -478,11 +536,7 @@ class _OfflineNote extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.cloud_off,
-            size: 18,
-            color: AppTones.of(context).warning,
-          ),
+          Icon(Icons.cloud_off, size: 18, color: AppTones.of(context).warning),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -506,26 +560,10 @@ class _SectionTitle extends StatelessWidget {
   final String text;
   const _SectionTitle(this.text);
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            text,
-            style: theme.textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: theme.colorScheme.secondary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Divider(height: 1, color: theme.dividerColor),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(text, style: AppType.name),
+  );
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -551,29 +589,14 @@ class _AccountTab extends StatelessWidget {
         : (authState is Unauthenticated ? authState.isPos : false);
 
     return _ContentPane(
-      title: 'บัญชีผู้ใช้และการผูกเครื่อง',
-      // owner-ratified 2026-10-12
-      subtitle:
-          'ผู้ที่เข้าสู่ระบบ บทบาทของเครื่องนี้ และ PIN สำหรับขายตอนออฟไลน์',
       children: [
         // ── 1. User Account ──
-        const _SectionTitle('ข้อมูลผู้ใช้งาน'),
         AppCard(
+          title: 'ข้อมูลผู้ใช้งาน',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _ActionRow(
-                leading: CircleAvatar(
-                  radius: 24,
-                  backgroundColor: theme.colorScheme.primary.withValues(
-                    alpha: 0.15,
-                  ),
-                  child: Icon(
-                    isAuthed ? Icons.person : Icons.person_outline,
-                    color: theme.colorScheme.primary,
-                    size: 28,
-                  ),
-                ),
                 body: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -590,29 +613,10 @@ class _AccountTab extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isAuthed
-                                ? AppColors.success.withValues(alpha: 0.1)
-                                : Colors.grey.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            isAuthed
-                                ? 'บทบาท: ${user.role}'
-                                : 'โหมดออฟไลน์ / แขก',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: isAuthed
-                                  ? AppTones.of(context).success
-                                  : AppTones.of(context).muted,
-                            ),
-                          ),
+                        StatusChip(
+                          isAuthed
+                              ? 'บทบาท: ${user.role}'
+                              : 'โหมดออฟไลน์ / แขก',
                         ),
                       ],
                     ),
@@ -623,7 +627,7 @@ class _AccountTab extends StatelessWidget {
                           ? 'ชื่อผู้ใช้: ${user.username}'
                           : 'ตอนนี้ใช้ข้อมูลที่เก็บอยู่ในเครื่องนี้',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14.5,
                         color: AppTones.of(context).muted,
                       ),
                     ),
@@ -644,11 +648,10 @@ class _AccountTab extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 24),
 
         // ── 2. Device Role & Enrolment ──
-        const _SectionTitle('บทบาทและการผูกเครื่อง'),
         AppCard(
+          title: 'บทบาทและการผูกเครื่อง',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -656,138 +659,121 @@ class _AccountTab extends StatelessWidget {
                 // agent ร่าง — owner approval
                 'แต่ละร้านมีเครื่อง POS สำหรับขายของและบันทึกเงินสดหน้าร้านได้ 1 เครื่อง เครื่องอื่นเป็นเครื่องจัดการทั่วไป (Backoffice) สำหรับจัดการสต็อกและเอกสาร',
                 style: TextStyle(
-                  fontSize: 13,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                  fontSize: 14.5,
+                  color: AppTones.of(context).muted,
                   height: 1.4,
                 ),
               ),
               const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: isPos
-                      ? AppColors.success.withValues(alpha: 0.08)
+              _ActionRow(
+                leading: Icon(
+                  isPos
+                      ? Icons.check_circle
                       : (deviceToken != null
-                            ? theme.colorScheme.primary.withValues(alpha: 0.08)
-                            : Colors.grey.withValues(alpha: 0.08)),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isPos
-                        ? AppColors.success.withValues(alpha: 0.3)
-                        : (deviceToken != null
-                              ? theme.colorScheme.primary.withValues(alpha: 0.3)
-                              : Colors.grey.withValues(alpha: 0.3)),
-                  ),
+                            ? Icons.computer
+                            : Icons.warning_amber_rounded),
+                  color: isPos
+                      ? AppTones.of(context).success
+                      : (deviceToken != null
+                            ? theme.colorScheme.primary
+                            : AppTones.of(context).warning),
+                  size: 24,
                 ),
-                child: _ActionRow(
-                  leading: Icon(
-                    isPos
-                        ? Icons.check_circle
-                        : (deviceToken != null
-                              ? Icons.computer
-                              : Icons.warning_amber_rounded),
-                    color: isPos
-                        ? AppTones.of(context).success
-                        : (deviceToken != null
-                              ? theme.colorScheme.primary
-                              : AppTones.of(context).warning),
-                    size: 24,
-                  ),
-                  body: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isPos
-                            // agent ร่าง — owner approval
-                            ? 'เครื่องนี้คือเครื่อง POS หน้าร้าน'
-                            : (deviceToken != null
-                                  ? 'เครื่องนี้คือเครื่องจัดการทั่วไป (Backoffice)'
-                                  : 'เครื่องนี้ยังไม่ได้ผูกกับระบบ (โหมดทั่วไป)'),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
+                body: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isPos
+                          // agent ร่าง — owner approval
+                          ? 'เครื่องนี้คือเครื่อง POS หน้าร้าน'
+                          : (deviceToken != null
+                                ? 'เครื่องนี้คือเครื่องจัดการทั่วไป (Backoffice)'
+                                : 'เครื่องนี้ยังไม่ได้ผูกกับระบบ (โหมดทั่วไป)'),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        deviceToken != null
-                            ? 'Device Token: ${deviceToken.substring(0, deviceToken.length > 16 ? 16 : deviceToken.length)}...'
-                            : 'ยังไม่มี Device Token ในเบราว์เซอร์นี้',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppTones.of(context).muted,
-                        ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      deviceToken != null
+                          ? 'Device Token: ${deviceToken.substring(0, deviceToken.length > 16 ? 16 : deviceToken.length)}...'
+                          : 'ยังไม่มี Device Token ในเบราว์เซอร์นี้',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        color: AppTones.of(context).muted,
                       ),
-                    ],
-                  ),
-                  action: deviceToken != null
-                      ? AppButton.danger(
-                          label: 'ยกเลิกการผูกเครื่อง',
-                          icon: Icons.link_off,
-                          onPressed: () async {
-                            final confirm = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: const Text('ยืนยันยกเลิกการผูกเครื่อง'),
-                                content: const Text(
-                                  'หากยกเลิกการผูกเครื่องนี้ สิทธิ์ของเครื่อง POS จะถูกถอนออก และต้องให้เจ้าของร้านออกรหัสผูกเครื่องใหม่หากต้องการเชื่อมต่ออีกครั้ง',
-                                ),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.of(ctx).pop(false),
-                                    child: const Text('ยกเลิก'),
-                                  ),
-                                  FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: Theme.of(
-                                        ctx,
-                                      ).colorScheme.error,
-                                      foregroundColor: Theme.of(
-                                        ctx,
-                                      ).colorScheme.onError,
-                                    ),
-                                    onPressed: () =>
-                                        Navigator.of(ctx).pop(true),
-                                    child: const Text('ยืนยันถอนการผูกเครื่อง'),
-                                  ),
-                                ],
+                    ),
+                  ],
+                ),
+                action: deviceToken != null
+                    ? OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTones.of(context).danger,
+                        ),
+                        onPressed: () async {
+                          final confirm = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('ยืนยันยกเลิกการผูกเครื่อง'),
+                              content: const Text(
+                                'หากยกเลิกการผูกเครื่องนี้ สิทธิ์ของเครื่อง POS จะถูกถอนออก และต้องให้เจ้าของร้านออกรหัสผูกเครื่องใหม่หากต้องการเชื่อมต่ออีกครั้ง',
                               ),
-                            );
-                            if (confirm == true) {
-                              try {
-                                await cubit.clearDeviceEnrolment();
-                              } catch (e) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        ServerErrorResolver.resolveCounterError(
-                                          e,
-                                        ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(ctx).pop(false),
+                                  child: const Text('ยกเลิก'),
+                                ),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: Theme.of(
+                                      ctx,
+                                    ).colorScheme.error,
+                                    foregroundColor: Theme.of(
+                                      ctx,
+                                    ).colorScheme.onError,
+                                  ),
+                                  onPressed: () => Navigator.of(ctx).pop(true),
+                                  child: const Text('ยืนยันถอนการผูกเครื่อง'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirm == true) {
+                            try {
+                              await cubit.clearDeviceEnrolment();
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      ServerErrorResolver.resolveCounterError(
+                                        e,
                                       ),
                                     ),
-                                  );
-                                }
+                                  ),
+                                );
                               }
                             }
-                          },
-                        )
-                      : AppButton(
-                          label: 'ผูกเครื่องขาย (POS)',
-                          icon: Icons.qr_code_scanner,
-                          onPressed: () => DeviceEnrolmentDialog.show(context),
-                        ),
-                ),
+                          }
+                        },
+                        child: const Text('ยกเลิกการผูกเครื่อง'),
+                      )
+                    : AppButton(
+                        // One orange button: first sign in, then this.
+                        variant: isAuthed
+                            ? AppButtonVariant.primary
+                            : AppButtonVariant.secondary,
+                        label: 'ผูกเครื่องขาย (POS)',
+                        icon: Icons.qr_code_scanner,
+                        onPressed: () => DeviceEnrolmentDialog.show(context),
+                      ),
               ),
               const SizedBox(height: 16),
               const Divider(),
               const SizedBox(height: 12),
               _ActionRow(
-                leading: Icon(
-                  Icons.devices,
-                  color: theme.colorScheme.primary,
-                ),
+                leading: Icon(Icons.devices, color: theme.colorScheme.primary),
                 body: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -795,20 +781,20 @@ class _AccountTab extends StatelessWidget {
                       'จัดการเครื่องทั้งหมดในร้าน',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        fontSize: 14,
+                        fontSize: 16,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       'ดูรายการเครื่อง, ออกรหัสผูกเครื่องใหม่ (POS/Backoffice), และปลดระวางเครื่อง',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 14.5,
                         color: AppTones.of(context).muted,
                       ),
                     ),
                   ],
                 ),
-                action: AppButton(
+                action: AppButton.secondary(
                   label: 'เปิดหน้าจัดการเครื่อง',
                   icon: Icons.arrow_forward,
                   onPressed: () => context.go(AppRoutes.devices),
@@ -847,151 +833,101 @@ class _OfflinePinSectionState extends State<_OfflinePinSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final isDegraded = context.isDegraded;
     final pinRepo = context.read<OfflinePinRepository>();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 24),
-        const _SectionTitle('PIN ออฟไลน์'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                // agent ร่าง — owner approval
-                'PIN สำหรับแคชเชียร์ขายของหน้าร้านเมื่อออฟไลน์ มีอายุ 3 วันนับจากการล็อกอินออนไลน์ครั้งล่าสุด และต้องไม่ซ้ำกับรหัสผ่านบัญชีร้าน',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (!widget.isPos)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.grey.withValues(alpha: 0.3),
-                    ),
+    return AppCard(
+      title: 'PIN ออฟไลน์',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            // agent ร่าง — owner approval
+            'PIN สำหรับแคชเชียร์ขายของหน้าร้านเมื่อออฟไลน์ มีอายุ 3 วันนับจากการล็อกอินออนไลน์ครั้งล่าสุด และต้องไม่ซ้ำกับรหัสผ่านบัญชีร้าน',
+            style: TextStyle(
+              fontSize: 14.5,
+              color: AppTones.of(context).muted,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (!widget.isPos)
+            Text(
+              'ฟังก์ชัน PIN ออฟไลน์ใช้ได้เฉพาะเครื่องที่ผูกเป็นเครื่อง POS เท่านั้น',
+              style: TextStyle(color: AppTones.of(context).muted),
+            )
+          else
+            FutureBuilder<_PinCardStatus>(
+              key: ValueKey(_reloadCount),
+              future: _loadStatus(pinRepo),
+              builder: (context, snapshot) {
+                final status = snapshot.data;
+                final loading =
+                    snapshot.connectionState == ConnectionState.waiting;
+
+                return _ActionRow(
+                  leading: Icon(
+                    status?.isLocked == true
+                        ? Icons.lock
+                        : (status?.isConfigured == true
+                              ? Icons.pin
+                              : Icons.pin_outlined),
+                    color: status?.isLocked == true
+                        ? AppTones.of(context).danger
+                        : (status?.isConfigured == true
+                              ? AppTones.of(context).success
+                              : AppTones.of(context).muted),
+                    size: 24,
                   ),
-                  child: Row(
+                  body: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.info_outline,
-                        color: AppTones.of(context).muted,
-                        size: 20,
+                      Text(
+                        loading
+                            ? 'กำลังตรวจสอบสถานะ PIN...'
+                            : (status?.isLocked == true
+                                  ? 'รหัส PIN ถูกล็อก (ใส่ผิดครบ 5 ครั้ง)'
+                                  : (status?.isConfigured == true
+                                        ? 'ตั้งค่า PIN แล้ว (พร้อมใช้งานออฟไลน์)'
+                                        : 'ยังไม่ได้ตั้งค่า PIN ออฟไลน์')),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'ฟังก์ชัน PIN ออฟไลน์ใช้ได้เฉพาะเครื่องที่ผูกเป็นเครื่อง POS เท่านั้น',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppTones.of(context).muted,
-                          ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isDegraded
+                            ? 'ขณะนี้อยู่ในโหมดออฟไลน์ (ตั้งค่าได้เมื่อออนไลน์เท่านั้น)'
+                            : (status?.isLocked == true
+                                  ? 'กรุณากดตั้งค่าใหม่เพื่อปลดล็อก'
+                                  : (status?.isConfigured == true
+                                        ? 'สามารถเข้าสู่ระบบด้วย PIN ได้เมื่อไม่มีอินเทอร์เน็ต'
+                                        : 'กดปุ่มเพื่อตั้งค่า PIN 4-6 หลัก')),
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          color: AppTones.of(context).muted,
                         ),
                       ),
                     ],
                   ),
-                )
-              else
-                FutureBuilder<_PinCardStatus>(
-                  key: ValueKey(_reloadCount),
-                  future: _loadStatus(pinRepo),
-                  builder: (context, snapshot) {
-                    final status = snapshot.data;
-                    final loading =
-                        snapshot.connectionState == ConnectionState.waiting;
-
-                    return Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: status?.isLocked == true
-                            ? AppColors.error.withValues(alpha: 0.08)
-                            : (status?.isConfigured == true
-                                  ? AppColors.success.withValues(alpha: 0.08)
-                                  : Colors.grey.withValues(alpha: 0.08)),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: status?.isLocked == true
-                              ? AppColors.error.withValues(alpha: 0.3)
-                              : (status?.isConfigured == true
-                                    ? AppColors.success.withValues(alpha: 0.3)
-                                    : Colors.grey.withValues(alpha: 0.3)),
-                        ),
-                      ),
-                      child: _ActionRow(
-                        leading: Icon(
-                          status?.isLocked == true
-                              ? Icons.lock
-                              : (status?.isConfigured == true
-                                    ? Icons.pin
-                                    : Icons.pin_outlined),
-                          color: status?.isLocked == true
-                              ? AppTones.of(context).danger
-                              : (status?.isConfigured == true
-                                    ? AppTones.of(context).success
-                                    : AppTones.of(context).muted),
-                          size: 24,
-                        ),
-                        body: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              loading
-                                  ? 'กำลังตรวจสอบสถานะ PIN...'
-                                  : (status?.isLocked == true
-                                        ? 'รหัส PIN ถูกล็อก (ใส่ผิดครบ 5 ครั้ง)'
-                                        : (status?.isConfigured == true
-                                              ? 'ตั้งค่า PIN แล้ว (พร้อมใช้งานออฟไลน์)'
-                                              : 'ยังไม่ได้ตั้งค่า PIN ออฟไลน์')),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isDegraded
-                                  ? 'ขณะนี้อยู่ในโหมดออฟไลน์ (ตั้งค่าได้เมื่อออนไลน์เท่านั้น)'
-                                  : (status?.isLocked == true
-                                        ? 'กรุณากดตั้งค่าใหม่เพื่อปลดล็อก'
-                                        : (status?.isConfigured == true
-                                              ? 'สามารถเข้าสู่ระบบด้วย PIN ได้เมื่อไม่มีอินเทอร์เน็ต'
-                                              : 'กดปุ่มเพื่อตั้งค่า PIN 4-6 หลัก')),
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppTones.of(context).muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        action: AppButton(
-                          label: status?.isConfigured == true
-                              ? 'เปลี่ยน PIN'
-                              : 'ตั้งค่า PIN',
-                          icon: Icons.edit,
-                          onPressed: isDegraded
-                              ? null
-                              : () => OfflinePinSetupDialog.show(
-                                  context,
-                                  onSuccess: _reload,
-                                ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-        ),
-      ],
+                  action: AppButton.secondary(
+                    label: status?.isConfigured == true
+                        ? 'เปลี่ยน PIN'
+                        : 'ตั้งค่า PIN',
+                    icon: Icons.edit,
+                    onPressed: isDegraded
+                        ? null
+                        : () => OfflinePinSetupDialog.show(
+                            context,
+                            onSuccess: _reload,
+                          ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
     );
   }
 
@@ -1158,15 +1094,11 @@ class _GeneralTabState extends State<_GeneralTab> {
     return SyncStatusBuilder(
       builder: (context, status, isDegraded) {
         return _ContentPane(
-          title: 'ข้อมูลร้านค้า',
-          // owner-ratified 2026-10-12
-          subtitle: 'ชื่อร้าน ที่อยู่ และค่าที่ใช้พิมพ์บนใบเสร็จและใบเสนอราคา',
           children: [
             AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const _SectionTitle('ชื่อและที่อยู่'),
                   LayoutBuilder(
                     builder: (context, constraints) {
                       final twoCol = constraints.maxWidth > 480;
@@ -1250,10 +1182,13 @@ class _GeneralTabState extends State<_GeneralTab> {
                     },
                   ),
                   const SizedBox(height: 20),
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    runSpacing: 8,
                     children: [
                       AppButton(
                         label: 'บันทึกการตั้งค่า',
+                        big: true,
                         onPressed: isDegraded ? null : _save,
                       ),
                       const SizedBox(width: 12),
@@ -1302,49 +1237,38 @@ class _ThemeTab extends StatelessWidget {
         mode: ThemeMode.dark,
         label: 'โหมดมืด', // agent ร่าง — owner approval
         desc: 'พื้นหลังมืด เหมาะสำหรับแสงน้อย',
-        bg: const Color(0xFF0B2444),
-        fg: const Color(0xFFFFFFFF),
+        bg: AppColors.pageDark,
+        fg: AppColors.white,
         active: isDark,
       ),
       _ThemeCardData(
         mode: ThemeMode.light,
         label: 'โหมดสว่าง', // agent ร่าง — owner approval
         desc: 'พื้นหลังสว่าง อ่านง่ายสำหรับผู้สูงอายุ',
-        bg: const Color(0xFFFFFBF2),
-        fg: const Color(0xFF0B2444),
+        bg: AppColors.page,
+        fg: AppColors.navy,
         active: !isDark,
       ),
     ];
     return _ContentPane(
-      title: 'ธีมการแสดงผล',
-      subtitle: 'สีพื้นหลัง ขนาดตัวอักษร และการขยายหน้าจอ', // owner-ratified 2026-10-12
       children: [
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 500),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final w = (constraints.maxWidth - 16) / 2;
-              return Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                children: [
-                  for (final c in cards)
-                    SizedBox(
-                      width: w,
-                      child: _ThemeCard(
-                        data: c,
-                        onTap: () => context.read<ThemeModeCubit>().set(c.mode),
-                      ),
-                    ),
-                ],
-              );
-            },
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              for (final c in cards)
+                Expanded(
+                  child: _ThemeCard(
+                    data: c,
+                    onTap: () => context.read<ThemeModeCubit>().set(c.mode),
+                  ),
+                ),
+            ],
           ),
         ),
-        const SizedBox(height: 32),
         // ── Whole-screen zoom (elderly) ──
         const _UiZoomSection(),
-        const SizedBox(height: 24),
         // ── Font scale section ──
         const _FontScaleSection(),
       ],
@@ -1383,14 +1307,12 @@ class _ThemeCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: data.active
-              ? theme.colorScheme.primary.withValues(alpha: 0.08)
-              : theme.colorScheme.surface,
+          color: theme.colorScheme.surface,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: data.active
                 ? theme.colorScheme.primary
-                : theme.dividerColor,
+                : theme.colorScheme.surface,
             width: 2,
           ),
         ),
@@ -1401,8 +1323,7 @@ class _ThemeCard extends StatelessWidget {
               height: 70,
               decoration: BoxDecoration(
                 color: data.bg,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.black.withValues(alpha: 0.1)),
+                borderRadius: BorderRadius.circular(7),
               ),
               alignment: Alignment.center,
               child: Text(
@@ -1434,11 +1355,7 @@ class _ThemeCard extends StatelessWidget {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  Icon(
-                    Icons.check,
-                    size: 18,
-                    color: theme.colorScheme.primary,
-                  ),
+                  Icon(Icons.check, size: 18, color: theme.colorScheme.primary),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
@@ -1446,7 +1363,7 @@ class _ThemeCard extends StatelessWidget {
                       style: TextStyle(
                         color: theme.colorScheme.primary,
                         fontWeight: FontWeight.w700,
-                        fontSize: 13,
+                        fontSize: 14.5,
                       ),
                     ),
                   ),
@@ -1628,23 +1545,9 @@ class _FontScaleSection extends StatelessWidget {
           ),
           // ── Scale label ──
           Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Text(
-                '${currentScale.toStringAsFixed(2)}x',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 16,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
+            child: Text(
+              '${currentScale.toStringAsFixed(2)}x',
+              style: AppType.name,
             ),
           ),
           const SizedBox(height: 20),
@@ -1652,34 +1555,19 @@ class _FontScaleSection extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.5,
-              ),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: theme.dividerColor),
+              color: AppTones.of(context).quiet,
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.preview,
-                      size: 16,
-                      color: theme.colorScheme.secondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'ตัวอย่าง',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.secondary,
-                      ),
-                    ),
-                  ],
+                Text(
+                  'ตัวอย่าง',
+                  style: AppType.second.copyWith(
+                    color: AppTones.of(context).muted,
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 Text(
                   'ศรีสุรัตน์ ออโต้พาร์ท',
                   style: theme.textTheme.titleMedium?.copyWith(
@@ -1751,66 +1639,29 @@ class _FontScalePresetCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final card = InkWell(
-      onTap: enabled ? onTap : null,
-      borderRadius: BorderRadius.circular(10),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeInOut,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-        decoration: BoxDecoration(
-          color: active
-              ? theme.colorScheme.primary.withValues(alpha: 0.1)
-              : theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.5,
-                ),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: active ? theme.colorScheme.primary : theme.dividerColor,
-            width: active ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 22,
-              color: active
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.secondary,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-                color: active
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurface,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (valueText != null) ...[
-              const SizedBox(height: 2),
+    final scheme = Theme.of(context).colorScheme;
+    final ink = active ? scheme.onPrimary : scheme.onSurface;
+    final card = Material(
+      color: active ? scheme.primary : AppTones.of(context).quiet,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          child: Column(
+            spacing: 4,
+            children: [
+              Icon(active ? Icons.check : icon, size: 22, color: ink),
               Text(
-                valueText!,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 13,
-                  color: active
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.secondary,
-                ),
+                label,
+                style: TextStyle(fontWeight: FontWeight.w700, color: ink),
+                textAlign: TextAlign.center,
               ),
+              if (valueText != null)
+                Text(valueText!, style: TextStyle(fontSize: 14.5, color: ink)),
             ],
-            if (active) ...[
-              const SizedBox(height: 4),
-              Icon(Icons.check, size: 16, color: theme.colorScheme.primary),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -2123,31 +1974,29 @@ class _BackupTabState extends State<_BackupTab> {
         final counts =
             (meta['recordCounts'] as Map?)?.cast<String, dynamic>() ?? {};
         return _ContentPane(
-          title: 'สำรอง / กู้คืนข้อมูล',
-          // owner-ratified 2026-10-12
-          subtitle: 'เก็บสำเนาข้อมูลร้านไว้เป็นไฟล์ หรือนำไฟล์สำรองกลับมาใช้',
           children: [
-            // sub-tab bar — restore replaces the shop's data, so it reads as
-            // the dangerous choice before it is even opened.
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _SubTabBtn(
-                    label: 'สำรองข้อมูล',
-                    active: _mode == 'backup',
-                    onTap: () => setState(() => _mode = 'backup'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                PageChip(
+                  selected: _mode == 'backup',
+                  onTap: () => setState(() => _mode = 'backup'),
+                  child: const Text('สำรองข้อมูล'),
+                ),
+                // Restore replaces the shop's data, so it reads as the
+                // dangerous choice before it is even opened.
+                PageChip(
+                  selected: _mode == 'restore',
+                  onTap: () => setState(() => _mode = 'restore'),
+                  child: Text(
+                    'กู้คืนข้อมูล',
+                    style: _mode == 'restore'
+                        ? null
+                        : TextStyle(color: AppTones.of(context).danger),
                   ),
-                  _SubTabBtn(
-                    label: 'กู้คืนข้อมูล',
-                    active: _mode == 'restore',
-                    danger: true,
-                    onTap: () => setState(() => _mode = 'restore'),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
             if (_mode == 'backup') ..._backupView(counts, isDegraded),
             if (_mode == 'restore') ..._restoreView(isDegraded),
@@ -2160,9 +2009,11 @@ class _BackupTabState extends State<_BackupTab> {
   List<Widget> _backupView(Map<String, dynamic> counts, bool isDegraded) {
     final toServer = context.read<SnapshotRepository>().restoresViaServer;
     return [
-      const _InfoBox(
-        text:
-            'ข้อมูลทั้งหมดเก็บในเครื่อง หากล้างข้อมูลหรือเปลี่ยนเครื่อง ข้อมูลจะหาย แนะนำสำรองทุกสัปดาห์',
+      Text(
+        toServer
+            // agent ร่าง — owner approval
+            ? 'ข้อมูลร้านอยู่บนเซิร์ฟเวอร์ แนะนำดาวน์โหลดสำเนาเก็บไว้ทุกสัปดาห์'
+            : 'ข้อมูลทั้งหมดเก็บในเครื่อง หากล้างข้อมูลหรือเปลี่ยนเครื่อง ข้อมูลจะหาย แนะนำสำรองทุกสัปดาห์',
       ),
       AppCard(
         child: Column(
@@ -2176,6 +2027,7 @@ class _BackupTabState extends State<_BackupTab> {
                 label: toServer
                     ? 'ดาวน์โหลดไฟล์ backup (.zip)' // agent ร่าง
                     : 'ดาวน์โหลดไฟล์ backup (.json)',
+                big: true,
                 icon: Icons.download,
                 onPressed: isDegraded || _exporting ? null : _handleExport,
               ),
@@ -2218,15 +2070,13 @@ class _BackupTabState extends State<_BackupTab> {
     final pcounts =
         (pmeta['recordCounts'] as Map?)?.cast<String, dynamic>() ?? const {};
     return [
-      _InfoBox(
-        danger: true,
-        text: toServer
+      _DangerNote(
+        toServer
             ? _serverRestoreNote
             : 'การกู้คืนจะแทนที่ข้อมูลทั้งหมด — ตรวจสอบไฟล์ให้ถูกต้องก่อนกด "กู้คืน"',
       ),
       if (offline) ...[
         const _OfflineNote('ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถกู้คืนข้อมูลได้'),
-        const SizedBox(height: 12),
       ],
       InkWell(
         onTap: isDegraded ? null : _pickFile,
@@ -2295,9 +2145,8 @@ class _BackupTabState extends State<_BackupTab> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: AppColors.error.withValues(alpha: 0.1),
+                    color: AppColors.error.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.error, width: 2),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2388,93 +2237,17 @@ class _BackupTabState extends State<_BackupTab> {
   }
 }
 
-class _SubTabBtn extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  /// Marks the choice that replaces data (restore) in the error colour.
-  final bool danger;
-  const _SubTabBtn({
-    required this.label,
-    required this.active,
-    required this.onTap,
-    this.danger = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dangerTone = AppTones.of(context).danger;
-    final accent = danger ? dangerTone : theme.colorScheme.primary;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: active
-              ? accent.withValues(alpha: 0.1)
-              : theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: active
-                ? accent
-                : (danger
-                      ? dangerTone.withValues(alpha: 0.4)
-                      : theme.dividerColor),
-            width: active ? 2 : 1,
-          ),
-        ),
-        child: Center(
-          widthFactor: 1,
-          heightFactor: 1,
-          child: Text(
-            label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: danger
-                  ? dangerTone
-                  : (active
-                        ? theme.colorScheme.onSurface
-                        : theme.colorScheme.secondary),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _InfoBox extends StatelessWidget {
+/// What a restore does to the shop's data, in red.
+class _DangerNote extends StatelessWidget {
   final String text;
-  final bool danger;
-  const _InfoBox({required this.text, this.danger = false});
+  const _DangerNote(this.text);
 
   @override
   Widget build(BuildContext context) {
-    final color = danger
-        ? AppTones.of(context).danger
-        : AppTones.of(context).muted;
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: danger ? 0.08 : 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
+    return AppCard(
       child: Text(
         text,
-        style: TextStyle(
-          fontSize: 13,
-          height: 1.6,
-          color: danger
-              ? color
-              : Theme.of(context).colorScheme.secondary,
-        ),
+        style: TextStyle(height: 1.5, color: AppTones.of(context).danger),
       ),
     );
   }
@@ -2494,7 +2267,6 @@ class _RecordGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final entries = <List<dynamic>>[
       ['สินค้า', _n('products')],
       ['ลูกค้า', _n('customers')],
@@ -2524,37 +2296,17 @@ class _RecordGrid extends StatelessWidget {
             for (final e in entries)
               SizedBox(
                 width: w,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest.withValues(
-                      alpha: 0.5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      e[0] as String,
+                      style: AppType.second.copyWith(
+                        color: AppTones.of(context).muted,
+                      ),
                     ),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        e[0] as String,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: theme.colorScheme.secondary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${e[1]}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 22,
-                        ),
-                      ),
-                    ],
-                  ),
+                    Text('${e[1]}', style: AppType.amount),
+                  ],
                 ),
               ),
           ],
@@ -2577,9 +2329,8 @@ class _StatusBanner extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color),
       ),
       child: Row(
         children: [
@@ -2595,7 +2346,7 @@ class _StatusBanner extends StatelessWidget {
               style: TextStyle(
                 color: color,
                 fontWeight: FontWeight.w700,
-                fontSize: 14,
+                fontSize: 16,
               ),
             ),
           ),
@@ -2867,7 +2618,6 @@ class _ExportTabState extends State<_ExportTab> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    final theme = Theme.of(context);
     final fs = _filteredSales();
     final billCount = fs.length;
     final revenue = fs.fold<double>(0, (s, t) => s + t.sale.total);
@@ -2882,29 +2632,24 @@ class _ExportTabState extends State<_ExportTab> {
     ];
 
     return _ContentPane(
-      title: 'ส่งออกข้อมูล',
-      subtitle:
-          'ดาวน์โหลดยอดขายและสต็อกเป็นไฟล์ CSV เปิดใน Excel ได้', // owner-ratified 2026-10-12
       children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final r in ranges)
+              PageChip(
+                selected: _range == r[0],
+                onTap: () => setState(() => _range = r[0]),
+                child: Text(r[1]),
+              ),
+          ],
+        ),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _SectionTitle('ช่วงวันที่'),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final r in ranges)
-                    _RangeBtn(
-                      label: r[1],
-                      active: _range == r[0],
-                      onTap: () => setState(() => _range = r[0]),
-                    ),
-                ],
-              ),
               if (_range == 'custom') ...[
-                const SizedBox(height: 12),
                 // Phone: one field per line so each date is readable.
                 LayoutBuilder(
                   builder: (context, constraints) {
@@ -2938,31 +2683,23 @@ class _ExportTabState extends State<_ExportTab> {
                   },
                 ),
               ],
-              const SizedBox(height: 16),
-              // Summary bar
-              Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: theme.dividerColor),
-                  borderRadius: BorderRadius.circular(8),
-                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 12),
                 child: Row(
+                  spacing: 12,
                   children: [
-                    _SummaryCell(label: 'บิล', value: '$billCount'),
-                    _divider(theme),
                     _SummaryCell(label: 'ยอดรวม', value: baht(revenue)),
-                    _divider(theme),
+                    _SummaryCell(label: 'บิล', value: '$billCount'),
                     _SummaryCell(label: 'รายการ', value: '$itemCount'),
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
               _ExportRow(
                 title: 'ยอดขายรายบิล',
                 desc: '1 แถว = 1 บิล · เลขที่, วันที่, ยอดรวม, วิธีชำระ',
                 meta: '$billCount แถว',
                 onTap: _exportSummary,
               ),
-              const SizedBox(height: 10),
               _ExportRow(
                 title: 'รายการสินค้าที่ขาย',
                 desc:
@@ -2970,7 +2707,6 @@ class _ExportTabState extends State<_ExportTab> {
                 meta: '$itemCount แถว',
                 onTap: _exportDetail,
               ),
-              const SizedBox(height: 10),
               _ExportRow(
                 title: 'สต็อกปัจจุบัน',
                 desc: 'ไม่ขึ้นกับช่วงวันที่ · รหัส, ราคา, สต็อก, ซัพพลายเออร์',
@@ -2978,7 +2714,7 @@ class _ExportTabState extends State<_ExportTab> {
                 onTap: _exportInventory,
               ),
               if (_exported != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 _StatusBanner(
                   success: true,
                   message:
@@ -2988,7 +2724,6 @@ class _ExportTabState extends State<_ExportTab> {
             ],
           ),
         ),
-        const SizedBox(height: 16),
         // Owner-approved 2026-10-23: the monthly sales-tax report for ภ.พ.30,
         // next to the other accounting exports and through the same CSV path.
         AppCard(
@@ -3000,9 +2735,6 @@ class _ExportTabState extends State<_ExportTab> {
       ],
     );
   }
-
-  Widget _divider(ThemeData theme) =>
-      Container(width: 1, height: 44, color: theme.dividerColor);
 
   /// Calendar button for a custom-range field: writes the picked day into the
   /// field as the same `yyyy-MM-dd` text the owner could type, so
@@ -3035,93 +2767,26 @@ class _ExportTabState extends State<_ExportTab> {
   }
 }
 
-class _RangeBtn extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-  const _RangeBtn({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        constraints: const BoxConstraints(minHeight: 44),
-        decoration: BoxDecoration(
-          color: active
-              ? theme.colorScheme.primary
-              : theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: active ? theme.colorScheme.primary : theme.dividerColor,
-          ),
-        ),
-        // Factor 1: hug the label in the Wrap, not one full-width bar each.
-        child: Center(
-          widthFactor: 1,
-          heightFactor: 1,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-              color: active
-                  ? theme.colorScheme.onPrimary
-                  : theme.colorScheme.secondary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SummaryCell extends StatelessWidget {
   final String label;
   final String value;
   const _SummaryCell({required this.label, required this.value});
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Column(
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                value,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 22,
-                  height: 1,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                color: theme.colorScheme.secondary,
-              ),
-            ),
-          ],
+  Widget build(BuildContext context) => Expanded(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: AppType.second.copyWith(color: AppTones.of(context).muted),
         ),
-      ),
-    );
-  }
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(value, style: AppType.amount.copyWith(fontSize: 26)),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ExportRow extends StatelessWidget {
@@ -3140,35 +2805,24 @@ class _ExportRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: theme.dividerColor),
+        border: Border(top: BorderSide(color: theme.dividerColor)),
       ),
       child: _ActionRow(
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 3),
+            Text(title, style: AppType.name),
             Text(
               desc,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.secondary,
-                height: 1.5,
-              ),
+              style: AppType.second.copyWith(color: AppTones.of(context).muted),
             ),
             const SizedBox(height: 4),
             Text(
               meta,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14.5,
                 fontWeight: FontWeight.w700,
                 color: AppTones.of(context).muted,
               ),

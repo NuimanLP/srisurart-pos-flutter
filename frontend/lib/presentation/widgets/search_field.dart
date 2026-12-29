@@ -1,5 +1,6 @@
-// SearchField — a rounded search input with a leading magnifier and a clear (✕)
-// button that appears when there is text. Mirrors the preview search bar.
+// SearchField — a white search box with a navy line, a leading magnifier and a
+// clear (✕) button that appears when there is text. [searchDecoration] is the same
+// look for a box with buttons of its own (scan, camera).
 //
 //   SearchField(
 //     hint: 'ค้นหาอะไหล่…',
@@ -10,6 +11,40 @@
 // its own controller and shows/hides the clear button automatically.
 
 import 'package:flutter/material.dart';
+
+import '../../core/theme/app_tones.dart';
+
+/// 48 px high, or 60 ([big]) on the screens where searching is the work.
+InputDecoration searchDecoration(
+  BuildContext context, {
+  required String hint,
+  IconData icon = Icons.search,
+  Widget? suffix,
+  bool big = false,
+}) {
+  final scheme = Theme.of(context).colorScheme;
+  OutlineInputBorder line(double width) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(10),
+    borderSide: BorderSide(color: scheme.primary, width: width),
+  );
+  return InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(color: AppTones.of(context).muted),
+    isDense: true,
+    filled: true,
+    fillColor: scheme.surface,
+    prefixIcon: Padding(
+      padding: EdgeInsets.only(left: big ? 16 : 12, right: big ? 12 : 8),
+      child: Icon(icon, size: big ? 28 : 22),
+    ),
+    // At least; a larger text makes it higher.
+    constraints: BoxConstraints(minHeight: big ? 60 : 48),
+    contentPadding: EdgeInsets.symmetric(vertical: big ? 17 : 12),
+    suffixIcon: suffix,
+    enabledBorder: line(2),
+    focusedBorder: line(3),
+  );
+}
 
 class SearchField extends StatefulWidget {
   final String hint;
@@ -60,11 +95,11 @@ class _SearchFieldState extends State<SearchField> {
       autofocus: widget.autofocus,
       onChanged: widget.onChanged,
       textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: widget.hint,
-        prefixIcon: const Icon(Icons.search, size: 20),
-        isDense: true,
-        suffixIcon: hasText
+      style: const TextStyle(fontSize: 17),
+      decoration: searchDecoration(
+        context,
+        hint: widget.hint,
+        suffix: hasText
             ? IconButton(
                 // owner-ratified 2026-10-12.
                 tooltip: 'ล้างคำค้นหา',
@@ -75,7 +110,6 @@ class _SearchFieldState extends State<SearchField> {
                 },
               )
             : null,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       ),
     );
   }

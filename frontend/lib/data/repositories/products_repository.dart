@@ -131,6 +131,13 @@ class ProductsRepository {
   /// asks the server; null when there is no server to ask (the Drift build).
   Future<List<ProductRow>?> getCached() async => null;
 
+  /// Whether the last [getAll] had the whole answer of the server; false: it is
+  /// (in part) what was on this device. The Drift build is its own truth.
+  bool get upToDate => true;
+
+  /// The answer that [getAll] did not get has come after all, by itself.
+  Stream<void> get caughtUp => const Stream.empty();
+
   /// [getAll] for a caller that must not work from a stale cache (stocktake
   /// deltas). The Drift build is its own truth, so it is the same read; the
   /// API build throws when the product pull fails instead of ignoring it.
@@ -345,11 +352,11 @@ class ProductsRepository {
   /// (02_API_SCREENS.md §3.2.1). Never on the Drift build.
   Future<bool> isAiSuggestionEnabled() async => false;
 
-  /// Reads a product photo ([jpeg], already shrunk) into a proposal; writes
-  /// nothing. API build only — callers gate on [isAiSuggestionEnabled].
-  /// Completing [abort] cancels the request.
-  Future<AiProductSuggestion> suggestFromPhoto(
-    Uint8List jpeg, {
+  /// Reads the photos of one product ([jpegs]: 1 to 4, already shrunk, the
+  /// main one first) into a proposal; writes nothing. API build only — callers
+  /// gate on [isAiSuggestionEnabled]. Completing [abort] cancels the request.
+  Future<AiProductSuggestion> suggestFromPhotos(
+    List<Uint8List> jpegs, {
     Future<void>? abort,
   }) => throw UnsupportedError('AI suggestions need the server');
 
@@ -413,8 +420,7 @@ class ProductsRepository {
 
   /// Port of db.js getCatColor: CAT_PALETTE[index-in-categories % len]; hash
   /// fallback for categories not in the list.
-  Future<String> catColor(String name) async {
-    final cats = await getCategories();
+  static String catColor(String name, List<String> cats) {
     final idx = cats.indexOf(name);
     if (idx >= 0) return catPalette[idx % catPalette.length];
     // Fallback: hash for unknown categories, mirrors db.js getCatColor exactly.

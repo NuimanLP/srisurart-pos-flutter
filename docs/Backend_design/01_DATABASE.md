@@ -455,6 +455,21 @@ CREATE TABLE audit_log (
 CREATE INDEX idx_audit_tenant_time ON audit_log (tenant_id, created_at DESC);
 ```
 
+**การแก้ไขเรื่องเงินที่ลง `audit_log` (2026-12-29)** — ทรานแซกชันเดียวกับการแก้ ใส่ user + device เสมอ และเฉพาะเมื่อค่าเปลี่ยนจริง:
+
+| `action` | เมื่อ | `before` → `after` |
+|---|---|---|
+| `product.price_change` | ราคาหรือต้นทุนเปลี่ยนจากหน้าแก้ไขสินค้า | `price` / `cost` เฉพาะตัวที่เปลี่ยน |
+| `product.delete` · `customer.delete` · `mechanic.delete` | ลบสำเร็จครั้งแรก | สินค้า: ราคา ต้นทุน สต็อก · คน: ไม่มี (มีแค่ id) |
+| `return.create` | รับคืน | เลข CN, บิล, ยอดคืน, วิธีคืน, กะ, บิลถูก void ไหม |
+| `mechanic.credit_limit` | ตั้งหรือแก้วงเงิน | วงเงินเก่า → ใหม่ |
+| `mechanic.credit_payment` · `…_overpayment` | รับชำระหนี้ (เกินยอดค้างใช้ชื่อหลัง) | เลข CP, ยอด, หนี้ก่อนและหลัง |
+| `drawer.entry` | เงินเข้า/ออกลิ้นชัก | กะ, ประเภท, ยอด |
+| `settings.update` | `taxRate` `taxId` `branchNo` | เฉพาะตัวที่เปลี่ยน |
+
+🔴 **ห้ามใส่ชื่อ เบอร์โทร หรือข้อความที่พิมพ์เอง** (เหตุผลคืนของ, note ของลิ้นชัก): แถวใน `audit_log` ลบไม่ได้ · ข้อความอยู่ในแถวของเอกสารนั้นแล้ว ·
+การขายไม่ลงแถว เพราะบิลบอกคนขายและเครื่องอยู่แล้ว · PO รับของ, ปรับสต็อก, void มีแถวอยู่เดิม
+
 > ### ⚠️ `change_log` มีบั๊ก cursor ที่ต้องรู้ก่อนใช้
 > `BIGSERIAL` จ่ายเลข **ตอน INSERT ไม่ใช่ตอน COMMIT** — transaction ที่ได้ `server_seq = 100`
 > อาจ commit **ทีหลัง** ตัวที่ได้ 101 ดังนั้นเครื่องที่ pull ไปถึง 101 แล้วขอ `> 101`
@@ -932,6 +947,7 @@ CREATE TABLE owner_review_items (
                  'receipt_renumbered',    -- ชนิดที่ 6 + ตั้งชื่อ ck_owner_review_items_kind: migration …4400 (owner 2026-09-25)
                  'quote_conflict',        -- ชนิดที่ 7: migration …4700 (owner 2026-10-03, 08 §6.1 — บิลออฟไลน์จากใบเสนอราคาที่ชน)
                  'drawer_overdrawn_offline', -- ชนิดที่ 8: migration …4800 (owner 2026-10-03, ต่อจาก PR #580 — เงินออกจากลิ้นชักตอนออฟไลน์เกินยอดที่ควรมี)
+                 'credit_not_deducted',   -- ชนิดที่ 10: migration 1788652806500 (2026-12-29 — หักจากเครดิตได้ไม่ครบ, §7.3)
                  'product_created')),     -- ชนิดที่ 9: migration 1788652805400 (2026-12-25 — สินค้าที่คนไม่ใช่เจ้าของเพิ่ม, 02 §3.2.1)
   ref_id       UUID NOT NULL,
   details      JSONB NOT NULL DEFAULT '{}',
@@ -1191,6 +1207,12 @@ IndexedDB ก้อนเดียวกับ counter — **ล้าง storag
   ถ้า CHECK ยิงเมื่อไหร่ แปลว่าโค้ดเราลืม clamp ไม่ใช่ผู้ใช้ทำอะไรผิด
   ⚠️ **วันนี้มี CHECK แค่ `customers.points` กับ `mechanics.credit_balance`** — `total_spend` และ
   `total_sales` ไม่มี assertion ในฐานข้อมูล การ clamp ของสองตัวนี้พึ่งโค้ดอย่างเดียว (ดู §11)
+* **ยอดที่หักจาก `credit_balance` ไม่ได้ (ช่างจ่ายไปก่อนแล้ว) ต้องไม่หายเงียบ** (2026-12-29): กฎ clamp คงเดิม แต่ใบลดหนี้/void
+  ตอบ `creditNotDeducted` และลงรายการตรวจ `credit_not_deducted` ในทรานแซกชันเดียวกัน ทั้งออนไลน์และออฟไลน์
+* **CHECK เงินของบิล/ใบลดหนี้** (migration 1788652806500): `ck_sales_money` (ไม่ติดลบ และ `total` = `subtotal − discount` ±0.02 โดยหยุดที่ 0),
+  `ck_returns_money` (ผลต่าง ±0.02 เท่านั้น — ไฟล์เก่าอาจติดลบได้), `ck_sale_items_price`, `ck_return_items_price` ·
+  บิลเครดิตที่ไม่มีช่าง server ปฏิเสธแล้ว แต่ยังไม่มี CHECK เพราะ release ก่อนหน้าเขียนได้
+  · import: pre-flight ใช้กติกาเดียวกันและบอก id · ไฟล์ที่ไม่มี subtotal/discount คำนวณจากตัวเลขที่เหลือ, `total` ไม่เดาให้
 * คืนครบทั้งบิล → `sales.voided = TRUE` อัตโนมัติ
 * บิลที่ `voided` แล้วห้ามคืนซ้ำ (`Bill already voided`)
 
@@ -1254,7 +1276,7 @@ CREATE POLICY tenant_isolation ON products
 - `owner_review_items` — policy เขียนแยกใน …3002 (ไม่มี `NULLIF`) → แก้แล้วใน …4200 เป็น `tenant_isolation` แบบเดียวกับตารางอื่น ดู §11
 
 **สิ่งที่ตั้งไว้ที่ role `pos_app` (migration 1788652800001 / 1788652802131 / 1788652804100):**
-- `GRANT SELECT, INSERT, UPDATE, DELETE` ทุกตาราง **ยกเว้น `movements` และ `audit_log` = `SELECT, INSERT` เท่านั้น** (`audit_log` ถูก REVOKE UPDATE/DELETE ใน …4100, #399)
+- `GRANT SELECT, INSERT, UPDATE, DELETE` ทุกตาราง **ยกเว้น `movements` และ `audit_log` = `SELECT, INSERT` เท่านั้น** (`audit_log` ถูก REVOKE UPDATE/DELETE ใน …4100, #399) · `tenants` = `SELECT` อย่างเดียว · `platform_admins` = ไม่มีสิทธิ์เลย (เก็บ password hash, เขียน/อ่านผ่าน admin เท่านั้น) (…5500, 2026-12-29)
 - `statement_timeout = 25s`, `idle_in_transaction_session_timeout = 5s`
   (ห้ามตั้ง `statement_timeout` ≤ `CLAIM_LOCK_TIMEOUT` — ทำให้ `503 IDEMPOTENCY_KEY_IN_FLIGHT` ไม่มีทางเกิด)
 - ฟังก์ชัน `SECURITY DEFINER` สำหรับงานที่ต้องหาข้ามร้านก่อนรู้ tenant (migration …002 / …3003):
@@ -1325,7 +1347,7 @@ flowchart LR
    - ค่าที่เดิม clamp เงียบ ๆ (validate ก่อน แล้วค่อย clamp — บทเรียนจาก #22): `credit_balance`
      ติดลบ, `points`/`minStock` ติดลบ, และ `qty` ของบรรทัดขาย/คืน/PO/ใบเสนอราคาที่เป็น 0, ติดลบ,
      ไม่ใช่จำนวนเต็ม หรือหายไปเฉย ๆ — ทุกจุดปฏิเสธเป็น 400 พร้อม id แทนการ clamp
-   - `deletedAt` บนลูกค้า/ช่าง (Drift schema v2) — import เป็นแถว soft-deleted ตามไฟล์ ไม่ใช่แถว live
+   - `deletedAt` บนลูกค้า/ช่าง (Drift schema v2) และสินค้า (ไฟล์จาก server ตั้งแต่ 2026-12-29) — import เป็นแถว soft-deleted ตามไฟล์ ไม่ใช่แถว live
 3. **นำเข้าเป็น background job** (BullMQ, ตัดสินโดยเจ้าของโปรเจกต์ 2026-09-15, #239): `POST
    .../import` ตอบ `202 Accepted` พร้อม `jobId` ทันทีหลัง pre-flight ผ่าน, worker แยก
    (`TenantImportProcessor`) เป็นคนเขียนจริงตามลำดับ dependency ด้านล่าง — `GET

@@ -1,28 +1,30 @@
-// products_screen.dart — Inventory Management (4 tabs).
+// products_screen.dart — สินค้า/สต็อก: the stock list, and from its งานสต็อก menu
+// the suppliers, the price calculation and the stock report.
 //
-// Flutter port of pos/ProductsScreen.jsx (Stock / Price Calc / Suppliers /
-// Reports) + the LabelPrinter sub-view. Data flows ONLY through repository
-// injection; money is formatted with baht(); category colors come from
-// AppColors.catColor (db.js getCatColor parity). Stock can only change via the
-// "± ปรับ" adjust action (adjustStock clamps at 0 + writes a movement) or the
-// ตรวจนับสต็อก page (widgets/stocktake_view.dart, the same adjustStock); the edit
-// form strips stock + partNo exactly like the JSX.
+// Flutter port of pos/ProductsScreen.jsx + the LabelPrinter sub-view; the look is
+// docs/report/new-look-2026-12-29. Data flows ONLY through repository injection;
+// money is formatted with baht(). Stock can only change via ปรับสต็อก (adjustStock
+// clamps at 0 + writes a movement) or the ตรวจนับสต็อก page
+// (widgets/stocktake_view.dart, the same adjustStock); the edit form strips
+// stock + partNo exactly like the JSX.
 
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
-import '../../core/errors/pos_exception.dart';
 import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/ai_product_paste.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/supplier_name.dart';
@@ -34,30 +36,40 @@ import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/repositories/suppliers_repository.dart';
 import '../../domain/models/aggregates.dart';
-import '../../domain/models/ai_product_suggestion.dart';
+import '../../domain/models/product_draft.dart';
 import '../../domain/reports/net_sales.dart'
     show NetSales, PaymentGroup, TopItem, toReportLites;
 import '../../domain/search/product_search.dart';
+import '../widgets/app_button.dart';
+import '../widgets/app_card.dart';
 import '../widgets/barcode_scan_button.dart';
 import '../widgets/bill_history_notice.dart';
 import '../widgets/confirm_dialog.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/label_printer.dart';
 import '../widgets/lazy_data_table.dart';
 import '../widgets/low_stock_alert.dart' show StockLevel, stockLevel;
 import '../widgets/loading_view.dart';
 import '../widgets/money_input_formatters.dart';
+import '../widgets/not_loaded.dart';
+import '../widgets/page_controls.dart';
 import '../widgets/product_image_editor.dart';
-import '../widgets/sale_photo_camera.dart';
+import '../widgets/search_field.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/stock_block.dart';
 import '../widgets/stocktake_view.dart' show StocktakePage;
 import '../widgets/supplier_groups.dart';
 import '../widgets/sync_status_builder.dart';
 import '../widgets/thai_format.dart';
+import 'add_by_photo.dart';
 import 'purchase_orders_screen.dart' show PoPrefill;
 import 'vehicle_search_screen.dart';
 
 part 'products_suppliers_tab.part.dart';
+
+/// What the screen shows; the others are opened from งานสต็อก.
+enum _View { stock, prices, suppliers, report }
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -66,175 +78,35 @@ class ProductsScreen extends StatefulWidget {
   State<ProductsScreen> createState() => _ProductsScreenState();
 }
 
-class _ProductsScreenState extends State<ProductsScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+class _ProductsScreenState extends State<ProductsScreen> {
+  _View _view = _View.stock;
+
+  void _open(_View view) => setState(() => _view = view);
+  void _back() => _open(_View.stock);
 
   @override
-  void initState() {
-    super.initState();
-    _tabs = TabController(length: 4, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
-  }
-
-  // Mirrors ProductsScreen.jsx: the "🔍 ค้นหาตามรุ่นรถ" button renders the
-  // VehicleSearch modal in place (setShowVehicleSearch(true)). Here we show the
-  // same VehicleSearchScreen content as a fullscreen dialog with a close
-  // affordance (the screen is a self-contained Scaffold with no close button).
-  Future<void> _openVehicleSearch(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        insetPadding: EdgeInsets.all(
-          MediaQuery.sizeOf(ctx).width < AppBreakpoints.compact ? 8 : 24,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: IconButton(
-                tooltip: 'ปิด',
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(ctx).pop(),
-              ),
-            ),
-            const Expanded(child: VehicleSearchScreen()),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      backgroundColor: theme.colorScheme.surfaceContainerLow,
-      body: Column(
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  offset: const Offset(0, 2),
-                  blurRadius: 6,
-                ),
-              ],
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TabBar(
-                      controller: _tabs,
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
-                      labelColor: theme.colorScheme.primary,
-                      unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
-                      indicatorColor: theme.colorScheme.primary,
-                      indicatorWeight: 3,
-                      dividerColor: Colors.transparent,
-                      labelStyle: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                      unselectedLabelStyle: const TextStyle(
-                        fontWeight: FontWeight.normal,
-                        fontSize: 16,
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      tabs: const [
-                        Tab(text: 'สต็อก', height: 64),
-                        Tab(text: 'คำนวณราคา', height: 64),
-                        Tab(text: 'ซัพพลายเออร์', height: 64),
-                        Tab(text: 'รายงานสต็อก', height: 64),
-                      ],
-                    ),
-                  ),
-                  // A phone keeps the tab strip readable: the vehicle search
-                  // shrinks to an icon (same action, label as tooltip).
-                  if (MediaQuery.sizeOf(context).width < AppBreakpoints.compact)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8, left: 4),
-                      child: IconButton.filledTonal(
-                        tooltip: 'ค้นหาตามรุ่นรถ',
-                        style: IconButton.styleFrom(
-                          backgroundColor: theme.colorScheme.primary.withValues(
-                            alpha: 0.1,
-                          ),
-                          foregroundColor: theme.colorScheme.primary,
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () => _openVehicleSearch(context),
-                        icon: const Icon(Icons.directions_car, size: 22),
-                      ),
-                    )
-                  else
-                  Padding(
-                    padding: const EdgeInsets.only(right: 16, left: 8),
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: theme.colorScheme.primary.withValues(
-                            alpha: 0.1,
-                          ),
-                        foregroundColor: theme.colorScheme.primary,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 16,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: () => _openVehicleSearch(context),
-                      icon: const Icon(Icons.directions_car, size: 22),
-                      label: const Text(
-                        'ค้นหาตามรุ่นรถ',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabs,
-              children: const [
-                _StockTab(),
-                _PriceCalcTab(),
-                _SuppliersTab(),
-                _InvReportTab(),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      bottom: false,
+      child: switch (_view) {
+        _View.stock => _StockTab(onOpen: _open),
+        _View.prices => _PriceCalcTab(onBack: _back),
+        _View.suppliers => _SuppliersTab(onBack: _back),
+        _View.report => _InvReportTab(onBack: _back),
+      },
+    ),
+  );
 }
 
+/// A product's name as the lists show it: Thai where there is one.
+String _shownName(ProductRow p) => p.nameTH.isNotEmpty ? p.nameTH : p.name;
+
 // ─────────────────────────────────────────────────────────────────────────────
-// STOCK TAB
+// STOCK LIST
 // ─────────────────────────────────────────────────────────────────────────────
 class _StockTab extends StatefulWidget {
-  const _StockTab();
+  const _StockTab({required this.onOpen});
+  final ValueChanged<_View> onOpen;
   @override
   State<_StockTab> createState() => _StockTabState();
 }
@@ -246,8 +118,8 @@ class _StockTabState extends State<_StockTab> {
   bool _loading = true;
 
   String _search = '';
-  String _filterCat = 'All';
-  String _filterStatus = 'All'; // All | Low | Out
+  String? _filterCat; // null = all
+  StockLevel? _level; // null = all
   bool _showCatMgr = false;
   final _newCatCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
@@ -277,7 +149,7 @@ class _StockTabState extends State<_StockTab> {
   }
 
   bool get _hasFilter =>
-      _search.isNotEmpty || _filterCat != 'All' || _filterStatus != 'All';
+      _search.isNotEmpty || _filterCat != null || _level != null;
 
   /// The trimmed search text when no product has it as its part number
   /// (case-insensitive, as add() checks); null when blank or taken.
@@ -293,8 +165,8 @@ class _StockTabState extends State<_StockTab> {
     _searchCtrl.clear();
     setState(() {
       _search = '';
-      _filterCat = 'All';
-      _filterStatus = 'All';
+      _filterCat = null;
+      _level = null;
     });
   }
 
@@ -314,14 +186,6 @@ class _StockTabState extends State<_StockTab> {
     });
   }
 
-  /// The palette is dark: on the navy theme a lighter shade of the same hue.
-  Color _catColor(String c) {
-    final color = AppColors.catColor(c, _categories);
-    return Theme.of(context).brightness == Brightness.dark
-        ? Color.lerp(color, AppColors.white, 0.65)!
-        : color;
-  }
-
   List<ProductRow> get _filtered {
     final q = _search.toLowerCase();
     // The sell screen's search, plus whatever plain text matching finds.
@@ -330,11 +194,8 @@ class _StockTabState extends State<_StockTab> {
       hits.addAll((_index ??= ProductSearchIndex(_products)).search(_search));
     }
     return _products.where((p) {
-      final zOk = _filterCat == 'All' || p.category == _filterCat;
-      final sOk =
-          _filterStatus == 'All' ||
-          (_filterStatus == 'Low' && p.stock > 0 && p.stock <= p.minStock) ||
-          (_filterStatus == 'Out' && p.stock == 0);
+      final zOk = _filterCat == null || p.category == _filterCat;
+      final sOk = _level == null || stockLevel(p) == _level;
       final searchOk =
           q.isEmpty ||
           hits.contains(p) ||
@@ -390,48 +251,133 @@ class _StockTabState extends State<_StockTab> {
       _showError(e);
       return;
     }
-    if (_filterCat == name) _filterCat = 'All';
+    if (_filterCat == name) _filterCat = null;
     await _load();
   }
 
-  /// [partNo] pre-fills a new product's รหัสสินค้า (an unmatched search).
-  Future<void> _openEdit(ProductRow? p, {String? partNo}) async {
+  /// เพิ่มสินค้า; [partNo] is there already (an unmatched search). On an iPad
+  /// or a phone the camera opens; with a keyboard and a mouse the form does,
+  /// and the camera is one of its buttons.
+  Future<void> _add({String? partNo}) async {
+    if (context.isDegraded) {
+      _showDegradedWarning();
+      return;
+    }
+    if (_busy) return;
+    final draft = ProductDraft();
+    if (partNo != null) draft[ProductField.partNo] = partNo;
+    // The Drift build has nobody to read a photo and nowhere to keep it.
+    _busy = true; // a double tap opens one camera
+    final photos =
+        await context.read<ProductsRepository>().getImageUrls() != null;
+    _busy = false;
+    if (!mounted) return;
+    final touch =
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android;
+    if (photos && touch) {
+      await _addByPhoto(draft);
+      return;
+    }
+    (ProductDraft, Uint8List?)? toCamera;
+    final saved = await _showForm(
+      draft: draft,
+      onPhoto: photos ? (draft, picture) => toCamera = (draft, picture) : null,
+    );
+    // null = dismissed (tap outside / Esc): after an add whose picture failed
+    // the product exists, so reload as ยกเลิก does. Once per dialog, however
+    // many products บันทึกและเพิ่มต่อ saved.
+    if (saved != false) await _load();
+    if (toCamera case (final draft, final picture)? when mounted) {
+      await _addByPhoto(draft, picture: picture);
+    }
+  }
+
+  Future<void> _addByPhoto(ProductDraft draft, {Uint8List? picture}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    // Root navigator: over the shell nav, as ตรวจนับสต็อก.
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => AddByPhotoPage(
+          products: _products,
+          categories: _categories,
+          draft: draft,
+          picture: picture,
+          openForm:
+              ({required draft, required partNo, Uint8List? picture}) async {
+                ProductRow? added;
+                await _showForm(
+                  draft: draft,
+                  partNo: partNo,
+                  picture: picture,
+                  onAdded: (p) => added = p,
+                );
+                return added;
+              },
+          openExisting: _openEdit,
+          onPictureLost: (p) => messenger.showSnackBar(
+            // agent ร่าง — owner approval
+            SnackBar(content: Text('รูปของ ${_shownName(p)} ยังไม่ขึ้น')),
+          ),
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _openEdit(ProductRow p) async {
     if (context.isDegraded) {
       _showDegradedWarning();
       return;
     }
     // A delete flow is running (a row tap reaches here; its buttons are off).
     if (_busy) return;
+    if (await _showForm(product: p) == true) await _load();
+  }
+
+  /// The product form; true when the list has to be read again.
+  Future<bool?> _showForm({
+    ProductRow? product,
+    ProductDraft? draft,
+    String? partNo,
+    Uint8List? picture,
+    void Function(ProductDraft draft, Uint8List? picture)? onPhoto,
+    ValueChanged<ProductRow>? onAdded,
+  }) async {
     // A scanned code that already exists: the Add dialog closes and that
     // product's Edit opens instead.
     ProductRow? openInstead;
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => _ProductEditDialog(
-        product: p,
+        product: product,
+        draft: draft,
         partNo: partNo,
+        picture: picture,
+        onPhoto: onPhoto,
+        onAdded: onAdded,
         products: _products,
         categories: _categories,
         onCategoriesChanged: _load,
         // A picture change is saved on its own, even if the form is cancelled.
         onImageChanged: _load,
         onOpenExisting: (existing) => openInstead = existing,
+        // On the row before 2026-12-29.
+        onPrintLabel: product == null ? null : () => _printLabels([product.id]),
         // ลบ lives in แก้ไขสินค้า (owner 2026-11-30); never on Add.
-        onDelete: p == null
+        onDelete: product == null
             ? null
-            : (onRefused) => _delete(p, onRefused: onRefused),
+            : (onRefused) => _delete(product, onRefused: onRefused),
       ),
     );
-    // null = dismissed (tap outside / Esc): after an add whose picture failed
-    // the product exists, so reload as ยกเลิก does. Once per dialog, however
-    // many products บันทึกและเพิ่มต่อ saved.
-    if (saved == true || (p == null && saved == null)) await _load();
     final other = openInstead;
     if (other != null && mounted) {
       await _openEdit(
         _products.where((x) => x.id == other.id).firstOrNull ?? other,
       );
     }
+    return saved;
   }
 
   Future<void> _openAdjust(ProductRow p) async {
@@ -570,9 +516,7 @@ class _StockTabState extends State<_StockTab> {
     }
 
     setState(() => _deleting = true);
-    final result = await repo.deleteMany(
-      deletable.map((p) => p.id).toList(),
-    );
+    final result = await repo.deleteMany(deletable.map((p) => p.id).toList());
     if (!mounted) return;
     setState(() {
       _deleting = false;
@@ -648,12 +592,12 @@ class _StockTabState extends State<_StockTab> {
       'ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้';
 
   void _showDegradedWarning() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text(_degradedMessage)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text(_degradedMessage)));
   }
 
-  void _printLabels(List<ProductRow> products, List<String> ids) {
+  void _printLabels(List<String> ids) {
     showDialog(
       context: context,
       builder: (_) => LabelPrinter(
@@ -664,481 +608,270 @@ class _StockTabState extends State<_StockTab> {
     );
   }
 
+  // The same screen as /vehicle-search, over the list (as in the JSX): closing
+  // it leaves the search and the filters as they were.
+  Future<void> _openVehicleSearch() => showDialog<void>(
+    context: context,
+    builder: (ctx) => Dialog(
+      insetPadding: EdgeInsets.all(
+        MediaQuery.sizeOf(ctx).width < AppBreakpoints.compact ? 8 : 24,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: VehicleSearchScreen(onClose: () => Navigator.of(ctx).pop()),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const LoadingView();
     return SyncStatusBuilder(
       builder: (context, status, isDegraded) {
         final theme = Theme.of(context);
-        final lowCount = _products
-            .where((p) => p.stock > 0 && p.stock <= p.minStock)
-            .length;
-        final outCount = _products.where((p) => p.stock == 0).length;
         final filtered = _filtered;
-
         return LayoutBuilder(
           builder: (context, viewport) => Column(
-          children: [
-            // toolbar — on a short screen (e.g. whole-screen zoom) it wraps
-            // into many rows; keep 160px for the list and let it scroll.
-            // While selecting, the bulk bar takes up to 45% of that room.
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: math.max(
-                  120.0,
-                  (viewport.maxHeight - 160) * (_selecting ? 0.55 : 1),
-                ),
-              ),
-              child: SingleChildScrollView(
-                child: Container(
-          width: double.infinity,
-          color: theme.colorScheme.surface,
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 16,
-                runSpacing: 16,
-                children: [
-                  // Left side: Summaries
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      _summaryChip(
-                        'ทั้งหมด',
-                        _products.length,
-                        theme.colorScheme.onSurface,
-                        'All',
-                      ),
-                      _summaryChip(
-                        'สต็อกต่ำ',
-                        lowCount,
-                        AppTones.of(context).warning,
-                        'Low',
-                      ),
-                      _summaryChip(
-                        'หมดสต็อก',
-                        outCount,
-                        AppTones.of(context).danger,
-                        'Out',
-                      ),
-                    ],
+              // On a short screen (e.g. whole-screen zoom) the controls wrap
+              // into many rows; keep 160px for the list and let them scroll.
+              // While selecting, the bulk bar takes up to 45% of that room.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: math.max(
+                    120.0,
+                    (viewport.maxHeight - 160) * (_selecting ? 0.55 : 1),
                   ),
-                  // Right side: Search & Actions
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        // Full width on a phone: the search is the main way
-                        // to find a part in a long list.
-                        width: viewport.maxWidth < AppBreakpoints.compact
-                            ? math.max(160, viewport.maxWidth - 32)
-                            : 300,
-                        child: TextField(
-                          controller: _searchCtrl,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: 'ค้นหา ชื่อ / รหัส…',
-                            prefixIcon: const Icon(Icons.search, size: 20),
-                            suffixIcon: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (_search.isNotEmpty)
-                                  IconButton(
-                                    tooltip: 'ล้างคำค้นหา',
-                                    icon: const Icon(Icons.close, size: 18),
-                                    onPressed: () {
-                                      _searchCtrl.clear();
-                                      setState(() => _search = '');
-                                    },
-                                  ),
-                                BarcodeScanButton(
-                                  onScanned: (v) {
-                                    _searchCtrl.text = v;
-                                    setState(() => _search = v);
-                                  },
-                                ),
-                              ],
-                            ),
-                            filled: true,
-                            fillColor: theme.colorScheme.surfaceContainerLow,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide.none,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: BorderSide(
-                                color: theme.colorScheme.primary,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                          onChanged: (v) => setState(() => _search = v),
-                        ),
-                      ),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppTones.of(context).action,
-                          foregroundColor: AppTones.of(context).onAction,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 16,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: isDegraded || _busy ? null : () => _openEdit(null),
-                        icon: const Icon(Icons.add, size: 20),
-                        label: const Text(
-                          'เพิ่มสินค้า',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      // The dialog starts with every product shown here.
-                      Tooltip(
-                        message:
-                            'เลือกสินค้าที่แสดงอยู่ไว้ให้ '
-                            '(${filtered.length} รายการ)',
-                        child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: theme.colorScheme.primary,
-                          foregroundColor: theme.colorScheme.onPrimary,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 16,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: () => _printLabels(
-                          filtered,
-                          filtered.map((p) => p.id).toList(),
-                        ),
-                        icon: const Icon(Icons.print, size: 20),
-                        label: const Text(
-                          'พิมพ์ป้าย',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      ),
-                      // Counting needs no connection; applying it is
-                      // refused while Degraded, like ± ปรับ.
-                      OutlinedButton.icon(
-                        key: const Key('stocktake-open'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: theme.colorScheme.primary,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 16,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: _busy ? null : _openStocktake,
-                        icon: const Icon(Icons.fact_check, size: 20),
-                        label: const Text(
-                          'ตรวจนับสต็อก', // agent ร่าง
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('bulk-delete-toggle'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppTones.of(context).danger,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 16,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: _busy ? null : _toggleSelecting,
-                        icon: Icon(
-                          _selecting ? Icons.close : Icons.checklist,
-                          size: 20,
-                        ),
-                        label: Text(
-                          _selecting ? 'ยกเลิกการเลือก' : 'เลือกเพื่อลบ',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // Bottom row: Categories & Manage
-              Row(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _catFilterBtn(
-                            'ทั้งหมด',
-                            _filterCat == 'All',
-                            null,
-                            () => setState(() => _filterCat = 'All'),
-                          ),
-                          const SizedBox(width: 8),
-                          ..._categories.map(
-                            (c) => Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: _catFilterBtn(
-                                c,
-                                _filterCat == c,
-                                _catColor(c),
-                                () => setState(
-                                  () =>
-                                      _filterCat = _filterCat == c ? 'All' : c,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.secondary,
-                    ),
-                    onPressed: () => setState(() => _showCatMgr = !_showCatMgr),
-                    icon: Icon(
-                      _showCatMgr ? Icons.expand_less : Icons.settings,
-                      size: 18,
-                    ),
-                    label: const Text(
-                      'จัดการประเภท',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-              // While any filter is on, say how much of the list is hidden
-              // and offer one tap back to everything.
-              if (_hasFilter) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'แสดง ${filtered.length} จาก ${_products.length} รายการ',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.secondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    TextButton.icon(
-                      key: const Key('products-clear-filters'),
-                      onPressed: _clearFilters,
-                      icon: const Icon(Icons.filter_alt_off, size: 18),
-                      label: const Text('ล้างตัวกรอง'),
-                    ),
-                  ],
                 ),
-              ],
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      _controls(filtered, isDegraded),
+                      // Why เพิ่มสินค้า and ปรับสต็อก are grey.
+                      if (isDegraded && !_selecting)
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: Text(_degradedMessage, style: AppType.second),
+                          ),
+                        ),
+                      _filters(filtered),
+                    ],
+                  ),
+                ),
+              ),
+              if (_showCatMgr) _catManagerPanel(theme, isDegraded),
+              Expanded(
+                child: filtered.isEmpty
+                    ? _nothingFound(isDegraded)
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Material(
+                          color: theme.colorScheme.surface,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(10),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            // The table's columns need this much; narrower,
+                            // the part number goes under the name.
+                            child:
+                                viewport.maxWidth <
+                                    MediaQuery.textScalerOf(
+                                      context,
+                                    ).scale(AppBreakpoints.expanded)
+                                ? _list(filtered, isDegraded)
+                                : _table(filtered, isDegraded),
+                          ),
+                        ),
+                      ),
+              ),
+              if (_selecting)
+                _bulkBar(
+                  theme,
+                  filtered,
+                  isDegraded,
+                  math.max(64.0, (viewport.maxHeight - 160) * 0.45),
+                ),
             ],
-          ),
-        ),
-              ),
-            ),
-        if (_showCatMgr) _catManagerPanel(theme, isDegraded),
-        // table
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.inventory_2_outlined,
-                          size: 40,
-                          color: theme.colorScheme.secondary,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'ไม่พบสินค้า',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: theme.colorScheme.secondary,
-                          ),
-                        ),
-                        if (_hasFilter) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'ลองค้นด้วยคำอื่น หรือกด "ล้างตัวกรอง"',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.secondary,
-                            ),
-                          ),
-                        ],
-                        // A searched code that is not in the list: add it
-                        // with the code filled in (same gating as เพิ่มสินค้า).
-                        if (_unmatchedCode case final code?
-                            when !isDegraded && !_busy) ...[
-                          const SizedBox(height: 12),
-                          FilledButton.icon(
-                            key: const Key('products-add-from-search'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppTones.of(context).action,
-                              foregroundColor: AppTones.of(context).onAction,
-                              minimumSize: const Size(0, 48),
-                            ),
-                            onPressed: () => _openEdit(null, partNo: code),
-                            icon: const Icon(Icons.add, size: 20),
-                            label: const Text(_addFromSearchLabel),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                )
-              // Cards below the tablet/desktop boundary: on an iPad in
-              // portrait the table's ปรับสต็อก / แก้ไข sat off the right edge.
-              : viewport.maxWidth < AppBreakpoints.expanded
-              ? _cardList(theme, filtered, isDegraded)
-              : Container(
-                  margin: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: theme.dividerColor.withValues(alpha: 0.3),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.03),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      // Icon-only actions below this width so they stay on
-                      // screen (labels → tooltips).
-                      final compact = constraints.maxWidth < 1500;
-                      TableColumnWidth w(double min, [double fraction = 0]) =>
-                          lazyColumnWidth(context, min, fraction);
-                      final allOn = filtered.every(
-                        (p) => _selected.contains(p.id),
-                      );
-                      return LazyDataTable(
-                        dataRowMinHeight: 70,
-                        // Tighter than before so the action buttons
-                        // fit a 1280-1366 px screen without a sideways
-                        // scroll.
-                        horizontalMargin: 16,
-                        columnSpacing: 20,
-                        headingTextStyle: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: theme.colorScheme.onSurface,
-                          fontSize: 14,
-                        ),
-                        minWidth: 1000,
-                        columns: [
-                          if (_selecting)
-                            DataColumn(
-                              columnWidth: const FixedColumnWidth(44),
-                              label: _rowCheckbox(
-                                allOn
-                                    ? true
-                                    : filtered.any(
-                                        (p) => _selected.contains(p.id),
-                                      )
-                                    ? null
-                                    : false,
-                                (_) => _selectAllFiltered(filtered, !allOn),
-                              ),
-                            ),
-                          DataColumn(
-                            label: const Text('รหัสสินค้า'),
-                            columnWidth: w(138, .13),
-                          ),
-                          const DataColumn(
-                            label: Text('ชื่อสินค้า'),
-                            columnWidth: FlexColumnWidth(),
-                          ),
-                          DataColumn(
-                            label: const Text('ประเภท'),
-                            columnWidth: w(108, .1),
-                          ),
-                          DataColumn(
-                            label: const Text('ราคาขาย'),
-                            numeric: true,
-                            columnWidth: w(92, .08),
-                          ),
-                          DataColumn(
-                            label: const Text('ราคาทุน'),
-                            numeric: true,
-                            columnWidth: w(84, .08),
-                          ),
-                          DataColumn(
-                            label: const Text('คงเหลือ'),
-                            numeric: true,
-                            columnWidth: w(72, .07),
-                          ),
-                          DataColumn(
-                            label: const Text('ขั้นต่ำ'),
-                            numeric: true,
-                            columnWidth: w(60, .06),
-                          ),
-                          DataColumn(
-                            label: const Text('สถานะ'),
-                            columnWidth: w(110, .1),
-                          ),
-                          DataColumn(
-                            label: const Text(''),
-                            columnWidth: compact
-                                ? const FixedColumnWidth(186)
-                                : w(310, .2),
-                          ),
-                        ],
-                        rowCount: filtered.length,
-                        rowBuilder: (i) => _buildRow(
-                          filtered[i],
-                          isDegraded,
-                          compact: compact,
-                        ),
-                      );
-                    },
-                  ),
-                ),
-        ),
-        if (_selecting)
-          _bulkBar(
-            theme,
-            filtered,
-            isDegraded,
-            math.max(64.0, (viewport.maxHeight - 160) * 0.45),
-          ),
-      ],
           ),
         );
       },
+    );
+  }
+
+  Widget _controls(List<ProductRow> filtered, bool isDegraded) => PageControls(
+    search: TextField(
+      controller: _searchCtrl,
+      textInputAction: TextInputAction.search,
+      style: const TextStyle(fontSize: 19),
+      decoration: searchDecoration(
+        context,
+        // owner 2026-12-29 (target-products.png)
+        hint: 'ค้นหาชื่อ รหัส รุ่นรถ',
+        icon: Icons.qr_code_scanner,
+        big: true,
+        suffix: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_search.isNotEmpty)
+              IconButton(
+                tooltip: 'ล้างคำค้นหา',
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  _searchCtrl.clear();
+                  setState(() => _search = '');
+                },
+              ),
+            BarcodeScanButton(
+              onScanned: (v) {
+                _searchCtrl.text = v;
+                setState(() => _search = v);
+              },
+            ),
+            const SizedBox(width: 6),
+          ],
+        ),
+      ),
+      onChanged: (v) => setState(() => _search = v),
+    ),
+    actions: [
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: _stockMenu(filtered),
+      ),
+      AppButton(
+        label: 'เพิ่มสินค้า',
+        big: true,
+        onPressed: isDegraded || _busy ? null : _add,
+      ),
+    ],
+  );
+
+  Widget _filters(List<ProductRow> filtered) {
+    int count(StockLevel level) =>
+        _products.where((p) => stockLevel(p) == level).length;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _statusChip('ทั้งหมด', null, ChipTone.plain, _products.length),
+              _statusChip(
+                'ใกล้หมด',
+                StockLevel.low,
+                ChipTone.low,
+                count(StockLevel.low),
+              ),
+              _statusChip(
+                'หมด',
+                StockLevel.out,
+                ChipTone.out,
+                count(StockLevel.out),
+              ),
+            ],
+          ),
+          // While any filter is on, say how much of the list is hidden and
+          // offer one tap back to everything.
+          if (_hasFilter)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'แสดง ${filtered.length} จาก ${_products.length} รายการ',
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: AppTones.of(context).muted,
+                  ),
+                ),
+                TextButton(
+                  key: const Key('products-clear-filters'),
+                  onPressed: _clearFilters,
+                  child: const Text('ล้างตัวกรอง'),
+                ),
+              ],
+            ),
+          _categoryMenu(),
+        ],
+      ),
+    );
+  }
+
+  Widget _nothingFound(bool isDegraded) {
+    // No เพิ่มสินค้ารหัสนี้ either: the part may well be there.
+    if (!context.read<ProductsRepository>().upToDate) {
+      return NotLoaded.products(
+        none: _products.isEmpty,
+        onRetry: () {
+          setState(() => _loading = true);
+          _load();
+        },
+      );
+    }
+    final code = isDegraded || _busy ? null : _unmatchedCode;
+    return EmptyState(
+      icon: Icons.inventory_2_outlined,
+      message: 'ไม่พบสินค้า',
+      hint: _hasFilter ? 'ลองค้นด้วยคำอื่น หรือกด "ล้างตัวกรอง"' : null,
+      // A searched code that is not in the list: add it with the code filled
+      // in (same gating as เพิ่มสินค้า).
+      action: code == null
+          ? null
+          : AppButton.secondary(
+              key: const Key('products-add-from-search'),
+              label: _addFromSearchLabel,
+              icon: Icons.add,
+              onPressed: () => _add(partNo: code),
+            ),
+    );
+  }
+
+  Widget _table(List<ProductRow> filtered, bool isDegraded) {
+    DataColumn column(String label, double width, {bool numeric = false}) =>
+        DataColumn(
+          label: Text(label),
+          numeric: numeric,
+          columnWidth: lazyColumnWidth(context, width),
+        );
+    final allOn = filtered.every((p) => _selected.contains(p.id));
+    return LazyDataTable(
+      dataRowMinHeight: 64,
+      horizontalMargin: 0,
+      columnSpacing: 14,
+      minWidth: 0,
+      columns: [
+        if (_selecting)
+          DataColumn(
+            columnWidth: const FixedColumnWidth(48),
+            label: _rowCheckbox(
+              allOn
+                  ? true
+                  : filtered.any((p) => _selected.contains(p.id))
+                  ? null
+                  : false,
+              (_) => _selectAllFiltered(filtered, !allOn),
+            ),
+          ),
+        // The first column has no gap to its left.
+        column('คงเหลือ', _selecting ? 72 : 65),
+        const DataColumn(label: Text('สินค้า'), columnWidth: FlexColumnWidth()),
+        column('รหัส', 178),
+        column('ประเภท', 110),
+        column('ราคาขาย', 110, numeric: true),
+        column('ทุน', 94, numeric: true),
+        column('', 123),
+      ],
+      rowCount: filtered.length,
+      rowBuilder: (i) => _buildRow(filtered[i], isDegraded),
     );
   }
 
@@ -1152,20 +885,14 @@ class _StockTabState extends State<_StockTab> {
     ),
   );
 
-  // Display only; asked for by the owner 2026-12-26.
-  (String, Color) _stockStatus(ProductRow p) => switch (stockLevel(p)) {
-    StockLevel.out => ('หมด', AppTones.of(context).danger),
-    StockLevel.low => ('ใกล้หมด', AppTones.of(context).warning),
-    StockLevel.ok => ('มีของ', AppTones.of(context).success),
-  };
-
-  DataRow _buildRow(ProductRow p, bool isDegraded, {bool compact = false}) {
-    final theme = Theme.of(context);
-    final (statusLabel, statusColor) = _stockStatus(p);
+  DataRow _buildRow(ProductRow p, bool isDegraded) {
+    // Six digits fit smaller rather than cut.
+    Widget money(Widget child) =>
+        FittedBox(fit: BoxFit.scaleDown, child: child);
     return DataRow(
       selected: _selecting && _selected.contains(p.id),
       // A tap on the row: toggles it while selecting, otherwise opens แก้ไข
-      // (owner 2026-11-30). The row's own buttons take their taps first.
+      // (owner 2026-11-30). The row's own button takes its taps first.
       // Offline, _openEdit says why instead of the tap doing nothing.
       onSelectChanged: _selecting
           ? (_busy ? null : (on) => _toggleOne(p.id, on))
@@ -1178,300 +905,159 @@ class _StockTabState extends State<_StockTab> {
               (on) => _toggleOne(p.id, on),
             ),
           ),
+        DataCell(_stockBlock(p, 49)),
         DataCell(
-          Text(
-            p.partNo,
-            style: TextStyle(
-              color: AppTones.of(context).muted,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        DataCell(
-          // A long name wraps instead of pushing the actions off screen.
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 240),
-            child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  p.name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                  ),
-                ),
-                if (_brandLine(theme, p) case final line?) ...[
-                  const SizedBox(height: 2),
-                  line,
-                ],
-              ],
-            ),
-          ),
-          ),
-        ),
-        DataCell(
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: _catColor(p.category).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              p.category,
-              style: TextStyle(
-                color: _catColor(p.category),
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-              ),
+              children: _nameLines(p),
             ),
           ),
         ),
-        DataCell(
-          _priceText(
-            p,
-            const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-          ),
-        ),
+        DataCell(_partNo(p)),
         DataCell(
           Text(
-            baht(p.cost),
-            style: TextStyle(
-              color: theme.colorScheme.secondary,
-              fontWeight: FontWeight.w600,
+            p.category,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16),
+          ),
+        ),
+        DataCell(money(_priceText(p))),
+        DataCell(
+          money(
+            Text(
+              baht(p.cost),
+              style: TextStyle(fontSize: 16, color: AppTones.of(context).muted),
             ),
           ),
         ),
         DataCell(
-          Text(
-            '${p.stock}',
-            style: TextStyle(
-              color: statusColor,
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ),
-        DataCell(
-          Text(
-            '${p.minStock}',
-            style: TextStyle(color: theme.colorScheme.secondary),
-          ),
-        ),
-        DataCell(_statusPill(statusLabel, statusColor)),
-        DataCell(
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8.0),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (compact) ...[
-                  IconButton(
-                    tooltip: 'ปรับสต็อก',
-                    icon: const Icon(Icons.sync_alt, size: 20),
-                    color: AppTones.of(context).success,
-                    style: IconButton.styleFrom(
-                      backgroundColor: AppTones.of(context).success.withValues(
-                        alpha: 0.15,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    onPressed: isDegraded || _busy
-                        ? null
-                        : () => _openAdjust(p),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: 'แก้ไข',
-                    icon: const Icon(Icons.edit, size: 20),
-                    style: IconButton.styleFrom(
-                      side: BorderSide(color: theme.dividerColor),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    onPressed: isDegraded || _busy ? null : () => _openEdit(p),
-                  ),
-                ] else ...[
-                FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTones.of(context).success.withValues(
-                      alpha: 0.15,
-                    ),
-                    foregroundColor: AppTones.of(context).success,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onPressed: isDegraded || _busy ? null : () => _openAdjust(p),
-                  icon: const Icon(Icons.sync_alt, size: 18),
-                  label: const Text(
-                    'ปรับสต็อก',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onPressed: isDegraded || _busy ? null : () => _openEdit(p),
-                  icon: const Icon(Icons.edit, size: 18),
-                  label: const Text(
-                    'แก้ไข',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                ],
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: 'พิมพ์ป้าย',
-                  icon: const Icon(Icons.print_outlined, size: 20),
-                  color: theme.colorScheme.primary,
-                  style: IconButton.styleFrom(
-                    backgroundColor: theme.colorScheme.primaryContainer
-                        .withValues(alpha: 0.4),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onPressed: () => _printLabels(_products, [p.id]),
-                ),
-                // ลบ is in แก้ไขสินค้า now (owner 2026-11-30).
-              ],
-            ),
-          ),
+          SizedBox(width: double.infinity, child: _adjustButton(p, isDegraded)),
         ),
       ],
     );
   }
 
+  Widget _stockBlock(ProductRow p, double height) => SizedBox(
+    height: MediaQuery.textScalerOf(context).scale(height),
+    child: StockBlock(p),
+  );
+
+  Widget _partNo(ProductRow p) => Text(
+    p.partNo,
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+    style: AppType.partNo,
+  );
+
+  Widget _adjustButton(ProductRow p, bool isDegraded) => OutlinedButton(
+    style: OutlinedButton.styleFrom(
+      foregroundColor: Theme.of(context).colorScheme.onSurface,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    onPressed: isDegraded || _busy ? null : () => _openAdjust(p),
+    child: const Text('ปรับสต็อก', maxLines: 1),
+  );
+
   /// The selling price; ฿0 in red with ยังไม่ตั้งราคา under it (a warning
   /// only: whether a ฿0 price may be saved is the owner's call).
-  Widget _priceText(ProductRow p, TextStyle style) {
-    if (p.price != 0) return Text(baht(p.price), style: style);
+  Widget _priceText(ProductRow p) {
+    if (p.price != 0) return Text(baht(p.price), style: AppType.amount);
     return Column(
       key: Key('price-unset-${p.id}'),
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text(baht(p.price), style: style.copyWith(color: AppTones.of(context).danger)),
+        Text(
+          baht(p.price),
+          style: AppType.amount.copyWith(color: AppTones.of(context).danger),
+        ),
         Text(_priceUnsetLabel, style: _priceUnsetStyle(context)),
       ],
     );
   }
 
-  /// Stock status as a tinted pill — scannable down a long list.
-  Widget _statusPill(String label, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-        ),
-        const SizedBox(width: 6),
-        Flexible(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
+  /// The name (Thai where there is one), then the brand with the other name,
+  /// else with the cars it fits.
+  List<Widget> _nameLines(ProductRow p) {
+    final name = _shownName(p);
+    final brand = p.brand.trim();
+    final more = p.name.isNotEmpty && p.name != name ? p.name : p.compat ?? '';
+    return [
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppType.name,
             ),
           ),
-        ),
-      ],
-    ),
-  );
-
-  /// The muted line under a product's name in the table and the cards:
-  /// `brand · nameTH`, empty parts left out, nameTH only when it is not
-  /// the name itself (a Thai-only product), at most two lines. Null when
-  /// nothing is left.
-  Widget? _brandLine(ThemeData theme, ProductRow p) {
-    final brand = p.brand.trim();
-    final th = p.nameTH.isNotEmpty && p.nameTH != p.name ? p.nameTH : '';
-    if (brand.isEmpty && th.isEmpty) return null;
-    return Text.rich(
-      TextSpan(
-        children: [
-          if (brand.isNotEmpty)
-            TextSpan(
-              text: brand,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+          // The row opens แก้ไข; nothing else on it said so.
+          if (!_selecting)
+            Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: AppTones.of(context).muted,
             ),
-          if (brand.isNotEmpty && th.isNotEmpty) const TextSpan(text: ' · '),
-          if (th.isNotEmpty) TextSpan(text: th),
         ],
       ),
-      key: Key('product-subline-${p.id}'),
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: 13, color: theme.colorScheme.secondary),
-    );
+      if (brand.isNotEmpty || more.isNotEmpty)
+        Text.rich(
+          TextSpan(
+            children: [
+              if (brand.isNotEmpty)
+                TextSpan(
+                  text: brand,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              if (more.isNotEmpty)
+                TextSpan(text: brand.isEmpty ? more : ' · $more'),
+            ],
+          ),
+          key: Key('product-subline-${p.id}'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppType.second.copyWith(color: AppTones.of(context).muted),
+        ),
+    ];
   }
 
-  /// Phone/tablet layout (< [AppBreakpoints.expanded]): one card per product instead
-  /// of a nine-column table that only scrolls sideways. Same data, same
-  /// actions, same selection as the table rows.
-  Widget _cardList(
-    ThemeData theme,
-    List<ProductRow> filtered,
-    bool isDegraded,
-  ) {
-    return ListView.separated(
-      key: const Key('products-card-list'),
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-      itemCount: filtered.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, i) =>
-          _productCard(theme, filtered[i], isDegraded),
-    );
-  }
+  /// iPad in portrait and phone: the table's row with the part number under
+  /// the name and the cost by the price; on a phone those and ปรับสต็อก go under
+  /// the name too.
+  Widget _list(List<ProductRow> filtered, bool isDegraded) =>
+      ListView.separated(
+        key: const Key('products-card-list'),
+        padding: const EdgeInsets.only(bottom: 24),
+        itemCount: filtered.length,
+        separatorBuilder: (_, _) => const Divider(),
+        itemBuilder: (context, i) => _listRow(filtered[i], isDegraded),
+      );
 
-  Widget _productCard(ThemeData theme, ProductRow p, bool isDegraded) {
-    final (statusLabel, statusColor) = _stockStatus(p);
+  Widget _listRow(ProductRow p, bool isDegraded) {
     final picked = _selecting && _selected.contains(p.id);
     final canPick = _selecting && !_busy;
-    final catColor = _catColor(p.category);
-    return Material(
+    final phone =
+        MediaQuery.sizeOf(context).width <
+        MediaQuery.textScalerOf(context).scale(AppBreakpoints.compact);
+    final cost = Text(
+      'ทุน ${baht(p.cost)}',
+      style: AppType.second.copyWith(color: AppTones.of(context).muted),
+    );
+    return Ink(
       color: picked
-          ? theme.colorScheme.primary.withValues(alpha: 0.08)
-          : theme.colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: picked
-              ? theme.colorScheme.primary
-              : theme.dividerColor.withValues(alpha: 0.3),
-          width: picked ? 2 : 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
+          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.08)
+          : null,
       child: InkWell(
         // Toggles while selecting, otherwise opens แก้ไข (owner 2026-11-30);
         // offline, _openEdit says why instead of the tap doing nothing.
@@ -1479,171 +1065,56 @@ class _StockTabState extends State<_StockTab> {
             ? (canPick ? () => _toggleOne(p.id, !picked) : null)
             : () => _openEdit(p),
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            spacing: 12,
+            crossAxisAlignment: phone
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_selecting)
-                    Checkbox(
-                      value: picked,
-                      onChanged: canPick ? (on) => _toggleOne(p.id, on) : null,
-                    ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          p.partNo,
-                          style: TextStyle(
-                            color: AppTones.of(context).muted,
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          p.name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                        ?_brandLine(theme, p),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Stock is the number staff look for first.
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '${p.stock}',
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 26,
-                          height: 1.1,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      Text(
-                        'ขั้นต่ำ ${p.minStock}',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: theme.colorScheme.secondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: catColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      p.category,
-                      style: TextStyle(
-                        color: catColor,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  _statusPill(statusLabel, statusColor),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                spacing: 12,
-                children: [
-                  Text(
-                    'ทุน ${baht(p.cost)}',
-                    style: TextStyle(
-                      color: theme.colorScheme.secondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  _priceText(
-                    p,
-                    TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 20,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-              if (!_selecting) ...[
-                const Divider(height: 20),
-                // Text buttons wrap on the left; the two icon actions stay
-                // pinned right instead of dropping onto a line of their own.
-                Row(
+              if (_selecting)
+                Checkbox(
+                  value: picked,
+                  onChanged: canPick ? (on) => _toggleOne(p.id, on) : null,
+                ),
+              _stockBlock(p, 62),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Wrap(
+                    ..._nameLines(p),
+                    if (!phone)
+                      _partNo(p)
+                    else
+                      Row(
                         spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          FilledButton.tonalIcon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppTones.of(context).success.withValues(
-                                alpha: 0.15,
-                              ),
-                              foregroundColor: AppTones.of(context).success,
-                              minimumSize: const Size(0, 44),
-                            ),
-                            onPressed: isDegraded || _busy
-                                ? null
-                                : () => _openAdjust(p),
-                            icon: const Icon(Icons.sync_alt, size: 18),
-                            label: const Text(
-                              'ปรับสต็อก',
-                              style: TextStyle(fontWeight: FontWeight.bold),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _partNo(p),
+                                Wrap(
+                                  spacing: 8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [_priceText(p), cost],
+                                ),
+                              ],
                             ),
                           ),
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 44),
-                            ),
-                            onPressed: isDegraded || _busy
-                                ? null
-                                : () => _openEdit(p),
-                            icon: const Icon(Icons.edit, size: 18),
-                            label: const Text(
-                              'แก้ไข',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          ],
-                        ),
+                          if (!_selecting) _adjustButton(p, isDegraded),
+                        ],
                       ),
-                    IconButton(
-                      tooltip: 'พิมพ์ป้าย',
-                      icon: const Icon(Icons.print_outlined, size: 20),
-                      color: theme.colorScheme.primary,
-                      onPressed: () => _printLabels(_products, [p.id]),
-                    ),
-                    // ลบ is in แก้ไขสินค้า now (owner 2026-11-30).
                   ],
                 ),
+              ),
+              if (!phone) ...[
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [_priceText(p), cost],
+                ),
+                if (!_selecting) _adjustButton(p, isDegraded),
               ],
             ],
           ),
@@ -1670,230 +1141,328 @@ class _StockTabState extends State<_StockTab> {
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
       child: Material(
-      elevation: 8,
-      color: theme.colorScheme.surface,
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'เลือกแล้ว $n รายการ',
-                key: const Key('bulk-delete-count'),
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              if (hidden > 0)
+        elevation: 8,
+        color: theme.colorScheme.surface,
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                AppButton.secondary(
+                  key: const Key('bulk-delete-cancel'),
+                  label: 'ยกเลิกการเลือก',
+                  onPressed: _busy ? null : _toggleSelecting,
+                ),
                 Text(
-                  '(ไม่อยู่ในตัวกรอง $hidden)',
-                  style: TextStyle(color: theme.colorScheme.secondary),
+                  'เลือกแล้ว $n รายการ',
+                  key: const Key('bulk-delete-count'),
+                  style: AppType.name,
                 ),
-              TextButton(
-                key: const Key('bulk-select-all'),
-                onPressed: _busy || filtered.isEmpty
-                    ? null
-                    : () => _selectAllFiltered(filtered, !allFilteredOn),
-                child: Text(
-                  allFilteredOn
-                      ? 'ไม่เลือกทั้งหมด (ที่กรองอยู่)'
-                      : 'เลือกทั้งหมด (ที่กรองอยู่ ${filtered.length})',
+                if (hidden > 0)
+                  Text(
+                    '(ไม่อยู่ในตัวกรอง $hidden)',
+                    style: TextStyle(color: AppTones.of(context).muted),
+                  ),
+                TextButton(
+                  key: const Key('bulk-select-all'),
+                  onPressed: _busy || filtered.isEmpty
+                      ? null
+                      : () => _selectAllFiltered(filtered, !allFilteredOn),
+                  child: Text(
+                    allFilteredOn
+                        ? 'ไม่เลือกทั้งหมด (ที่กรองอยู่)'
+                        : 'เลือกทั้งหมด (ที่กรองอยู่ ${filtered.length})',
+                  ),
                 ),
-              ),
-              TextButton(
-                onPressed: _busy || n == 0
-                    ? null
-                    : () => setState(_selected.clear),
-                child: const Text('ล้างที่เลือก'),
-              ),
-              FilledButton.icon(
-                key: const Key('bulk-delete-go'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.error,
-                  foregroundColor: AppColors.white,
+                TextButton(
+                  onPressed: _busy || n == 0
+                      ? null
+                      : () => setState(_selected.clear),
+                  child: const Text('ล้างที่เลือก'),
                 ),
-                onPressed: isDegraded || _busy || n == 0
-                    ? null
-                    : _bulkDelete,
-                icon: _deleting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.white,
-                        ),
-                      )
-                    : const Icon(Icons.delete_outline, size: 20),
-                label: Text(_deleting ? 'กำลังลบ…' : 'ลบที่เลือก ($n)'),
-              ),
-              if (isDegraded)
-                Text(
-                  'ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้',
-                  style: TextStyle(color: AppTones.of(context).danger),
+                FilledButton.icon(
+                  key: const Key('bulk-delete-go'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.error,
+                    foregroundColor: AppColors.white,
+                  ),
+                  onPressed: isDegraded || _busy || n == 0 ? null : _bulkDelete,
+                  icon: _deleting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.white,
+                          ),
+                        )
+                      : const Icon(Icons.delete_outline, size: 20),
+                  label: Text(_deleting ? 'กำลังลบ…' : 'ลบที่เลือก ($n)'),
                 ),
-            ],
-          ),
-        ),
-        ),
-      ),
-      ),
-    );
-  }
-
-  Widget _summaryChip(String label, int n, Color color, String status) {
-    final active = _filterStatus == status;
-    final theme = Theme.of(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => setState(
-          () => _filterStatus = _filterStatus == status ? 'All' : status,
-        ),
-        borderRadius: BorderRadius.circular(12),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          constraints: const BoxConstraints(minWidth: 90),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: active
-                ? color.withValues(alpha: 0.1)
-                : theme.colorScheme.surface,
-            border: Border.all(
-              color: active ? color : theme.dividerColor.withValues(alpha: 0.3),
-              width: active ? 2 : 1,
+                if (isDegraded)
+                  Text(
+                    _degradedMessage,
+                    style: TextStyle(color: AppTones.of(context).danger),
+                  ),
+              ],
             ),
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: active
-                ? []
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.02),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '$n',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  color: color,
-                  height: 1.1,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: active ? FontWeight.bold : FontWeight.normal,
-                  color: active ? color : theme.colorScheme.secondary,
-                ),
-              ),
-            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _catFilterBtn(
+  Widget _statusChip(
     String label,
-    bool active,
-    Color? color,
-    VoidCallback onTap,
-  ) {
-    final scheme = Theme.of(context).colorScheme;
-    final border = color ?? scheme.primary;
-    final bg = active ? border : Colors.transparent;
-    final fg = active ? scheme.onPrimary : border;
+    StockLevel? level,
+    ChipTone tone,
+    int count,
+  ) => PageChip(
+    selected: _level == level,
+    tone: tone,
+    onTap: () => setState(() => _level = _level == level ? null : level),
+    child: Text('$label ${_count.format(count)}'),
+  );
+  static final _count = NumberFormat('#,##0');
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      child: OutlinedButton(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: fg,
-          backgroundColor: bg,
-          side: BorderSide(
-            color: active ? Colors.transparent : border.withValues(alpha: 0.5),
-            width: 1,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          elevation: active ? 2 : 0,
+  Widget _categoryMenu() => _MenuChip(
+    key: const Key('products-category'),
+    label: _filterCat ?? 'ทุกประเภท', // owner 2026-12-29 (target-products.png)
+    selected: _filterCat != null,
+    items: [
+      for (final c in [null, ..._categories])
+        _menuItem(
+          context,
+          c ?? 'ทุกประเภท',
+          () => setState(() => _filterCat = c),
         ),
-        onPressed: onTap,
-        child: Text(
-          label,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-        ),
+    ],
+  );
+
+  Widget _stockMenu(List<ProductRow> filtered) => _MenuChip(
+    key: const Key('products-tasks'),
+    label: 'งานสต็อก', // owner 2026-12-29 (target-products.png)
+    items: [
+      // Counting needs no connection; applying it is refused while Degraded,
+      // like ปรับสต็อก.
+      _menuItem(
+        context,
+        'ตรวจนับสต็อก', // agent ร่าง
+        _busy ? null : _openStocktake,
+        icon: Icons.fact_check_outlined,
+        key: const Key('stocktake-open'),
       ),
-    );
-  }
+      // The dialog starts with every product shown here.
+      _menuItem(
+        context,
+        'พิมพ์ป้าย',
+        () => _printLabels([for (final p in filtered) p.id]),
+        icon: Icons.print_outlined,
+      ),
+      _menuItem(
+        context,
+        'สั่งซื้อ',
+        () => context.go(AppRoutes.purchaseOrders),
+        icon: Icons.local_shipping_outlined,
+        key: const Key('products-purchase-orders'),
+      ),
+      _menuItem(
+        context,
+        'ซัพพลายเออร์',
+        () => widget.onOpen(_View.suppliers),
+        icon: Icons.factory_outlined,
+      ),
+      _menuItem(
+        context,
+        'คำนวณราคา',
+        () => widget.onOpen(_View.prices),
+        icon: Icons.calculate_outlined,
+      ),
+      _menuItem(
+        context,
+        'รายงานสต็อก',
+        () => widget.onOpen(_View.report),
+        icon: Icons.bar_chart,
+      ),
+      _menuItem(
+        context,
+        'ค้นหาตามรุ่นรถ',
+        _openVehicleSearch,
+        icon: Icons.directions_car_outlined,
+      ),
+      _menuItem(
+        context,
+        'จัดการประเภท',
+        () => setState(() => _showCatMgr = true),
+        icon: Icons.category_outlined,
+      ),
+      const Divider(height: 9),
+      _menuItem(
+        context,
+        'เลือกเพื่อลบ',
+        _busy || _selecting ? null : _toggleSelecting,
+        icon: Icons.checklist,
+        color: AppTones.of(context).danger,
+        key: const Key('bulk-delete-toggle'),
+      ),
+    ],
+  );
 
   Widget _catManagerPanel(ThemeData theme, bool isDegraded) {
-    return Container(
-      width: double.infinity,
-      color: theme.colorScheme.surfaceContainer,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 10,
-        runSpacing: 8,
-        children: [
-          Text(
-            'จัดการประเภท:',
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: theme.colorScheme.secondary,
-            ),
-          ),
-          ..._categories.map((c) {
-            final color = _catColor(c);
-            return Chip(
-              label: Text(c, style: TextStyle(color: color)),
-              backgroundColor: color.withValues(alpha: 0.13),
-              side: BorderSide(color: color.withValues(alpha: 0.33)),
-              deleteIcon: Icon(Icons.close, size: 14, color: color),
-              onDeleted: isDegraded || _busy ? null : () => _deleteCat(c),
-              // 48 px touch height on every platform (web defaults to 40).
-              materialTapTargetSize: MaterialTapTargetSize.padded,
-              visualDensity: VisualDensity.standard,
-            );
-          }),
-          SizedBox(
-            width: 160,
-            child: TextField(
-              controller: _newCatCtrl,
-              decoration: const InputDecoration(
-                isDense: true,
-                hintText: 'ประเภทใหม่…',
-                border: OutlineInputBorder(),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      child: Material(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final c in _categories)
+                      Chip(
+                        label: Text(c),
+                        deleteIcon: const Icon(Icons.close, size: 18),
+                        onDeleted: isDegraded || _busy
+                            ? null
+                            : () => _deleteCat(c),
+                        // 48 px touch height on every platform (web defaults
+                        // to 40).
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                        visualDensity: VisualDensity.standard,
+                      ),
+                    SizedBox(
+                      width: 160,
+                      child: TextField(
+                        controller: _newCatCtrl,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          hintText: 'ประเภทใหม่…',
+                          border: OutlineInputBorder(),
+                        ),
+                        onSubmitted: isDegraded || _busy
+                            ? null
+                            : (_) => _addCat(),
+                      ),
+                    ),
+                    AppButton.secondary(
+                      label: '+ เพิ่ม',
+                      onPressed: isDegraded || _busy ? null : _addCat,
+                    ),
+                  ],
+                ),
               ),
-              onSubmitted: isDegraded || _busy ? null : (_) => _addCat(),
-            ),
+              IconButton(
+                tooltip: 'ปิด',
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() => _showCatMgr = false),
+              ),
+            ],
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppTones.of(context).action,
-              foregroundColor: AppTones.of(context).onAction,
-            ),
-            onPressed: isDegraded || _busy ? null : _addCat,
-            child: const Text('+ เพิ่ม'),
-          ),
-        ],
+        ),
       ),
     );
   }
+}
+
+/// A [PageChip] that opens a menu of [_menuItem]s.
+class _MenuChip extends StatelessWidget {
+  const _MenuChip({
+    super.key,
+    required this.label,
+    this.selected = false,
+    required this.items,
+  });
+
+  final String label;
+  final bool selected;
+  final List<Widget> items;
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    // Closing the menu must not also open the product under the finger.
+    consumeOutsideTap: true,
+    menuChildren: items,
+    builder: (context, menu, _) => PageChip(
+      selected: selected,
+      trailing: Icons.expand_more,
+      onTap: () => menu.isOpen ? menu.close() : menu.open(),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 200),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+    ),
+  );
+}
+
+Widget _menuItem(
+  BuildContext context,
+  String label,
+  VoidCallback? onPressed, {
+  Key? key,
+  IconData? icon,
+  Color? color,
+}) {
+  final theme = Theme.of(context);
+  return MenuItemButton(
+    key: key,
+    style: MenuItemButton.styleFrom(
+      foregroundColor: color ?? theme.colorScheme.onSurface,
+      iconColor: color ?? AppTones.of(context).muted,
+      minimumSize: const Size(200, 48),
+      textStyle: theme.textTheme.labelLarge!.copyWith(
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    leadingIcon: icon == null ? null : Icon(icon),
+    onPressed: onPressed,
+    child: Text(label),
+  );
+}
+
+/// The row at the top of ซัพพลายเออร์, คำนวณราคา and รายงานสต็อก: back to the stock
+/// list, the name of the page, its own controls.
+class _ViewHead extends StatelessWidget {
+  const _ViewHead(this.title, {required this.onBack, this.actions = const []});
+
+  final String title;
+  final VoidCallback onBack;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => PageControls(
+    search: Wrap(
+      spacing: 14,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: PageChip(
+            key: const Key('products-back'),
+            onTap: onBack,
+            child: const Row(
+              spacing: 6,
+              children: [Icon(Icons.arrow_back), Text('สินค้า/สต็อก')],
+            ),
+          ),
+        ),
+        Text(title, style: AppType.amount),
+      ],
+    ),
+    actions: actions,
+  );
 }
 
 // ── Product add/edit dialog ──────────────────────────────────────────────────
@@ -1965,7 +1534,9 @@ class _BulkDeleteDialogState extends State<_BulkDeleteDialog> {
       trailing: Text(
         'คงเหลือ ${p.stock}',
         style: TextStyle(
-          color: p.stock > 0 ? AppTones.of(context).danger : theme.colorScheme.secondary,
+          color: p.stock > 0
+              ? AppTones.of(context).danger
+              : theme.colorScheme.secondary,
           fontWeight: p.stock > 0 ? FontWeight.bold : FontWeight.normal,
         ),
       ),
@@ -2131,42 +1702,8 @@ const _aiBrandClearedNote = 'ล้างแบรนด์ของชิ้น
 String _aiUnknownCategoryNote(String cat) =>
     'ไม่มีประเภท "$cat" ในร้าน — ยังไม่ได้เลือกประเภท';
 
-// ── Fill from a photo (02_API_SCREENS.md §3.2.1) ──
 // agent ร่าง — owner approval
-const _aiPhotoLabel = 'ถ่ายรูปให้ AI กรอก';
-// The camera's own hint names this button.
-const _aiPhotoFileLabel = 'เลือกรูปจากเครื่อง';
-// agent ร่าง — owner approval
-const _aiPhotoHint =
-    'สแกนหรือพิมพ์รหัสก่อน แล้วถ่ายรูป — AI เติมชื่อ แบรนด์ และประเภทให้ตรวจ';
-// agent ร่าง — owner approval
-const _aiCameraHint = 'ถ่ายด้านหน้าให้เห็นชื่อและยี่ห้อ';
-// The server does not say whose AI it is (Google Gemini or an Ollama PC): true for both.
-// agent ร่าง — owner approval
-const _aiPhotoPrivacyNote =
-    'รูปจะถูกส่งให้ AI นอกแอปอ่าน — ถ่ายเฉพาะสินค้า ห้ามถ่ายใบเสร็จ ข้อมูลลูกค้า หรือคน';
-// agent ร่าง — owner approval
-const _aiReadingNote = 'AI กำลังอ่านรูป… กรอกช่องอื่นต่อได้เลย';
-// agent ร่าง — owner approval
-const _aiSlowNote = 'ปกติไม่กี่วินาที บางครั้งอาจรอถึง 25 วินาที';
-// agent ร่าง — owner approval
-const _aiStoppedNote = 'หยุดอ่านรูปแล้ว กรอกเองได้เลย';
-// agent ร่าง — owner approval
-const _aiStaleNote =
-    'รหัสเปลี่ยนหลังถ่ายรูป — รูปและข้อมูลจาก AI อาจเป็นของสินค้าอื่น';
-// agent ร่าง — owner approval
-const _aiStaleClearLabel = 'ล้างรูปและข้อมูล AI';
-// agent ร่าง — owner approval
-const _aiPhotoBrandClearedNote = 'ล้างแบรนด์ของชิ้นก่อนแล้ว';
-// agent ร่าง — owner approval
-const _aiNothingRead = 'AI อ่านรูปนี้ไม่ออก — กรอกเอง หรือถ่ายใหม่';
-// agent ร่าง — owner approval
-const _aiUnsureMark = 'AI ไม่แน่ใจ — ตรวจ';
-// agent ร่าง — owner approval
-const _aiBlankMark = 'AI อ่านไม่ได้ — กรอกเอง';
-// agent ร่าง — owner approval
-String _aiUnsureNote(Iterable<String> fields) =>
-    'ตรวจก่อนบันทึก AI ไม่แน่ใจ: ${fields.join(', ')}';
+const _photoLabel = 'ถ่ายรูป';
 
 /// The paste sheet: the owner pastes the AI's answer; a readable one is
 /// returned, anything else is explained here and the text is kept to fix.
@@ -2231,7 +1768,6 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
               children: [
                 TextButton.icon(
                   key: const Key('ai-prompt-copy'),
-                  style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
                   onPressed: _copyPrompt,
                   icon: const Icon(Icons.copy, size: 18),
                   label: const Text(_aiCopyPromptLabel),
@@ -2280,17 +1816,11 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
       ),
       actions: [
         OutlinedButton(
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('ยกเลิก'),
         ),
         FilledButton(
           key: const Key('ai-paste-apply'),
-          style: FilledButton.styleFrom(
-            backgroundColor: AppTones.of(context).action,
-            foregroundColor: AppTones.of(context).onAction,
-            minimumSize: const Size(0, 48),
-          ),
           onPressed: _apply,
           child: const Text(_aiFillLabel),
         ),
@@ -2300,20 +1830,12 @@ class _AiPasteDialogState extends State<_AiPasteDialog> {
 }
 
 /// A field วางข้อมูลจาก AI filled, until the owner edits it.
-const _aiBorder = OutlineInputBorder(
-  borderSide: BorderSide(color: AppColors.orange, width: 2),
+OutlineInputBorder _aiBorder(BuildContext context) => OutlineInputBorder(
+  borderSide: BorderSide(color: AppTones.of(context).warning, width: 2),
 );
 
-/// Longest the shrink of a photo for the AI may take. Not final: for tests.
-@visibleForTesting
-Duration photoShrinkTimeout = productPhotoProcessTimeout;
-
-/// Under a field the photo's answer was unsure of or left blank.
-final _aiUnsureFill = AppColors.warning.withValues(alpha: 0.16);
-TextStyle _aiMarkStyle(BuildContext context) => TextStyle(
-  color: AppTones.of(context).warning,
-  fontWeight: FontWeight.w700,
-);
+TextStyle _aiMarkStyle(BuildContext context) =>
+    TextStyle(color: AppTones.of(context).warning, fontWeight: FontWeight.w700);
 
 TextStyle _priceUnsetStyle(BuildContext context) => TextStyle(
   fontSize: 13,
@@ -2324,8 +1846,21 @@ TextStyle _priceUnsetStyle(BuildContext context) => TextStyle(
 class _ProductEditDialog extends StatefulWidget {
   final ProductRow? product; // null = new
 
-  /// A new product's รหัสสินค้า to start with (an unmatched search).
+  /// What a new product starts with (a searched code, the photo flow's card).
+  final ProductDraft? draft;
+
+  /// The code read off the photos, when nobody typed one.
   final String? partNo;
+
+  /// The photo flow's picture of it.
+  final Uint8List? picture;
+
+  /// Add on a till with a keyboard: ถ่ายรูป goes on in the photo flow with what
+  /// is typed (the dialog closes itself first).
+  final void Function(ProductDraft draft, Uint8List? picture)? onPhoto;
+
+  /// The photo flow waits for this one product: told once it is added.
+  final ValueChanged<ProductRow>? onAdded;
 
   /// The list's products: a scanned code is checked against them, and
   /// แบรนด์ suggests their brands.
@@ -2340,17 +1875,24 @@ class _ProductEditDialog extends StatefulWidget {
 
   /// Edit only: ลบ (the list's own confirm and gating). Resolves true when
   /// the product was deleted; a refusal is handed to the callback it gets.
-  final Future<bool> Function(void Function(String reason) onRefused)?
-  onDelete;
+  final Future<bool> Function(void Function(String reason) onRefused)? onDelete;
+
+  /// Edit only: พิมพ์ป้าย, over this dialog.
+  final VoidCallback? onPrintLabel;
   const _ProductEditDialog({
     required this.product,
+    this.draft,
     this.partNo,
+    this.picture,
+    this.onPhoto,
+    this.onAdded,
     this.products = const [],
     required this.categories,
     required this.onCategoriesChanged,
     required this.onImageChanged,
     this.onOpenExisting,
     this.onDelete,
+    this.onPrintLabel,
   });
 
   @override
@@ -2370,7 +1912,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   late List<String> _categories;
 
   /// เพิ่มสินค้าใหม่: the picked photo (shrunk), uploaded after add().
-  Uint8List? _pendingJpeg;
+  late Uint8List? _pendingJpeg = widget.picture;
 
   /// The picture upload after add() is running (the button says so).
   bool _uploadingImage = false;
@@ -2461,55 +2003,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   final _aiFilled = <TextEditingController>{};
   bool _aiCategory = false;
 
-  /// Labels of the fields filled by a paste, not by a photo, until the user
-  /// edits them: a photo keeps them like typed ones, and [_aiCheck] stays.
-  final _pasted = <String>{};
-
-  /// Labels of the fields the photo's answer was unsure of or left blank,
-  /// until the user fills or edits them.
-  final _aiUnsure = <String>{};
-
-  /// The server can read photos (`GET /ai/status`): false hides the feature.
-  bool _aiOn = false;
-
-  /// Bumped by every photo, cancel, save and reset: an older answer is
-  /// dropped, so it never lands in the next product.
-  int _aiGen = 0;
-  bool _aiReading = false;
-
-  /// Completed to cancel the request on the wire.
-  Completer<void>? _aiAbort;
-
-  /// The shrunk photo: the product's picture too, if this user may store one.
-  Uint8List? _aiPhoto;
-
-  /// The code the photo was taken for: under another code it is stale.
-  String? _photoCode;
-  bool get _photoStale =>
-      _photoCode != null &&
-      _photoCode != _partNo.text.trim() &&
-      (_aiPhoto != null || _photoFields.isNotEmpty || _photoCategory);
-
-  /// One decode at a time, the picture's own ([ProductImageEditor]) included.
-  final _shrinks = PhotoShrinkQueue();
-
-  /// Why the photo was not read, and what ลองอีกครั้ง does.
-  String? _aiError;
-  VoidCallback? _aiRetry;
-
-  /// The last photo came from the camera: บันทึกและเพิ่มต่อ goes straight to
-  /// the next scan and photo.
-  bool _photoLoop = false;
-
-  /// The last photo sent got no answer: the camera is offered, not opened,
-  /// until one is answered again.
-  bool _aiDown = false;
-  bool get _photoNext => _photoLoop && !_aiDown;
-
-  /// Sending a photo emptied the brand carried from the last product, and the
-  /// AI has not answered yet: said while it reads, on an error, and in the
-  /// summary when it names no brand.
-  bool _photoClearedBrand = false;
+  /// The photo flow's picture, for the picture block.
+  late Uint8List? _photo = widget.picture;
 
   /// The owner chose the category (dropdown or a new one) for THIS item:
   /// AI never changes it.
@@ -2547,25 +2042,47 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   void initState() {
     super.initState();
     final p = widget.product;
+    final d = widget.draft ?? ProductDraft();
     _categories = List<String>.from(widget.categories);
-    _partNo = TextEditingController(text: p?.partNo ?? widget.partNo ?? '');
+    _partNo = TextEditingController(
+      text: p?.partNo ?? widget.partNo ?? d[ProductField.partNo],
+    );
     // A Thai-only product stores its Thai name in `name` too (see
     // productNameOrThai); show EN blank so editing doesn't look like the user typed it.
     // Lossless: saving with EN blank re-derives the same `name`.
     _name = TextEditingController(
-      text: p == null || p.name == p.nameTH ? '' : p.name,
+      text: p == null
+          ? d[ProductField.name]
+          : p.name == p.nameTH
+          ? ''
+          : p.name,
     );
-    _nameTH = TextEditingController(text: p?.nameTH ?? '');
-    _brand = TextEditingController(text: p?.brand ?? '');
-    _compat = TextEditingController(text: p?.compat ?? '');
-    _stock = TextEditingController(text: p == null ? '0' : '${p.stock}');
-    _minStock = TextEditingController(
-      text: '${p?.minStock ?? _newMinStock}',
+    _nameTH = TextEditingController(text: p?.nameTH ?? d[ProductField.nameTH]);
+    _brand = TextEditingController(text: p?.brand ?? d[ProductField.brand]);
+    _compat = TextEditingController(
+      text: p == null ? d[ProductField.compat] : p.compat ?? '',
     );
-    _cost = TextEditingController(text: p == null ? '' : _numText(p.cost));
+    _stock = TextEditingController(text: '${p?.stock ?? d.stock ?? 0}');
+    _minStock = TextEditingController(text: '${p?.minStock ?? _newMinStock}');
+    // 0 = not known: blank, as Add opens.
+    String known(double? v) => v == null || v == 0 ? '' : _numText(v);
+    _cost = TextEditingController(
+      text: p == null ? known(d.cost) : _numText(p.cost),
+    );
     _freight = TextEditingController(); // products carry no freight column
-    _price = TextEditingController(text: p == null ? '' : _numText(p.price));
-    _category = p?.category;
+    _price = TextEditingController(
+      text: p == null ? known(d.price) : _numText(p.price),
+    );
+    final category = d[ProductField.category];
+    _category = p?.category ?? (category.isEmpty ? null : category);
+    _aiCategory = d.fromAi(ProductField.category);
+    _categoryPicked = category.isNotEmpty && !_aiCategory;
+    _aiFilled.addAll([
+      if (d.fromAi(ProductField.name)) _name,
+      if (d.fromAi(ProductField.nameTH)) _nameTH,
+      if (d.fromAi(ProductField.brand)) _brand,
+      if (d.fromAi(ProductField.compat)) _compat,
+    ]);
     // The form's order (owner 2026-11-30): the price fields right after
     // the category, the less-used fields last.
     _nextOrder = [
@@ -2596,12 +2113,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       });
     }
     _loadTax();
-    if (_isNew) _loadAiStatus();
-  }
-
-  Future<void> _loadAiStatus() async {
-    final on = await context.read<ProductsRepository>().isAiSuggestionEnabled();
-    if (mounted && on) setState(() => _aiOn = true);
   }
 
   void _selectAll(TextEditingController c) =>
@@ -2641,7 +2152,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
 
   @override
   void dispose() {
-    _aiAbort?.complete();
     for (final c in [
       _partNo,
       _name,
@@ -2710,8 +2220,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _category = v;
       _categoryPicked = true;
       _aiCategory = false;
-      _aiUnsure.remove(_categoryLabel);
-      _pasted.remove(_categoryLabel);
       _saveError = null;
       _newCatCtrl.clear();
     });
@@ -2749,8 +2257,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _showSaveError(_countsHint);
       return;
     }
-    // An answer landing from here on would be saved unseen.
-    _stopPhoto();
     if (!await _confirmZeros() || !mounted || _saving) return;
     final repo = context.read<ProductsRepository>();
     setState(() {
@@ -2766,10 +2272,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
           _savingNext = false;
         });
       }
-    }
-    // Saved, and the form is the next product's.
-    if (mounted && next && _photoNext && _lastSaved != null) {
-      await _photoFromCamera();
     }
   }
 
@@ -2789,6 +2291,18 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       confirmLabel: 'บันทึกเลย', // agent ร่าง — owner approval
       cancelLabel: 'กลับไปแก้', // agent ร่าง — owner approval
     );
+  }
+
+  /// Fields an earlier try of this form sent: it may have landed although its
+  /// answer was lost, so they are sent again even when typed back.
+  final _sent = <String>{};
+
+  /// A field of the edit patch, absent when it was not changed here: the form
+  /// may be older than the product (a received purchase order moves the cost).
+  Value<T> _changed<T>(String field, T now, T was) {
+    if (now == was && !_sent.contains(field)) return const Value.absent();
+    _sent.add(field);
+    return Value(now);
   }
 
   Future<void> _write(
@@ -2830,21 +2344,27 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       _clearAi();
       _savedAny = true;
       _addKnown(result);
+      widget.onAdded?.call(result);
     } else {
       // Strip stock + partNo from the patch (parity with the JSX).
+      final was = _product!;
+      final compat = _compat.text.trim();
       final patch = ProductsCompanion(
-        name: Value(name),
-        nameTH: Value(nameTH),
-        category: Value(_category!),
-        brand: Value(_brand.text.trim()),
-        price: Value(_fSell),
-        cost: Value(_fCost),
-        minStock: Value(int.parse(_minStock.text)),
-        compat: Value(_compat.text.trim().isEmpty ? null : _compat.text.trim()),
+        name: _changed('name', name, was.name),
+        nameTH: _changed('nameTH', nameTH, was.nameTH),
+        category: _changed('category', _category!, was.category),
+        brand: _changed('brand', _brand.text.trim(), was.brand),
+        price: _changed('price', _fSell, was.price),
+        cost: _changed('cost', _fCost, was.cost),
+        minStock: _changed('minStock', int.parse(_minStock.text), was.minStock),
+        compat: _changed('compat', compat.isEmpty ? null : compat, was.compat),
       );
       final bool ok;
       try {
-        ok = await repo.update(_product!.id, patch);
+        // Nothing changed: nothing to write.
+        ok =
+            patch == const ProductsCompanion() ||
+            await repo.update(was.id, patch);
       } catch (e) {
         _showSaveError(ServerErrorResolver.resolveCounterError(e));
         return;
@@ -2906,11 +2426,10 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       // The brand is carried over, not chosen for the next item: an AI paste
       // replaces or empties it until the owner edits it.
       _brandCarried = _brand.text.trim().isNotEmpty;
-      _aiPhoto = null;
+      _photo = null;
       _formGen++;
     });
-    // Not when the scanner opens next: the keyboard would flash up.
-    if (!_photoNext) _focus[_partNo]?.requestFocus();
+    _focus[_partNo]?.requestFocus();
     // The web build does not scroll a programmatically focused field into
     // view: show the top of the form (รหัสสินค้า), not the empty price box.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2924,18 +2443,17 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
 
   /// A camera scan into รหัสสินค้า (Add only): an existing code is said at
   /// once, with its Edit a tap away; a new one moves on to the name.
-  void _onScanned(String scanned, {bool moveOn = true}) {
+  void _onScanned(String scanned) {
     final code = scanned.trim(); // BarcodeScanButton trims too
     if (code.isEmpty) return;
     final dup = _dupOf(code);
     setState(() {
       _partNo.text = code;
       _aiFilled.remove(_partNo);
-      _pasted.remove(_partNoLabel);
       _scanDup = dup;
       _saveError = null;
     });
-    if (dup == null && moveOn) _focusNext(_partNo);
+    if (dup == null) _focusNext(_partNo);
   }
 
   /// The known product that already has part number [code], if any (the
@@ -2949,299 +2467,32 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   void _clearAi() {
     _aiFilled.clear();
     _aiCategory = false;
-    _pasted.clear();
-    _aiUnsure.clear();
-    _photoCode = null;
-    _photoClearedBrand = false;
     _aiCheck = null;
     _aiSummary = null;
-    _aiError = null;
-    _aiRetry = null;
   }
 
-  /// ถ่ายรูปให้ AI กรอก: the code first (scanned, unless it is there already),
-  /// then one photo. The AI never supplies the code.
-  Future<void> _photoFromCamera() async {
-    final gen = _aiGen;
-    if (_partNo.text.trim().isEmpty || _scanDup != null) {
-      final code = await scanBarcode(context);
-      if (!mounted || gen != _aiGen) return;
-      if (code == null) {
-        // Closed: type the code, then press the button again.
-        _photoLoop = false;
-        _focus[_partNo]?.requestFocus();
-        return;
-      }
-      _onScanned(code, moveOn: false);
+  /// ถ่ายรูป: on in the photo flow, with what is typed here.
+  void _toCamera() {
+    final draft = ProductDraft()
+      ..price = double.tryParse(_price.text)
+      ..cost = _fCost
+      ..minStock = int.tryParse(_minStock.text) ?? _newMinStock;
+    // The 0 the form opens with is not a count somebody gave.
+    final stock = int.tryParse(_stock.text) ?? 0;
+    if (stock > 0) draft.stock = stock;
+    for (final (field, text) in [
+      (ProductField.partNo, _partNo.text),
+      (ProductField.name, _name.text),
+      (ProductField.nameTH, _nameTH.text),
+      (ProductField.brand, _brandCarried ? '' : _brand.text),
+      (ProductField.category, _category ?? ''),
+      (ProductField.compat, _compat.text),
+    ]) {
+      if (text.trim().isNotEmpty) draft[field] = text;
     }
-    if (_codeTaken()) return;
-    // Else the typed code gets its focus (and the keyboard) back, selected.
-    FocusManager.instance.primaryFocus?.unfocus();
-    Uint8List? raw;
-    await showSalePhotoCamera(
-      context,
-      count: 0,
-      limit: 1,
-      hint: _aiCameraHint,
-      onShot: (bytes) async {
-        raw = bytes;
-        return null;
-      },
-    );
-    if (!mounted || gen != _aiGen) return;
-    _photoLoop = raw != null;
-    if (raw case final photo?) {
-      _startPhoto();
-      await _readPhoto(photo, again: _photoFromCamera);
-    }
+    widget.onPhoto!(draft, _pendingJpeg);
+    Navigator.of(context).pop(_closeResult);
   }
-
-  /// The same from a file. The picker must open inside the tap, so it cannot
-  /// follow a scan: the code has to be there.
-  Future<void> _photoFromFile() async {
-    if (_partNo.text.trim().isEmpty) {
-      _showSaveError('กรุณากรอกรหัสสินค้า');
-      _focus[_partNo]?.requestFocus();
-      return;
-    }
-    if (_codeTaken()) return;
-    final gen = _aiGen;
-    final Uint8List? raw;
-    try {
-      raw = await productPhotoPicker();
-    } catch (e) {
-      if (gen == _aiGen) _showPhotoError(e, _photoFromFile);
-      return;
-    }
-    if (raw == null || !mounted || gen != _aiGen) return;
-    _photoLoop = false;
-    _startPhoto();
-    await _readPhoto(raw, again: _photoFromFile);
-  }
-
-  /// A photo was taken for the code in the form now; nothing of one taken for
-  /// another code stays under it.
-  void _startPhoto() {
-    if (_photoStale) _dropPhoto();
-    _photoCode = _partNo.text.trim();
-  }
-
-  /// The fields a photo filled and the user has not touched since.
-  Iterable<TextEditingController> get _photoFields => [
-    if (!_pasted.contains(_nameLabel)) _name,
-    if (!_pasted.contains(_nameTHLabel)) _nameTH,
-    if (!_pasted.contains(_brandLabel)) _brand,
-  ].where(_aiFilled.contains);
-  bool get _photoCategory => _aiCategory && !_pasted.contains(_categoryLabel);
-
-  /// Takes the photo and what it filled out of the form; typed and pasted
-  /// values, and a picture picked by hand, stay.
-  void _dropPhoto() {
-    _abortPhoto();
-    setState(() {
-      for (final c in _photoFields.toList()) {
-        c.clear();
-        _aiFilled.remove(c);
-      }
-      if (_photoCategory) {
-        _category = null;
-        _aiCategory = false;
-      }
-      _aiUnsure.clear();
-      _aiReading = false;
-      _aiError = null;
-      _aiRetry = null;
-      _aiSummary = null;
-      _aiPhoto = null;
-      _photoCode = null;
-    });
-  }
-
-  /// The code belongs to a product already: say so instead of taking a photo.
-  bool _codeTaken() {
-    final dup = _dupOf(_partNo.text.trim());
-    if (dup != null) setState(() => _scanDup = dup);
-    return dup != null;
-  }
-
-  /// Shrinks [raw], then sends it. [again] takes another photo.
-  Future<void> _readPhoto(Uint8List raw, {required VoidCallback again}) async {
-    final gen = ++_aiGen;
-    setState(() {
-      _aiReading = true;
-      _aiError = null;
-      _aiRetry = () => _readPhoto(raw, again: again);
-      _aiSummary = null;
-      // One decode at a time (Safari); บันทึก waits for the picture too.
-      _photoBusy = true;
-      // Nothing of the previous product stays under this one's photo.
-      if (_brandCarried) {
-        _brand.clear();
-        _brandCarried = false;
-        _photoClearedBrand = true;
-      }
-    });
-    final Uint8List jpeg;
-    try {
-      jpeg = await _shrinks
-          .run(raw, productPhotoShrinker)
-          .timeout(photoShrinkTimeout);
-    } catch (e) {
-      // Only a timeout is worth the same photo again.
-      if (gen == _aiGen) {
-        _showPhotoError(e, e is TimeoutException ? _aiRetry : again);
-      }
-      return;
-    } finally {
-      if (mounted) setState(() => _photoBusy = false);
-    }
-    if (!mounted || gen != _aiGen) return;
-    setState(() => _aiPhoto = jpeg);
-    await _sendPhoto(jpeg, again: again);
-  }
-
-  Future<void> _sendPhoto(
-    Uint8List jpeg, {
-    required VoidCallback again,
-  }) async {
-    final gen = ++_aiGen;
-    final abort = _aiAbort = Completer<void>();
-    setState(() {
-      _aiReading = true;
-      _aiError = null;
-      _aiRetry = () => _sendPhoto(jpeg, again: again);
-    });
-    final AiProductSuggestion answer;
-    try {
-      answer = await context.read<ProductsRepository>().suggestFromPhoto(
-        jpeg,
-        abort: abort.future,
-      );
-    } catch (e) {
-      if (gen == _aiGen) {
-        _aiDown = true;
-        _showPhotoError(e, _aiRetry);
-      }
-      return;
-    }
-    if (!mounted || gen != _aiGen) return;
-    _aiDown = false;
-    if (answer.isEmpty) {
-      // Whatever an earlier photo filled stays; the same photo again would
-      // read no better.
-      setState(() {
-        _aiReading = false;
-        _aiAbort = null;
-        _aiError = _aiNothingRead;
-        _aiRetry = again;
-      });
-      return;
-    }
-    _applySuggestion(answer);
-  }
-
-  void _showPhotoError(Object e, VoidCallback? retry) {
-    if (!mounted) return;
-    final off = e is PosException && e.code == 'AI_DISABLED';
-    setState(() {
-      _aiReading = false;
-      _aiAbort = null;
-      _aiError = e is TimeoutException
-          ? productPhotoTimeoutMessage
-          : ServerErrorResolver.resolveCounterError(e);
-      _aiRetry = off ? null : retry;
-      if (off) {
-        _aiOn = false;
-        _photoLoop = false;
-      }
-    });
-  }
-
-  void _abortPhoto() {
-    _aiGen++;
-    _aiAbort?.complete();
-    _aiAbort = null;
-  }
-
-  /// Drops a photo still being read (ยกเลิก, a save or a paste): its answer
-  /// never lands. The same photo can be sent again.
-  void _stopPhoto() {
-    _abortPhoto();
-    if (!_aiReading) return;
-    setState(() {
-      _aiReading = false;
-      _aiError = _aiStoppedNote;
-    });
-  }
-
-  /// The photo's answer into the form. A value the user typed or pasted stays;
-  /// one an earlier photo filled is replaced, or emptied. What the AI was
-  /// unsure of or did not give is marked to check.
-  void _applySuggestion(AiProductSuggestion s) {
-    final filled = <String>[];
-    final skipped = <String>[];
-    final category = _categories.contains(s.category) ? s.category : null;
-
-    void put(TextEditingController c, String? value, String label, String key) {
-      if (!_pasted.contains(label) && _aiFilled.remove(c)) c.clear();
-      final typed = c.text.trim();
-      if (typed.isNotEmpty) {
-        if (value != null && value != typed) skipped.add(label);
-        return;
-      }
-      if (value != null) {
-        c.text = value;
-        // The user is in this field: typing replaces the AI's value.
-        if (_focus[c]?.hasFocus ?? false) _selectAll(c);
-        _aiFilled.add(c);
-        filled.add(label);
-      }
-      if (value == null || s.unsure.contains(key)) _aiUnsure.add(label);
-    }
-
-    setState(() {
-      _aiReading = false;
-      _aiAbort = null;
-      _aiRetry = null;
-      // About the pasted fields, as long as one is left.
-      if (_pasted.isEmpty) _aiCheck = null;
-      _saveError = null;
-      _aiUnsure.clear();
-      put(_name, s.name, _nameLabel, 'name');
-      put(_nameTH, s.nameTH, _nameTHLabel, 'nameTH');
-      put(_brand, s.brand, _brandLabel, 'brand');
-      if (_categoryPicked || _pasted.contains(_categoryLabel)) {
-        if (category != null && category != _category) {
-          skipped.add(_categoryLabel);
-        }
-      } else {
-        _category = category;
-        _aiCategory = category != null;
-        if (category != null) filled.add(_categoryLabel);
-        if (category == null || s.unsure.contains('category')) {
-          _aiUnsure.add(_categoryLabel);
-        }
-      }
-      _aiSummary = [
-        if (filled.isNotEmpty)
-          _aiFilledNote(filled)
-        else if (skipped.isEmpty)
-          _aiNothingRead,
-        if (skipped.isNotEmpty) _aiSkippedNote(skipped),
-        if (_photoClearedBrand && _brand.text.trim().isEmpty)
-          _aiBrandClearedNote,
-        if (s.category case final c? when category == null)
-          _aiUnknownCategoryNote(c),
-      ].join('\n');
-      _photoClearedBrand = false;
-    });
-  }
-
-  static const _partNoLabel = 'รหัสสินค้า';
-  static const _nameLabel = 'ชื่อ (EN)';
-  static const _nameTHLabel = 'ชื่อ (TH)';
-  static const _brandLabel = 'แบรนด์';
-  static const _categoryLabel = 'ประเภทสินค้า';
 
   /// วางข้อมูลจาก AI: the paste sheet, then [_applyAiPaste].
   Future<void> _openAiPaste() async {
@@ -3250,7 +2501,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       builder: (_) => _AiPasteDialog(categories: _categories),
     );
     if (r == null || !mounted || _saving || _photoBusy) return;
-    _stopPhoto(); // its answer would land on the pasted values
     _applyAiPaste(r);
   }
 
@@ -3273,8 +2523,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       }
       c.text = value;
       _aiFilled.add(c);
-      _pasted.add(label);
-      _aiUnsure.remove(label);
       filled.add(label);
     }
 
@@ -3291,8 +2539,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         } else {
           _category = r.category;
           _aiCategory = true;
-          _pasted.add(_categoryLabel);
-          _aiUnsure.remove(_categoryLabel);
           filled.add('ประเภทสินค้า');
         }
       }
@@ -3339,6 +2585,24 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     _pendingJpeg = null;
     if (mounted) setState(() => _uploadingImage = false);
     _done(next);
+  }
+
+  /// A label is printed from the saved product, so a change that is on it has
+  /// to be saved first: the shelf would get the old price.
+  void _printLabel() {
+    final p = _product!;
+    final changed =
+        _fSell != p.price ||
+        productNameOrThai(_name.text, _nameTH.text) != p.name ||
+        _nameTH.text.trim() != p.nameTH ||
+        _compat.text.trim() != (p.compat ?? '');
+    if (changed) {
+      _showSaveError(
+        'บันทึกก่อน แล้วค่อยพิมพ์ป้าย',
+      ); // agent ร่าง — owner approval
+      return;
+    }
+    widget.onPrintLabel!();
   }
 
   /// ลบ: the list's confirm opens over this dialog; deleted → close, refused
@@ -3421,22 +2685,24 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 12, 8),
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 10),
               child: Row(
                 children: [
-                  Icon(
-                    _addFlow ? Icons.add_box_outlined : Icons.edit_note,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       _addFlow ? 'เพิ่มสินค้าใหม่' : 'แก้ไขสินค้า',
                       style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
+                  if (widget.onPrintLabel != null)
+                    OutlinedButton.icon(
+                      key: const Key('product-print-label'),
+                      onPressed: _printLabel,
+                      icon: const Icon(Icons.print_outlined, size: 20),
+                      label: const Text('พิมพ์ป้าย'),
+                    ),
                 ],
               ),
             ),
@@ -3449,177 +2715,189 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-              // Add only: fill the empty fields from an AI's answer.
-              if (_isNew) ..._aiPasteBlock(theme),
-              // The picture (API build only). A new product's is kept here
-              // until บันทึก sends it — also while that upload runs or after
-              // it failed (never the edit-mode editor with a PUT of its own).
-              ProductImageEditor(
-                // A new key per reset: the next product starts with no
-                // picture of the last one.
-                key: ValueKey(_formGen),
-                product: _isNew || _imageFailed || _pendingJpeg != null
-                    ? null
-                    : _product,
-                onChanged: () => widget.onImageChanged(),
-                onPicked: (jpeg) => _pendingJpeg = jpeg,
-                // Not once the product is saved: only its upload is left then.
-                onCleared: _isNew ? () => _pendingJpeg = null : null,
-                shrinks: _shrinks,
-                onBusyChanged: (busy) {
-                  if (mounted) setState(() => _photoBusy = busy);
-                },
-                // Not while ลบ runs: a PUT racing the DELETE would 404 or
-                // leave the deleted product an orphan picture.
-                enabled:
-                    !_saving && !_uploadingImage && !_deleting && !_photoBusy,
-                photo: _aiPhoto,
-              ),
-              // Two columns that fill the dialog (one below 560 px): each
-              // field used to be capped at 300 px, and 2 × 300 + 16 never fit
-              // the 612 px content width, so every field sat alone on half a
-              // row (#476).
-              LayoutBuilder(
-                builder: (context, c) {
-                  final w = c.maxWidth >= 560
-                      ? ((c.maxWidth - 16) / 2).floorToDouble()
-                      : c.maxWidth;
-                  return Wrap(
-                    spacing: 16,
-                    runSpacing: 20,
-                    children: [
-                      SizedBox(
-                        width: c.maxWidth,
-                        child: _sectionTitle('ข้อมูลสินค้า'), // owner-ratified 2026-10-12
-                      ),
-                      SizedBox(
-                        width: c.maxWidth,
-                        child: _field(
-                          'รหัสสินค้า',
-                          _partNo,
-                          enabled: _isNew,
-                          required: _isNew,
-                          error: partNoMissing ? 'จำเป็นต้องกรอก' : null,
-                          hint: _isNew
-                              ? null
-                              : 'รหัสไม่สามารถแก้ไขได้ (ผูกกับประวัติการขาย)',
-                          // Camera scan fills the part number (new product only).
-                          suffix: _isNew
-                              ? BarcodeScanButton(onScanned: _onScanned)
-                              : null,
-                        ),
-                      ),
-                      if (_scanDup case final dup?)
-                        SizedBox(
-                          width: c.maxWidth,
-                          child: _scanDupNote(dup),
-                        ),
-                      if (_photoStale)
-                        SizedBox(width: c.maxWidth, child: _photoStaleNote()),
-                      // Either name is enough, so the pair is marked once.
-                      SizedBox(
-                        width: c.maxWidth,
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '* ',
-                                style: TextStyle(
-                                  color: AppTones.of(context).danger,
-                                  fontWeight: FontWeight.w800,
+                    // Add only: fill the empty fields from an AI's answer.
+                    if (_isNew) ..._aiPasteBlock(theme),
+                    // The picture (API build only). A new product's is kept here
+                    // until บันทึก sends it — also while that upload runs or after
+                    // it failed (never the edit-mode editor with a PUT of its own).
+                    ProductImageEditor(
+                      // A new key per reset: the next product starts with no
+                      // picture of the last one.
+                      key: ValueKey(_formGen),
+                      product: _isNew || _imageFailed || _pendingJpeg != null
+                          ? null
+                          : _product,
+                      onChanged: () => widget.onImageChanged(),
+                      onPicked: (jpeg) => _pendingJpeg = jpeg,
+                      // Not once the product is saved: only its upload is left then.
+                      onCleared: _isNew ? () => _pendingJpeg = null : null,
+                      onBusyChanged: (busy) {
+                        if (mounted) setState(() => _photoBusy = busy);
+                      },
+                      // Not while ลบ runs: a PUT racing the DELETE would 404 or
+                      // leave the deleted product an orphan picture.
+                      enabled:
+                          !_saving &&
+                          !_uploadingImage &&
+                          !_deleting &&
+                          !_photoBusy,
+                      photo: _photo,
+                    ),
+                    // Two columns that fill the dialog (one below 560 px): each
+                    // field used to be capped at 300 px, and 2 × 300 + 16 never fit
+                    // the 612 px content width, so every field sat alone on half a
+                    // row (#476).
+                    LayoutBuilder(
+                      builder: (context, c) {
+                        final w = c.maxWidth >= 560
+                            ? ((c.maxWidth - 16) / 2).floorToDouble()
+                            : c.maxWidth;
+                        return Wrap(
+                          spacing: 16,
+                          runSpacing: 20,
+                          children: [
+                            SizedBox(
+                              width: c.maxWidth,
+                              child: _sectionTitle(
+                                'ข้อมูลสินค้า',
+                              ), // owner-ratified 2026-10-12
+                            ),
+                            SizedBox(
+                              width: c.maxWidth,
+                              child: _field(
+                                'รหัสสินค้า',
+                                _partNo,
+                                enabled: _isNew,
+                                required: _isNew,
+                                error: partNoMissing ? 'จำเป็นต้องกรอก' : null,
+                                hint: _isNew
+                                    ? null
+                                    : 'รหัสไม่สามารถแก้ไขได้ (ผูกกับประวัติการขาย)',
+                                // Camera scan fills the part number (new product only).
+                                suffix: _isNew
+                                    ? BarcodeScanButton(onScanned: _onScanned)
+                                    : null,
+                              ),
+                            ),
+                            if (_scanDup case final dup?)
+                              SizedBox(
+                                width: c.maxWidth,
+                                child: _scanDupNote(dup),
+                              ),
+                            // Either name is enough, so the pair is marked once.
+                            SizedBox(
+                              width: c.maxWidth,
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: '* ',
+                                      style: TextStyle(
+                                        color: AppTones.of(context).danger,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    TextSpan(text: _nameHint),
+                                  ],
+                                ),
+                                key: const Key('product-name-pair-label'),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: nameMissing
+                                      ? AppTones.of(context).danger
+                                      : theme.colorScheme.secondary,
+                                  fontWeight: nameMissing
+                                      ? FontWeight.w700
+                                      : null,
                                 ),
                               ),
-                              TextSpan(text: _nameHint),
-                            ],
-                          ),
-                          key: const Key('product-name-pair-label'),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: nameMissing
-                                ? AppTones.of(context).danger
-                                : theme.colorScheme.secondary,
-                            fontWeight: nameMissing ? FontWeight.w700 : null,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: w,
-                        child: _field(
-                          'ชื่อ (EN)',
-                          _name,
-                          // Red border only; the line above says why.
-                          error: nameMissing ? '' : null,
-                        ),
-                      ),
-                      SizedBox(
-                        width: w,
-                        child: _field(
-                          'ชื่อ (TH)',
-                          _nameTH,
-                          error: nameMissing ? '' : null,
-                        ),
-                      ),
-                      SizedBox(
-                        width: w,
-                        child: _field('แบรนด์', _brand, suggestions: _brands),
-                      ),
-                      SizedBox(
-                        width: w,
-                        child: _categoryField(theme),
-                      ),
-                      // ราคาขาย, ราคาทุน + ค่าขนส่ง and the margin, right
-                      // after the category (owner 2026-11-30).
-                      SizedBox(
-                        width: c.maxWidth,
-                        child: _priceCalcBox(theme),
-                      ),
-                      SizedBox(
-                        width: c.maxWidth,
-                        child: _sectionTitle('จำนวนในคลัง'), // owner-ratified 2026-10-12
-                      ),
-                      SizedBox(
-                        width: w,
-                        child: _field(
-                          'สต็อก',
-                          _stock,
-                          enabled: _isNew,
-                          wholeNumber: true,
-                          error: _triedSave && _isNew && _stock.text.trim().isEmpty
-                              ? ''
-                              : null,
-                          hint: _isNew
-                              ? null
-                              : 'ใช้ปุ่ม "ปรับสต็อก" เพื่อเปลี่ยนสต็อกอย่างถูกต้อง',
-                        ),
-                      ),
-                      // The less-used fields, last.
-                      SizedBox(
-                        width: c.maxWidth,
-                        child: _sectionTitle(_moreInfoTitle),
-                      ),
-                      SizedBox(
-                        width: c.maxWidth,
-                        child: _field(
-                          'ใช้กับรถรุ่น',
-                          _compat,
-                          // owner-ratified 2026-10-12 — the vehicle search reads this text.
-                          hint: 'เช่น Toyota Hilux 2015-2020, Isuzu D-Max',
-                        ),
-                      ),
-                      SizedBox(
-                        width: w,
-                        child: _field(
-                          'สต็อกขั้นต่ำ',
-                          _minStock,
-                          wholeNumber: true,
-                          error: _triedSave && _minStock.text.trim().isEmpty
-                              ? ''
-                              : null,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: _field(
+                                'ชื่อ (EN)',
+                                _name,
+                                // Red border only; the line above says why.
+                                error: nameMissing ? '' : null,
+                              ),
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: _field(
+                                'ชื่อ (TH)',
+                                _nameTH,
+                                error: nameMissing ? '' : null,
+                              ),
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: _field(
+                                'แบรนด์',
+                                _brand,
+                                suggestions: _brands,
+                              ),
+                            ),
+                            SizedBox(width: w, child: _categoryField(theme)),
+                            // ราคาขาย, ราคาทุน + ค่าขนส่ง and the margin, right
+                            // after the category (owner 2026-11-30).
+                            SizedBox(
+                              width: c.maxWidth,
+                              child: _priceCalcBox(theme),
+                            ),
+                            SizedBox(
+                              width: c.maxWidth,
+                              child: _sectionTitle(
+                                'จำนวนในคลัง',
+                              ), // owner-ratified 2026-10-12
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: _field(
+                                'สต็อก',
+                                _stock,
+                                enabled: _isNew,
+                                wholeNumber: true,
+                                error:
+                                    _triedSave &&
+                                        _isNew &&
+                                        _stock.text.trim().isEmpty
+                                    ? ''
+                                    : null,
+                                hint: _isNew
+                                    ? null
+                                    : 'ใช้ปุ่ม "ปรับสต็อก" เพื่อเปลี่ยนสต็อกอย่างถูกต้อง',
+                              ),
+                            ),
+                            // The less-used fields, last.
+                            SizedBox(
+                              width: c.maxWidth,
+                              child: _sectionTitle(_moreInfoTitle),
+                            ),
+                            SizedBox(
+                              width: c.maxWidth,
+                              child: _field(
+                                'ใช้กับรถรุ่น',
+                                _compat,
+                                // owner-ratified 2026-10-12 — the vehicle search reads this text.
+                                hint:
+                                    'เช่น Toyota Hilux 2015-2020, Isuzu D-Max',
+                              ),
+                            ),
+                            SizedBox(
+                              width: w,
+                              child: _field(
+                                'สต็อกขั้นต่ำ',
+                                _minStock,
+                                wholeNumber: true,
+                                error:
+                                    _triedSave && _minStock.text.trim().isEmpty
+                                    ? ''
+                                    : null,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -3647,28 +2925,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                           color: AppTones.of(context).success,
                           fontWeight: FontWeight.w700,
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            // Here too: the marks scroll away before บันทึก is pressed.
-            if (_aiUnsure.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber,
-                      size: 18,
-                      color: AppTones.of(context).warning,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        _aiUnsureNote(_aiUnsure),
-                        key: const Key('ai-unsure-note'),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
@@ -3702,7 +2958,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                         key: const Key('product-delete'),
                         style: TextButton.styleFrom(
                           foregroundColor: AppTones.of(context).danger,
-                          minimumSize: const Size(0, 48),
                         ),
                         onPressed:
                             isDegraded ||
@@ -3719,59 +2974,52 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                     const SizedBox(width: 24),
                   ],
                   Expanded(
-              // Wraps on a narrow (split view) dialog instead of overflowing.
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 48),
+                    // Wraps on a narrow (split view) dialog instead of overflowing.
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton(
+                          // A product saved here (its picture failed, or by
+                          // บันทึกและเพิ่มต่อ) is in the list now: reload it even
+                          // on ยกเลิก.
+                          onPressed: () =>
+                              Navigator.of(context).pop(_closeResult),
+                          child: const Text('ยกเลิก'),
+                        ),
+                        // Add only (never once the form turned into an edit after
+                        // a failed picture): save, then the next product. Not from the
+                        // photo flow, whose next product is the camera's.
+                        if (widget.product == null &&
+                            widget.onAdded == null &&
+                            _addFlow)
+                          OutlinedButton.icon(
+                            key: const Key('product-save-next'),
+                            onPressed: _saving || _photoBusy
+                                ? null
+                                : () => _save(next: true),
+                            icon: _saveIcon(_savingNext, Icons.playlist_add),
+                            label: Text(
+                              _uploadingImage && _savingNext
+                                  ? _uploadingImageLabel
+                                  : _saveNextLabel,
+                            ),
+                          ),
+                        FilledButton.icon(
+                          key: const Key('product-save'),
+                          onPressed: _saving || _photoBusy || _deleting
+                              ? null
+                              : _save,
+                          icon: _saveIcon(_saving && !_savingNext, Icons.check),
+                          label: Text(
+                            _uploadingImage && !_savingNext
+                                ? _uploadingImageLabel
+                                : 'บันทึก',
+                          ),
+                        ),
+                      ],
                     ),
-                    // A product saved here (its picture failed, or by
-                    // บันทึกและเพิ่มต่อ) is in the list now: reload it even
-                    // on ยกเลิก.
-                    onPressed: () => Navigator.of(context).pop(_closeResult),
-                    child: const Text('ยกเลิก'),
-                  ),
-                  // Add only (never once the form turned into an edit after
-                  // a failed picture): save, then the next product.
-                  if (widget.product == null && _addFlow)
-                    OutlinedButton.icon(
-                      key: const Key('product-save-next'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 48),
-                      ),
-                      onPressed: _saving || _photoBusy
-                          ? null
-                          : () => _save(next: true),
-                      icon: _saveIcon(_savingNext, Icons.playlist_add),
-                      label: Text(
-                        _uploadingImage && _savingNext
-                            ? _uploadingImageLabel
-                            : _saveNextLabel,
-                      ),
-                    ),
-                  FilledButton.icon(
-                    key: const Key('product-save'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTones.of(context).action,
-                      foregroundColor: AppTones.of(context).onAction,
-                      minimumSize: const Size(0, 48),
-                    ),
-                    onPressed: _saving || _photoBusy || _deleting
-                        ? null
-                        : _save,
-                    icon: _saveIcon(_saving && !_savingNext, Icons.check),
-                    label: Text(
-                      _uploadingImage && !_savingNext
-                          ? _uploadingImageLabel
-                          : 'บันทึก',
-                    ),
-                  ),
-                ],
-              ),
                   ),
                 ],
               ),
@@ -3782,120 +3030,28 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     );
   }
 
-  /// Top of the Add form: fill from a photo (only when the server can) and
-  /// วางข้อมูลจาก AI, how the photo is doing, the AI's CHECK warning and what
-  /// the last answer filled.
+  /// Top of the Add form: ถ่ายรูป (when the photo flow can run), วางข้อมูลจาก AI,
+  /// the AI's CHECK warning and what the paste filled.
   List<Widget> _aiPasteBlock(ThemeData theme) => [
     Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (_aiOn) ...[
-          FilledButton.icon(
-            key: const Key('ai-photo-camera'),
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-            onPressed: _aiHeld || _aiReading ? null : _photoFromCamera,
-            icon: const Icon(Icons.photo_camera_outlined, size: 20),
-            label: const Text(_aiPhotoLabel),
-          ),
+        if (widget.onPhoto != null)
           OutlinedButton.icon(
-            key: const Key('ai-photo-file'),
-            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-            onPressed: _aiHeld || _aiReading ? null : _photoFromFile,
-            icon: const Icon(Icons.photo_library_outlined, size: 20),
-            label: const Text(_aiPhotoFileLabel),
+            key: const Key('product-form-photo'),
+            onPressed: _aiHeld ? null : _toCamera,
+            icon: const Icon(Icons.photo_camera_outlined, size: 20),
+            label: const Text(_photoLabel),
           ),
-        ],
         OutlinedButton.icon(
           key: const Key('ai-paste-open'),
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
           onPressed: _aiHeld ? null : _openAiPaste,
           icon: const Icon(Icons.auto_awesome, size: 20),
           label: const Text(_aiPasteLabel),
         ),
       ],
     ),
-    if (_aiOn)
-      Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(_aiPhotoPrivacyNote, style: theme.textTheme.bodySmall),
-      ),
-    if (_aiReading)
-      Padding(
-        key: const Key('ai-photo-reading'),
-        padding: const EdgeInsets.only(top: 8),
-        child: Row(
-          children: [
-            const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    _aiReadingNote,
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  Text(_aiSlowNote, style: theme.textTheme.bodySmall),
-                ],
-              ),
-            ),
-            TextButton(
-              key: const Key('ai-photo-cancel'),
-              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
-              onPressed: _stopPhoto,
-              child: const Text('ยกเลิก'),
-            ),
-          ],
-        ),
-      )
-    else if (_aiError case final e?)
-      Padding(
-        key: const Key('ai-photo-error'),
-        padding: const EdgeInsets.only(top: 8),
-        child: Row(
-          children: [
-            Icon(Icons.info_outline, color: AppTones.of(context).warning),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                e,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-            if (_aiRetry case final retry?) ...[
-              const SizedBox(width: 8),
-              FilledButton.tonalIcon(
-                key: const Key('ai-photo-retry'),
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-                onPressed: _aiHeld ? null : retry,
-                icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('ลองอีกครั้ง'),
-              ),
-            ],
-          ],
-        ),
-      )
-    else if (_aiOn && _aiSummary == null)
-      Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(_aiPhotoHint, style: theme.textTheme.bodySmall),
-      ),
-    if (_photoClearedBrand &&
-        _brand.text.trim().isEmpty &&
-        (_aiReading || _aiError != null))
-      Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(
-          _aiPhotoBrandClearedNote,
-          key: const Key('ai-photo-brand-cleared'),
-          style: theme.textTheme.bodySmall,
-        ),
-      ),
     if (_aiCheck case final check?)
       Container(
         key: const Key('ai-paste-check'),
@@ -3961,7 +3117,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         const SizedBox(width: 8),
         OutlinedButton.icon(
           key: const Key('product-scan-open-existing'),
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
           onPressed: _saving
               ? null
               : () {
@@ -3970,31 +3125,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 },
           icon: const Icon(Icons.edit, size: 18),
           label: const Text('แก้ไข'),
-        ),
-      ],
-    );
-  }
-
-  /// The code is not the one the photo was taken for.
-  Widget _photoStaleNote() {
-    return Row(
-      key: const Key('ai-photo-stale'),
-      children: [
-        Icon(Icons.warning_amber, color: AppTones.of(context).warning),
-        const SizedBox(width: 8),
-        const Expanded(
-          child: Text(
-            _aiStaleNote,
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ),
-        const SizedBox(width: 8),
-        OutlinedButton.icon(
-          key: const Key('ai-photo-stale-clear'),
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-          onPressed: _aiHeld ? null : _dropPhoto,
-          icon: const Icon(Icons.clear, size: 18),
-          label: const Text(_aiStaleClearLabel),
         ),
       ],
     );
@@ -4033,7 +3163,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppTones.of(context).danger.withValues(alpha: 0.08),
-        border: Border.all(color: AppTones.of(context).danger.withValues(alpha: 0.4)),
+        border: Border.all(
+          color: AppTones.of(context).danger.withValues(alpha: 0.4),
+        ),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
@@ -4064,7 +3196,9 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
               ),
               TextButton(
                 key: const Key('product-image-failed-skip'),
-                onPressed: _saving ? null : () => Navigator.of(context).pop(true),
+                onPressed: _saving
+                    ? null
+                    : () => Navigator.of(context).pop(true),
                 child: const Text(_skipImageLabel),
               ),
             ],
@@ -4074,16 +3208,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
     );
   }
 
-  Widget _sectionTitle(String text) {
-    final theme = Theme.of(context);
-    return Text(
-      text,
-      style: theme.textTheme.titleSmall?.copyWith(
-        fontWeight: FontWeight.w800,
-        color: theme.colorScheme.primary,
-      ),
-    );
-  }
+  Widget _sectionTitle(String text) => Text(text, style: AppType.name);
 
   Widget _field(
     String label,
@@ -4098,10 +3223,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   }) {
     final theme = Theme.of(context);
     final fromAi = _aiFilled.contains(ctrl);
-    final unsure = _aiUnsure.contains(label);
-    final aiMark = unsure
-        ? (fromAi ? _aiUnsureMark : _aiBlankMark)
-        : (fromAi ? _aiFilledMark : null);
+    final aiMark = fromAi ? _aiFilledMark : null;
     Widget input = TextField(
       controller: ctrl,
       enabled: enabled,
@@ -4122,17 +3244,13 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
       onChanged: (_) => setState(() {
         _saveError = null;
         _aiFilled.remove(ctrl);
-        _aiUnsure.remove(label);
-        _pasted.remove(label);
         if (ctrl == _brand) _brandCarried = false;
         if (ctrl == _partNo) _scanDup = null;
       }),
       decoration: InputDecoration(
         isDense: true,
         border: const OutlineInputBorder(),
-        enabledBorder: aiMark != null ? _aiBorder : null,
-        filled: unsure ? true : null,
-        fillColor: unsure ? _aiUnsureFill : null,
+        enabledBorder: aiMark != null ? _aiBorder(context) : null,
         helperText: aiMark ?? hint,
         helperStyle: aiMark != null ? _aiMarkStyle(context) : null,
         helperMaxLines: 2,
@@ -4153,8 +3271,6 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
         onSelected: (_) => setState(() {
           _saveError = null;
           _aiFilled.remove(ctrl);
-          _aiUnsure.remove(label);
-          _pasted.remove(label);
           if (ctrl == _brand) _brandCarried = false;
         }),
         optionsBuilder: (v) {
@@ -4222,10 +3338,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   }
 
   Widget _categoryField(ThemeData theme) {
-    final unsure = _aiUnsure.contains(_categoryLabel);
-    final aiMark = unsure
-        ? (_aiCategory ? _aiUnsureMark : _aiBlankMark)
-        : (_aiCategory ? _aiFilledMark : null);
+    final aiMark = _aiCategory ? _aiFilledMark : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -4256,9 +3369,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                 decoration: InputDecoration(
                   isDense: true,
                   border: const OutlineInputBorder(),
-                  enabledBorder: aiMark != null ? _aiBorder : null,
-                  filled: unsure ? true : null,
-                  fillColor: unsure ? _aiUnsureFill : null,
+                  enabledBorder: aiMark != null ? _aiBorder(context) : null,
                   hintText: 'เลือก…', // agent ร่าง — owner approval
                   errorText: _triedSave && _categoryMissing
                       ? 'จำเป็นต้องกรอก'
@@ -4267,19 +3378,19 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                   helperStyle: _aiMarkStyle(context),
                 ),
                 // A product's own category stays listed after it was deleted.
-                items: [
-                  if (!_categoryMissing && !_categories.contains(_category))
-                    _category!,
-                  ..._categories,
-                ]
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
+                items:
+                    [
+                          if (!_categoryMissing &&
+                              !_categories.contains(_category))
+                            _category!,
+                          ..._categories,
+                        ]
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
                 onChanged: (v) => setState(() {
                   _category = v ?? _category;
                   _categoryPicked = true;
                   _aiCategory = false;
-                  _aiUnsure.remove(_categoryLabel);
-                  _pasted.remove(_categoryLabel);
                   _saveError = null;
                 }),
               ),
@@ -4298,11 +3409,8 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
               ),
             ),
             const SizedBox(width: 4),
-            IconButton.filled(
-              style: IconButton.styleFrom(
-                backgroundColor: AppTones.of(context).action,
-                foregroundColor: AppTones.of(context).onAction,
-              ),
+            IconButton(
+              tooltip: 'เพิ่มประเภท', // agent ร่าง — owner approval
               onPressed: _addCat,
               icon: const Icon(Icons.add, size: 18),
             ),
@@ -4313,169 +3421,129 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
   }
 
   Widget _priceCalcBox(ThemeData theme) {
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border.all(
-          color: _marginColor.withValues(alpha: 0.5),
-          width: 2,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(
+          'คำนวณราคา + กำไร (VAT ${_numText(_taxRate)}% อัตโนมัติ)',
         ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: _marginColor.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.analytics, color: _marginColor),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'คำนวณราคา + กำไร (VAT ${_numText(_taxRate)}% อัตโนมัติ)',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: _marginColor,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          // ราคาขาย first, then ราคาทุน with ค่าขนส่ง beside it (owner
-          // 2026-11-30); a Row, so ค่าขนส่ง never wraps away from ราคาทุน.
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 396),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _calcInput('ราคาขาย ฿ (รวม VAT)', _price, accent: true),
-                  // A warning only: a ฿0 price still saves (owner's call).
-                  if (_fSell == 0)
-                    Padding(
-                      key: Key('product-price-unset'),
-                      padding: EdgeInsets.only(top: 4),
-                      child: Text(_priceUnsetLabel, style: _priceUnsetStyle(context)),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 190),
-                  child: _calcInput('ราคาทุน ฿', _cost),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 190),
-                  child: _calcInput('ค่าขนส่ง ฿', _freight),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Container(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerLowest,
-              border: Border.all(
-                color: theme.dividerColor.withValues(alpha: 0.3),
-              ),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Wrap(
-              alignment: WrapAlignment.spaceEvenly,
+        const SizedBox(height: 12),
+        // ราคาขาย first, then ราคาทุน with ค่าขนส่ง beside it (owner
+        // 2026-11-30); a Row, so ค่าขนส่ง never wraps away from ราคาทุน.
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 396),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                _statCell(
-                  'ต้นทุนรวม',
-                  baht2(_fTotalCost),
-                  theme.colorScheme.onSurface,
-                ),
-                _statCell(
-                  'ราคาสุทธิ',
-                  baht2(_fNetSell),
-                  theme.colorScheme.onSurface,
-                ),
-                _statCell(
-                  'กำไร',
-                  _costMissing ? '—' : baht2(_fProfit),
-                  _costMissing
-                      ? AppTones.of(context).muted
-                      : _fProfit >= 0
-                      ? AppTones.of(context).success
-                      : AppTones.of(context).danger,
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                _calcInput('ราคาขาย ฿ (รวม VAT)', _price, accent: true),
+                // A warning only: a ฿0 price still saves (owner's call).
+                if (_fSell == 0)
+                  Padding(
+                    key: Key('product-price-unset'),
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                      _priceUnsetLabel,
+                      style: _priceUnsetStyle(context),
+                    ),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'กำไร %', // agent ร่าง — owner approval
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: theme.colorScheme.secondary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _fMargin != null
-                            ? '${_fMargin!.toStringAsFixed(1)}%'
-                            : '—',
-                        style: TextStyle(
-                          fontSize: 28,
-                          height: 1.1,
-                          fontWeight: FontWeight.w900,
-                          color: _marginColor,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _marginColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          _marginLabel,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: _marginColor,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 190),
+                child: _calcInput('ราคาทุน ฿', _cost),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 190),
+                child: _calcInput('ค่าขนส่ง ฿', _freight),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Container(
+          decoration: BoxDecoration(
+            color: AppTones.of(context).quiet,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Wrap(
+            alignment: WrapAlignment.spaceEvenly,
+            children: [
+              _statCell(
+                'ต้นทุนรวม',
+                baht2(_fTotalCost),
+                theme.colorScheme.onSurface,
+              ),
+              _statCell(
+                'ราคาสุทธิ',
+                baht2(_fNetSell),
+                theme.colorScheme.onSurface,
+              ),
+              _statCell(
+                'กำไร',
+                _costMissing ? '—' : baht2(_fProfit),
+                _costMissing
+                    ? AppTones.of(context).muted
+                    : _fProfit >= 0
+                    ? AppTones.of(context).success
+                    : AppTones.of(context).danger,
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'กำไร %', // agent ร่าง — owner approval
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: theme.colorScheme.secondary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _fMargin != null
+                          ? '${_fMargin!.toStringAsFixed(1)}%'
+                          : '—',
+                      style: TextStyle(
+                        fontSize: 28,
+                        height: 1.1,
+                        fontWeight: FontWeight.w900,
+                        color: _marginColor,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _marginLabel,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: _marginColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -4628,223 +3696,206 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
       insetAnimationDuration: Duration.zero,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
-        // Scrolls under whole-screen zoom instead of overflowing.
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'ปรับสต็อก',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      p.name,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    p.partNo,
-                    style: TextStyle(
-                      color: AppTones.of(context).muted,
-                      fontSize: 14,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Container(
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainer,
-                  border: Border.all(color: theme.dividerColor),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        // The fields scroll (whole-screen zoom, iPad keyboard); the error and
+        // บันทึก stay in sight above the keyboard.
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'สต็อกปัจจุบัน',
-                      style: TextStyle(
-                        color: theme.colorScheme.secondary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      '${p.stock}',
-                      style: const TextStyle(
-                        fontSize: 28,
+                      'ปรับสต็อก',
+                      style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'จำนวนที่ปรับ (+ เพิ่ม / - ลด)',
-                style: theme.textTheme.labelMedium,
-              ),
-              const SizedBox(height: 4),
-              TextField(
-                controller: _delta,
-                // Not on a phone: the keyboard would cover the ± steps.
-                autofocus:
-                    MediaQuery.sizeOf(context).width >= AppBreakpoints.compact,
-                keyboardType: const TextInputType.numberWithOptions(
-                  signed: true,
-                ),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 22),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  hintText: '+10 หรือ -3',
-                  border: OutlineInputBorder(),
-                ),
-                onChanged: (_) => setState(() => _saveError = null),
-              ),
-              const SizedBox(height: 8),
-              // Big ± steps: no need to type a minus sign on a phone keypad.
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (final n in const [-10, -5, -1, 1, 5, 10])
-                    OutlinedButton(
-                      key: Key('adjust-step-$n'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(52, 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        foregroundColor: n < 0
-                            ? AppTones.of(context).danger
-                            : AppTones.of(context).success,
-                      ),
-                      onPressed: () => _bump(n),
-                      child: Text(
-                        n > 0 ? '+$n' : '$n',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
+                    const SizedBox(height: 12),
+                    Row(
+                      spacing: 12,
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.textScalerOf(context).scale(62),
+                          child: StockBlock(p),
                         ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_shownName(p), style: AppType.name),
+                              Text(p.partNo, style: AppType.partNo),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'จำนวนที่ปรับ (+ เพิ่ม / - ลด)',
+                      style: theme.textTheme.labelMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    TextField(
+                      controller: _delta,
+                      // Not on a phone: the keyboard would cover the ± steps.
+                      autofocus:
+                          MediaQuery.sizeOf(context).width >=
+                          AppBreakpoints.compact,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        signed: true,
+                      ),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 22),
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: '+10 หรือ -3',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() => _saveError = null),
+                    ),
+                    const SizedBox(height: 8),
+                    // Big ± steps: no need to type a minus sign on a phone keypad.
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final n in const [-10, -5, -1, 1, 5, 10])
+                          OutlinedButton(
+                            key: Key('adjust-step-$n'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(52, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              foregroundColor: theme.colorScheme.onSurface,
+                            ),
+                            onPressed: () => _bump(n),
+                            child: Text(
+                              n > 0 ? '+$n' : '$n',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text('หมายเหตุ', style: theme.textTheme.labelMedium),
+                    const SizedBox(height: 4),
+                    TextField(
+                      controller: _note,
+                      onChanged: (_) {
+                        if (_saveError != null) {
+                          setState(() => _saveError = null);
+                        }
+                      },
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: 'เหตุผลในการปรับ…',
+                        border: OutlineInputBorder(),
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text('หมายเหตุ', style: theme.textTheme.labelMedium),
-              const SizedBox(height: 4),
-              TextField(
-                controller: _note,
-                onChanged: (_) {
-                  if (_saveError != null) setState(() => _saveError = null);
-                },
-                decoration: const InputDecoration(
-                  isDense: true,
-                  hintText: 'เหตุผลในการปรับ…',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (after != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainer,
-                    border: Border.all(color: theme.dividerColor),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          'สต็อกหลังปรับ',
-                          style: TextStyle(color: theme.colorScheme.secondary),
+                    if (after != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppTones.of(context).quiet,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'สต็อกหลังปรับ',
+                                style: TextStyle(
+                                  color: theme.colorScheme.secondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${p.stock} → $after',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    color: after <= p.minStock
+                                        ? AppTones.of(context).warning
+                                        : AppTones.of(context).success,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
+                      // The store clamps a manual cut at 0 — say so before saving.
+                      if (d != null && p.stock + d < 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
                           child: Text(
-                            '${p.stock} → $after',
+                            'ลดได้มากสุด ${p.stock} ชิ้น — สต็อกจะเหลือ 0', // owner-ratified 2026-10-12
                             style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: after <= p.minStock
-                                  ? AppTones.of(context).warning
-                                  : AppTones.of(context).success,
+                              color: AppTones.of(context).warning,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                      ),
                     ],
-                  ),
+                  ],
                 ),
-                // The store clamps a manual cut at 0 — say so before saving.
-                if (d != null && p.stock + d < 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      'ลดได้มากสุด ${p.stock} ชิ้น — สต็อกจะเหลือ 0', // owner-ratified 2026-10-12
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_saveError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _saveError!,
+                      key: const Key('adjust-save-error'),
                       style: TextStyle(
-                        color: AppTones.of(context).warning,
+                        color: AppTones.of(context).danger,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-              ],
-              if (_saveError != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _saveError!,
-                  key: const Key('adjust-save-error'),
-                  style: TextStyle(
-                    color: AppTones.of(context).danger,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('ยกเลิก'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTones.of(context).action,
-                      foregroundColor: AppTones.of(context).onAction,
-                    ),
-                    // Nothing to save until a whole number is typed (_save
-                    // would return early anyway), nor while a save runs.
-                    onPressed: d == null || _saving ? null : _save,
-                    child: const Text('บันทึก'),
+                  ],
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(false),
+                        child: const Text('ยกเลิก'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        // Nothing to save until a whole number is typed (_save
+                        // would return early anyway), nor while a save runs.
+                        onPressed: d == null || _saving ? null : _save,
+                        child: const Text('บันทึก'),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -4855,7 +3906,8 @@ class _AdjustStockDialogState extends State<_AdjustStockDialog> {
 // PRICE CALC TAB
 // ─────────────────────────────────────────────────────────────────────────────
 class _PriceCalcTab extends StatefulWidget {
-  const _PriceCalcTab();
+  const _PriceCalcTab({required this.onBack});
+  final VoidCallback onBack;
   @override
   State<_PriceCalcTab> createState() => _PriceCalcTabState();
 }
@@ -4943,7 +3995,11 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
     Widget pair(Widget a, Widget b, {double gap = 16}) => narrow
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [a, SizedBox(height: gap), b],
+            children: [
+              a,
+              SizedBox(height: gap),
+              b,
+            ],
           )
         : Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4955,91 +4011,90 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
           );
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(narrow ? 16 : 28),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'คำนวณราคาและกำไร',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'กรอกต้นทุน + ค่าส่ง → ใส่ราคาขาย → ระบบคำนวณกำไร % อัตโนมัติ (หักภาษี VAT $taxN% แล้ว)',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.secondary,
-                ),
-              ),
-              const SizedBox(height: 24),
-              pair(
-                _bigInput('ราคาทุน ฿', _cost),
-                _bigInput('ค่าขนส่ง ฿', _freight),
-              ),
-              if (_cost.text.isNotEmpty || _freight.text.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                Container(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainer,
-                    border: Border.all(color: theme.dividerColor),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'ต้นทุนรวมทั้งหมด',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.secondary,
+      child: Column(
+        children: [
+          _ViewHead('คำนวณราคาและกำไร', onBack: widget.onBack),
+          Container(
+            alignment: Alignment.topLeft,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 820),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'กรอกต้นทุน + ค่าส่ง → ใส่ราคาขาย → ระบบคำนวณกำไร % อัตโนมัติ (หักภาษี VAT $taxN% แล้ว)',
+                          style: TextStyle(
+                            fontSize: 15,
+                            color: AppTones.of(context).muted,
+                          ),
                         ),
-                      ),
-                      Text(
-                        baht2(
-                          (double.tryParse(_cost.text) ?? 0) +
-                              (double.tryParse(_freight.text) ?? 0),
+                        const SizedBox(height: 16),
+                        pair(
+                          _bigInput('ราคาทุน ฿', _cost),
+                          _bigInput('ค่าขนส่ง ฿', _freight),
                         ),
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
+                        if (_cost.text.isNotEmpty ||
+                            _freight.text.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'ต้นทุนรวมทั้งหมด',
+                                  style: TextStyle(
+                                    color: AppTones.of(context).muted,
+                                  ),
+                                ),
+                                Text(
+                                  baht2(
+                                    (double.tryParse(_cost.text) ?? 0) +
+                                        (double.tryParse(_freight.text) ?? 0),
+                                  ),
+                                  style: AppType.amount,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 16),
+                        pair(
+                          _bigInput(
+                            'ราคาขาย ลูกค้าทั่วไป ฿',
+                            _retail,
+                            accent: retail == null
+                                ? null
+                                : _marginColor(retail.margin),
+                          ),
+                          _bigInput(
+                            'ราคาขาย ช่าง/อู่ ฿',
+                            _garage,
+                            accent: garage == null
+                                ? null
+                                : _marginColor(garage.margin),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-              const SizedBox(height: 20),
-              pair(
-                _bigInput(
-                  'ราคาขาย ลูกค้าทั่วไป ฿',
-                  _retail,
-                  accent: retail == null ? null : _marginColor(retail.margin),
-                ),
-                _bigInput(
-                  'ราคาขาย ช่าง/อู่ ฿',
-                  _garage,
-                  accent: garage == null ? null : _marginColor(garage.margin),
-                ),
+                  const SizedBox(height: 14),
+                  pair(
+                    _resultCard('ลูกค้าทั่วไป', retail, _retail.text),
+                    _resultCard('ช่าง/อู่', garage, _garage.text),
+                    gap: 14,
+                  ),
+                  const SizedBox(height: 14),
+                  _formulaNote(theme, retail, taxN),
+                ],
               ),
-              const SizedBox(height: 20),
-              pair(
-                _resultCard('ลูกค้าทั่วไป', retail, _retail.text),
-                _resultCard('ช่าง/อู่', garage, _garage.text),
-                gap: 20,
-              ),
-              const SizedBox(height: 20),
-              _formulaNote(theme, retail, taxN),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -5074,32 +4129,10 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
   Widget _resultCard(String label, _PriceCalcResult? result, String sellPrice) {
     final theme = Theme.of(context);
     final sell = double.tryParse(sellPrice) ?? 0;
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
-        border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: result != null
-            ? [
-                BoxShadow(
-                  color: _marginColor(result.margin),
-                  offset: const Offset(0, -4),
-                  spreadRadius: -2,
-                ),
-              ]
-            : null,
-      ),
-      padding: const EdgeInsets.all(22),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            height: 4,
-            margin: const EdgeInsets.only(bottom: 12),
-            color: result != null
-                ? _marginColor(result.margin)
-                : theme.dividerColor,
-          ),
           Text(
             label,
             style: theme.textTheme.labelLarge?.copyWith(
@@ -5200,13 +4233,7 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
   }
 
   Widget _formulaNote(ThemeData theme, _PriceCalcResult? retail, String taxN) {
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
-        border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -5231,8 +4258,8 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
             const SizedBox(height: 10),
             Container(
               decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(6),
+                color: AppTones.of(context).quiet,
+                borderRadius: BorderRadius.circular(8),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Text(
@@ -5254,7 +4281,8 @@ class _PriceCalcTabState extends State<_PriceCalcTab> {
 // INVENTORY REPORTS TAB
 // ─────────────────────────────────────────────────────────────────────────────
 class _InvReportTab extends StatefulWidget {
-  const _InvReportTab();
+  const _InvReportTab({required this.onBack});
+  final VoidCallback onBack;
   @override
   State<_InvReportTab> createState() => _InvReportTabState();
 }
@@ -5308,9 +4336,7 @@ class _InvReportTabState extends State<_InvReportTab> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final padding = EdgeInsets.all(
-      MediaQuery.sizeOf(context).width < AppBreakpoints.compact ? 16 : 24,
-    );
+    const padding = EdgeInsets.fromLTRB(14, 0, 14, 14);
     const sub = [
       ['daily', 'ยอดวันนี้'],
       ['monthly', 'กำไรเดือนนี้'],
@@ -5319,52 +4345,41 @@ class _InvReportTabState extends State<_InvReportTab> {
     ];
     return Column(
       children: [
+        _ViewHead('รายงานสต็อก', onBack: widget.onBack),
         BillHistoryNotice(period: _subTab, onUpdated: _loadBills),
         if (_loading)
           const Expanded(child: LoadingView())
         else ...[
-        Container(
-          color: theme.colorScheme.surfaceContainerLow,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          // Four sub-tabs don't fit a phone row; scroll sideways instead.
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-            children: sub.map((s) {
-              final active = _subTab == s[0];
-              return Padding(
-                padding: const EdgeInsets.only(right: 4),
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: active
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.secondary,
-                    backgroundColor: active
-                        ? theme.colorScheme.primary.withValues(alpha: 0.1)
-                        : null,
-                    minimumSize: const Size(0, 44),
-                  ),
-                  onPressed: () => setState(() => _subTab = s[0]),
-                  child: Text(
-                    s[1],
-                    style: TextStyle(
-                      fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+          // Four of them don't fit a phone row; scroll sideways instead.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: Row(
+                spacing: 8,
+                children: [
+                  for (final [id, label] in sub)
+                    PageChip(
+                      selected: _subTab == id,
+                      onTap: () => setState(() => _subTab = id),
+                      child: Text(label),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: _subTab == 'movement' && _movements.isNotEmpty
+                ? Padding(padding: padding, child: _movement(theme))
+                : SingleChildScrollView(
+                    padding: padding,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: _buildSub(theme),
                     ),
                   ),
-                ),
-              );
-            }).toList(),
           ),
-          ),
-        ),
-        Expanded(
-          child: _subTab == 'movement' && _movements.isNotEmpty
-              ? Padding(padding: padding, child: _movement(theme))
-              : SingleChildScrollView(
-                  padding: padding,
-                  child: _buildSub(theme),
-                ),
-        ),
         ],
       ],
     );
@@ -5525,20 +4540,16 @@ class _InvReportTabState extends State<_InvReportTab> {
                 child: _kpi(
                   'กำไรสุทธิ',
                   baht(monthProfit.round()),
-                  monthProfit >= 0 ? AppTones.of(context).success : AppTones.of(context).danger,
+                  monthProfit >= 0
+                      ? AppTones.of(context).success
+                      : AppTones.of(context).danger,
                   theme,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          Container(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainer,
-              border: Border.all(color: theme.dividerColor),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -5618,7 +4629,7 @@ class _InvReportTabState extends State<_InvReportTab> {
             padding: const EdgeInsets.symmetric(vertical: 40),
             child: Center(
               child: Text(
-                'ยังไม่มีประวัติ\nปรับสต็อกจากแท็บ "สต็อก" เพื่อดูประวัติ',
+                'ยังไม่มีประวัติ\nปรับสต็อกจากหน้า "สินค้า/สต็อก" เพื่อดูประวัติ', // agent ร่าง — owner approval
                 textAlign: TextAlign.center,
                 style: TextStyle(color: theme.colorScheme.secondary),
               ),
@@ -5633,106 +4644,111 @@ class _InvReportTabState extends State<_InvReportTab> {
         _reportTitle('ประวัติการเคลื่อนไหวสต็อก', theme),
         const SizedBox(height: 8),
         Expanded(
-          child: LazyDataTable(
-            minWidth: 960,
-            columnSpacing: 32,
-            columns: [
-              DataColumn(
-                label: const Text('วันที่'),
-                columnWidth: lazyColumnWidth(context, 140),
-              ),
-              const DataColumn(
-                label: Text('สินค้า'),
-                columnWidth: FlexColumnWidth(),
-              ),
-              DataColumn(
-                label: const Text('รหัส'),
-                columnWidth: lazyColumnWidth(context, 150),
-              ),
-              DataColumn(
-                label: const Text('ประเภท'),
-                columnWidth: lazyColumnWidth(context, 116),
-              ),
-              DataColumn(
-                label: const Text('จำนวน'),
-                numeric: true,
-                columnWidth: lazyColumnWidth(context, 88),
-              ),
-              DataColumn(
-                label: const Text('สต็อกหลัง'),
-                numeric: true,
-                columnWidth: lazyColumnWidth(context, 104),
-              ),
-              const DataColumn(
-                label: Text('หมายเหตุ'),
-                columnWidth: FlexColumnWidth(),
-              ),
-            ],
-            rowCount: _movements.length,
-            rowBuilder: (i) {
-              final m = _movements[i];
-              final typeColor = m.type == 'sale'
-                  ? theme.colorScheme.onSurface
-                  : (m.type == 'adjustment-in' || m.type == 'receive')
-                  ? AppTones.of(context).success
-                  : AppTones.of(context).warning;
-              return DataRow(
-                cells: [
-                  DataCell(
-                    Text(
-                      _movDate(m.date),
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                  DataCell(
-                    Text(
-                      m.name,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  DataCell(
-                    Text(
-                      m.partNo,
-                      style: TextStyle(
-                        color: AppTones.of(context).muted,
-                        fontSize: 13,
+          child: Material(
+            color: theme.colorScheme.surface,
+            borderRadius: BorderRadius.circular(10),
+            clipBehavior: Clip.antiAlias,
+            child: LazyDataTable(
+              minWidth: 960,
+              columnSpacing: 32,
+              columns: [
+                DataColumn(
+                  label: const Text('วันที่'),
+                  columnWidth: lazyColumnWidth(context, 140),
+                ),
+                const DataColumn(
+                  label: Text('สินค้า'),
+                  columnWidth: FlexColumnWidth(),
+                ),
+                DataColumn(
+                  label: const Text('รหัส'),
+                  columnWidth: lazyColumnWidth(context, 150),
+                ),
+                DataColumn(
+                  label: const Text('ประเภท'),
+                  columnWidth: lazyColumnWidth(context, 116),
+                ),
+                DataColumn(
+                  label: const Text('จำนวน'),
+                  numeric: true,
+                  columnWidth: lazyColumnWidth(context, 88),
+                ),
+                DataColumn(
+                  label: const Text('สต็อกหลัง'),
+                  numeric: true,
+                  columnWidth: lazyColumnWidth(context, 104),
+                ),
+                const DataColumn(
+                  label: Text('หมายเหตุ'),
+                  columnWidth: FlexColumnWidth(),
+                ),
+              ],
+              rowCount: _movements.length,
+              rowBuilder: (i) {
+                final m = _movements[i];
+                final typeColor = m.type == 'sale'
+                    ? theme.colorScheme.onSurface
+                    : (m.type == 'adjustment-in' || m.type == 'receive')
+                    ? AppTones.of(context).success
+                    : AppTones.of(context).warning;
+                return DataRow(
+                  cells: [
+                    DataCell(
+                      Text(
+                        _movDate(m.date),
+                        style: const TextStyle(fontSize: 13),
                       ),
                     ),
-                  ),
-                  DataCell(
-                    Text(
-                      _movementLabels[m.type] ?? m.type,
-                      style: TextStyle(
-                        color: typeColor,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
+                    DataCell(
+                      Text(
+                        m.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
-                  ),
-                  DataCell(
-                    Text(
-                      '${m.delta > 0 ? '+' : ''}${m.delta}',
-                      style: TextStyle(
-                        color: m.delta > 0
-                            ? AppTones.of(context).success
-                            : AppTones.of(context).danger,
-                        fontWeight: FontWeight.w800,
+                    DataCell(
+                      Text(
+                        m.partNo,
+                        style: TextStyle(
+                          color: AppTones.of(context).muted,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
-                  ),
-                  DataCell(Text('${m.stockAfter}')),
-                  DataCell(
-                    Text(
-                      // The stored default note of an adjustment.
-                      m.note == 'Manual adjustment'
-                          ? 'ปรับเอง' // agent ร่าง — owner approval
-                          : m.note ?? '—',
-                      style: TextStyle(color: theme.colorScheme.secondary),
+                    DataCell(
+                      Text(
+                        _movementLabels[m.type] ?? m.type,
+                        style: TextStyle(
+                          color: typeColor,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              );
-            },
+                    DataCell(
+                      Text(
+                        '${m.delta > 0 ? '+' : ''}${m.delta}',
+                        style: TextStyle(
+                          color: m.delta > 0
+                              ? AppTones.of(context).success
+                              : AppTones.of(context).danger,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    DataCell(Text('${m.stockAfter}')),
+                    DataCell(
+                      Text(
+                        // The stored default note of an adjustment.
+                        m.note == 'Manual adjustment'
+                            ? 'ปรับเอง' // agent ร่าง — owner approval
+                            : m.note ?? '—',
+                        style: TextStyle(color: theme.colorScheme.secondary),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ],
@@ -5774,23 +4790,9 @@ class _InvReportTabState extends State<_InvReportTab> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: _rankList(
-              theme,
-              'สินค้าขายดี',
-              best,
-              best: true,
-            ),
-          ),
+          Expanded(child: _rankList(theme, 'สินค้าขายดี', best, best: true)),
           const SizedBox(width: 20),
-          Expanded(
-            child: _rankList(
-              theme,
-              'สินค้าขายช้า',
-              worst,
-              best: false,
-            ),
-          ),
+          Expanded(child: _rankList(theme, 'สินค้าขายช้า', worst, best: false)),
         ],
       ),
     );
@@ -5902,19 +4904,11 @@ class _InvReportTabState extends State<_InvReportTab> {
     );
   }
 
-  Widget _reportTitle(String t, ThemeData theme) => Text(
-    t,
-    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-  );
+  Widget _reportTitle(String t, ThemeData theme) =>
+      Text(t, style: AppType.name);
 
   Widget _kpi(String label, String value, Color color, ThemeData theme) {
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
-        border: Border.all(color: theme.dividerColor),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -5947,13 +4941,7 @@ class _InvReportTabState extends State<_InvReportTab> {
     ThemeData theme,
   ) {
     final sum = group.net;
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
-        border: Border(left: BorderSide(color: color, width: 4)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

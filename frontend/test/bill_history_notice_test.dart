@@ -21,6 +21,7 @@ import 'package:srisurart_pos/presentation/screens/mechanics_screen.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/screens/reports_screen.dart';
 import 'package:srisurart_pos/presentation/screens/returns_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/list_page.dart';
 import 'package:srisurart_pos/presentation/widgets/bill_history_notice.dart';
 import 'package:srisurart_pos/presentation/widgets/closing_report.dart';
 import 'package:srisurart_pos/presentation/widgets/device_role_banner.dart';
@@ -28,6 +29,7 @@ import 'package:srisurart_pos/presentation/widgets/sales_tax_report_section.dart
 
 import 'support/fake_history_server.dart';
 import 'support/fake_sync_facade.dart';
+import 'support/stock_tasks.dart';
 
 class _BackOffice extends Cubit<AuthState> implements AuthCubit {
   _BackOffice() : super(
@@ -56,7 +58,12 @@ void main() {
       }
       return null;
     };
-    history = BillHistorySync(db, server.api, pace: Duration.zero);
+    history = BillHistorySync(
+      db,
+      server.api,
+      pace: Duration.zero,
+      goodFor: Duration.zero, // every run goes out
+    );
   });
   tearDown(() => db.close());
 
@@ -160,8 +167,11 @@ void main() {
     await tester.tap(find.text('RC-one'));
     await settle(tester);
     // The bill's line, with its quantity to give back.
-    expect(find.textContaining('Pad'), findsWidgets);
-    final line = find.textContaining('Pad').evaluate().first;
+    expect(find.textContaining('ผ้าเบรก'), findsWidgets);
+    final line = find
+        .descendant(of: find.byType(SidePane), matching: find.text('ผ้าเบรก'))
+        .evaluate()
+        .single;
 
     server.sell('two one', DateTime.now());
     server.intercept = (req) async => req.url.path.endsWith('returns')
@@ -175,7 +185,8 @@ void main() {
     await settle(tester);
     expect(find.text('RC-two one'), findsOneWidget);
     expect(tester.widget<TextField>(search).controller!.text, 'one');
-    expect(find.textContaining('Pad').evaluate().first, same(line));
+    expect(line.mounted, isTrue); // the open bill was not built anew
+    expect(find.text('ผ้าเบรก').evaluate(), contains(same(line)));
   });
 
   testWidgets('another period, or coming back to the app, brings new bills', (
@@ -299,10 +310,11 @@ void main() {
       server.sell('b$i', DateTime.now())['customerId'] = 'c30';
     }
     await show(tester, const CustomersScreen());
-    expect(find.text(billHistoryIncomplete), findsOneWidget);
+    expect(find.text(customerBillsIncomplete), findsOneWidget);
+    expect(find.text(billHistoryIncomplete), findsNothing);
     await tester.enterText(find.byType(TextField).first, 'buyer');
     await settle(tester);
-    await tester.drag(find.text('ลูกค้า 5'), const Offset(0, -900));
+    await tester.drag(find.text('ลูกค้า 5'), const Offset(0, -1100));
     await settle(tester);
     expect(find.text('ลูกค้า 30'), findsOneWidget);
     expect(find.text('77'), findsNothing);
@@ -311,7 +323,7 @@ void main() {
 
     answers = true;
     await settle(tester);
-    expect(find.text(billHistoryIncomplete), findsNothing);
+    expect(find.text(customerBillsIncomplete), findsNothing);
     expect(find.text('77'), findsOneWidget);
     expect(scrolled(tester, find.text('ลูกค้า 30')), at);
     expect(find.text('buyer'), findsOneWidget);
@@ -332,7 +344,8 @@ void main() {
       await tester.tap(find.textContaining('ช่างหนึ่ง', findRichText: true).first);
       await settle(tester);
       await settle(tester);
-      expect(find.text(billHistoryIncomplete), findsOneWidget);
+      expect(find.text(mechanicBillsIncomplete), findsOneWidget);
+      expect(find.text(billHistoryIncomplete), findsNothing);
       expect(find.textContaining('(0 ขาย'), findsOneWidget);
       await tester.tap(find.text('รับชำระ'));
       await settle(tester);
@@ -346,7 +359,7 @@ void main() {
 
       answers = true;
       await settle(tester);
-      expect(find.text(billHistoryIncomplete), findsNothing);
+      expect(find.text(mechanicBillsIncomplete), findsNothing);
       expect(find.textContaining('(1 ขาย'), findsOneWidget);
       expect(find.textContaining('RC-credit'), findsOneWidget);
       expect(tester.widget<TextField>(amount).controller!.text, '321');
@@ -355,7 +368,7 @@ void main() {
 
   testWidgets('stock report tab: warns, then shows the bills', (tester) async {
     await show(tester, const ProductsScreen());
-    await tester.tap(find.text('รายงานสต็อก'));
+    await tapStockTask(tester, find.text('รายงานสต็อก'));
     await settle(tester);
     await settle(tester);
     await tester.tap(find.text('กำไรเดือนนี้'));
@@ -368,6 +381,43 @@ void main() {
     expect(find.text(billHistoryIncomplete), findsNothing);
     expect(find.text('฿1,234'), findsWidgets);
     expect(find.text('กำไร % เดือนนี้'), findsOneWidget); // the same sub-tab
+  });
+
+  testWidgets('from mechanic to mechanic asks once; the closing report and the '
+      'VAT report always ask', (tester) async {
+    await seedPeople();
+    answers = true;
+    history = BillHistorySync(db, server.api, pace: Duration.zero);
+    Future<bool> asks(Future<void> Function() act) async {
+      server.requests.clear();
+      await act();
+      await settle(tester);
+      return server.requests.isNotEmpty;
+    }
+
+    expect(await asks(() => show(tester, const MechanicsScreen())), isTrue);
+    expect(
+      await asks(
+        () => tester.tap(
+          find.textContaining('ช่างหนึ่ง', findRichText: true).first,
+        ),
+      ),
+      isFalse,
+    );
+    expect(await asks(() => show(tester, const CustomersScreen())), isFalse);
+    expect(await asks(() => show(tester, const ClosingReport())), isTrue);
+    expect(
+      await asks(
+        () => show(
+          tester,
+          SingleChildScrollView(
+            child: SalesTaxReportSection(onDownloadCsv: (_, _) async {}),
+          ),
+        ),
+      ),
+      isTrue,
+    );
+    expect(await asks(() => tester.tap(find.byTooltip('เดือนก่อน'))), isTrue);
   });
 
   testWidgets('a back-office device does not queue an offline void', (

@@ -81,6 +81,27 @@
   guard, and refuses `OFFLINE_SEED_REQUIRED` rather than guess a `device_no` (#469).
   🔴 The discount is counted over all credit notes of the bill together (`refundMoney`),
   and `refundAmounts` in `returns.service.ts` is the same arithmetic: change both or neither.
+  The same goes for the customer's points and the mechanic's discount/markup (`thisNotesShare`,
+  one of the same name on each side). A note does not store the points it took, so what notes
+  made before that rule left behind stays left behind (at most a point per note).
+- **Stock and running totals in the reply to any write may be older than what is here**: the stored
+  reply of the first press, or one that a pull has overtaken. `ReplyFigures` takes a figure only when the row has
+  not changed since the request was sent for the FIRST time, so keep it with the attempt
+  (`attempt.figures ??= …`). 🔴 A figure that was left out is pulled at once (`withheld`): a clerk who sees
+  "saved" with the old stock does it again. That pull never turns the write into an error. An edit's reply is a
+  whole row: like a pull, it leaves alone what an unsent op has counted here. Never compare `updatedAt` for this:
+  it is when a transaction began, and Drift keeps whole seconds.
+- 🔴 **A sale or refund that was sent and is then queued may be counted twice here**: a pull can bring the recorded
+  one before its answer is lost. `ReplyFigures.readAgain` (in the transaction that queues it) puts its rows and the
+  pull cursors back to before the first press. Do not rely on the push's answer: it is skipped while another op holds the row.
+- **A queued op is `rejected` only when nothing can make it pass.** `refusedForGood`
+  (`server/src/common/unstorable-input.ts`): SQLSTATE classes 22 and 23 but not 23505. 🔴 Everything
+  else (deadlock, timeout, lost connection, a bug of ours) stays `retry`: a wrong "final" loses a sale.
+  A NUL character is dropped from bills, credit notes and queued ops (`withoutNul`), refused elsewhere.
+- **A queued bill for a part deleted meanwhile is taken** (`SalesService.lockProducts`, `coverDeleted`): the
+  goods and the money have changed hands. The part stays deleted; pieces beyond its stock go on record as
+  an `adjustment-in` first, because nobody can correct the stock of a deleted part. Online it is refused.
+- **A `เครดิตช่าง` bill must name its mechanic** (`parseSaleParty`): sales, quote conversion and queued bills.
 - **A refund with no verdict keeps one note id per BILL**, whatever the cashier changes
   before pressing again (method, reason, goods); the `Idempotency-Key` goes with the body.
   The server then answers `409 CLIENT_ID_REUSED` instead of making a second note, and the
@@ -100,6 +121,19 @@
 - **The sell screen shows the device's rows first** (`getCached`), then the server's in their place. Until the
   first answer a scan that finds nothing, or nothing in stock, waits; it is not told "ไม่พบรหัส". A staged
   quote and a parked bill still wait for the server.
+  🔴 **Nothing is sold at a price from before that answer.** A line added until then is `CartLine.unchecked`: when the
+  products are current (`_afterLoad`) it takes the new price, or leaves the bill when the part is gone, and the notice
+  says so. The mark goes with the bill (parked, screen left). Lines of a quote or a parked bill, and prices set by hand,
+  are never marked or stay as they are. The pay button waits for the answer (or its timeout) and opens payment by itself
+  only when nothing on the bill changed. A scan still waiting when its bill is parked, cleared or replaced is dropped and
+  said (`_takeNotAdded`): it must never land on the next bill.
+  A load that **failed or ended short** is not that answer (`ProductsRepository.upToDate`): payment opens, but lines
+  stay `unchecked` until one brings the whole list. When the pull goes on by itself later, `caughtUp` tells the open
+  screen, which shows the new list and takes the prices.
+- **The open bill survives a visit to another screen, whole**: lines, customer, mechanic, discount, payment method.
+  The screen registers with `CartCubit.openScreen` and hands its part over in `closeScreen` (its `dispose`). A new field
+  of the bill in `_CheckoutScreenState` belongs in `CheckoutDraft`, or it is lost without a word. Dropped by a finished
+  sale, a park, ล้างรายการ, sign-out (`signedOut`) and a quote that takes its place.
   🔴 **Do not wire `BootstrapService.bootstrap()` as it stands** — its product upsert
   skips the pending-outbox stock guard (08 §15), nulls `zone`, and its settings mapping
   reads `shopNameEN` where the server sends `shopNameEn` and ignores `quoteValidDays`

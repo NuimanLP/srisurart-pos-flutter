@@ -14,7 +14,11 @@ describe('parseCreateSale — paymentMethod', () => {
   });
 
   it.each(['เงินสด', 'โอน/QR', 'เครดิตช่าง'])('accepts %s', (method) => {
-    expect(parseCreateSale(bodyWith(method)).paymentMethod).toBe(method);
+    expect(parseCreateSale({ ...bodyWith(method), mechanicId: testId('m1') }).paymentMethod).toBe(method);
+  });
+
+  it('refuses a credit bill that names no mechanic: nobody would owe the money', () => {
+    expect(() => parseCreateSale(bodyWith('เครดิตช่าง'))).toThrow(/mechanicId is required/);
   });
 
   it('rejects a near-miss on เครดิตช่าง instead of silently recording a cash sale', () => {
@@ -176,7 +180,7 @@ describe('parseCreateSale — paymentAccountId (QR accounts, contract §3)', () 
 
   it('refuses an account on any other payment method (400)', () => {
     for (const paymentMethod of ['เงินสด', 'เครดิตช่าง']) {
-      expect(() => parseCreateSale(bodyWith({ paymentMethod, paymentAccountId: testId('pa1') }))).toThrow(
+      expect(() => parseCreateSale(bodyWith({ paymentMethod, mechanicId: testId('m1'), paymentAccountId: testId('pa1') }))).toThrow(
         /paymentAccountId is only allowed when paymentMethod is โอน\/QR/,
       );
     }

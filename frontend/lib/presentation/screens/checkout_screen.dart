@@ -51,6 +51,7 @@ import '../../core/router/app_router.dart';
 import '../../core/theme/app_breakpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/ids.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/product_image.dart';
@@ -77,6 +78,7 @@ import '../widgets/checkout_product_pane.dart';
 import '../widgets/device_role_banner.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/low_stock_alert.dart';
+import '../widgets/not_loaded.dart' show mayBeOnServer;
 import '../widgets/payment_step.dart';
 import '../widgets/receipt_view.dart';
 import '../widgets/scan_guard.dart' show isImplausibleCash;
@@ -86,7 +88,10 @@ import '../widgets/tap_target.dart';
 import '../widgets/unclear_sale_dialog.dart';
 
 class CheckoutScreen extends StatefulWidget {
-  const CheckoutScreen({super.key});
+  const CheckoutScreen({super.key, this.search = ''});
+
+  /// In the search box when the screen opens (a part number from ค้นหาตามรุ่นรถ).
+  final String search;
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -108,6 +113,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// The payment step is open.
   bool _paying = false;
+
+  /// The pay button was pressed before the products were current: payment opens
+  /// when they are ([_afterLoad]), unless the bill has changed by then.
+  bool _payWaits = false;
   String _cashText = '';
   // Products and bill side by side; set by the layout, read by the shortcuts.
   bool _twoPane = false;
@@ -153,8 +162,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// this device: a part can be missing from it, or be sold out in it alone.
   bool _productsCurrent = false;
 
+  /// The server has given the whole list since this screen opened. Until then a
+  /// price is what this device had ([CartLine.unchecked]), also when the load
+  /// has failed and is tried again.
+  bool _pricesKnown = false;
+  StreamSubscription<void>? _caughtUpSub;
+
   List<String>? _categories;
-  Map<String, String> _catColors = const {};
   List<ParkedSaleRow> _parked = const [];
 
   late Future<List<CustomerRow>> _customersFuture;
@@ -163,14 +177,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    _searchCtrl.text = widget.search;
     _loadProducts();
+    _caughtUpSub = context.read<ProductsRepository>().caughtUp.listen(
+      (_) => _showTheRest(),
+    );
     _customersFuture = context.read<CustomersRepository>().getCustomers()
       ..ignore(); // a failure shows in the picker
     _mechanicsFuture = context.read<MechanicsRepository>().getMechanics()
       ..ignore();
     _loadCategories();
     _refreshParked();
-    final draft = _cart.takeDraft();
+    final draft = _cart.openScreen(_draft);
     // A staged quote replaces the bill, so nothing of the old one stays — but
     // it waits for one that is being saved, or whose save failed.
     if (draft != null &&
@@ -202,6 +220,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// After every change of the cart: what had to wait for a save goes on.
   void _onCart({bool opened = false}) {
+    if (_payWaits) setState(() => _payWaits = false); // it was for that bill
     if (_submitting) return;
     _cart.takeDraft(); // this screen holds the details now
     final note = _cart.saveNote;
@@ -232,10 +251,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final cats = await repo.getCategories();
       if (!mounted) return;
       setState(() => _categories = cats);
-      final colors = {for (final c in cats) c: await repo.catColor(c)};
-      if (mounted) setState(() => _catColors = colors);
     } catch (_) {
-      // No chips or no colours: search still finds everything.
+      // No chips: search still finds everything.
     }
   }
 
@@ -255,35 +272,146 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _loadProducts() async {
     final load = ++_productsLoad;
     final repo = context.read<ProductsRepository>();
-    void show(List<ProductRow> list, {required bool current}) => setState(() {
-      _products = list;
-      _index = ProductSearchIndex(list);
-      _loadError = null;
-      _productsCurrent = current;
-    });
     try {
       if (_products == null) {
         final here = await repo.getCached();
         if (!mounted) return;
         if (_products == null && (here?.isNotEmpty ?? false)) {
-          show(here!, current: false);
+          _showProducts(here!, current: false);
           _releaseScans();
         }
       }
       final list = await repo.getAll();
       if (!mounted || load != _productsLoad) return;
-      show(list, current: true);
+      _showProducts(list, current: true);
     } catch (e) {
       if (!mounted || load != _productsLoad) return;
       setState(() {
         _loadError = e;
         _productsCurrent = true; // as current as it gets
       });
-      _releaseScans();
+      _afterLoad();
       return;
     }
     if (_imageUrls == null) unawaited(_loadImageUrls());
+    _afterLoad();
+  }
+
+  void _showProducts(List<ProductRow> list, {required bool current}) {
+    final known = context.read<ProductsRepository>().upToDate;
+    setState(() {
+      _products = list;
+      _index = ProductSearchIndex(list);
+      _loadError = null;
+      _productsCurrent = current;
+      _pricesKnown = _pricesKnown || (current && known);
+    });
+  }
+
+  /// A load that had failed or ended short has been finished by itself, so the
+  /// whole list is on the device now.
+  Future<void> _showTheRest() async {
+    final load = ++_productsLoad;
+    final list = await context.read<ProductsRepository>().getCached();
+    if (list == null || !mounted || load != _productsLoad) return;
+    _showProducts(list, current: true);
+    if (_imageUrls == null) unawaited(_loadImageUrls());
+    _afterLoad();
+  }
+
+  /// What [_afterLoad] did to the bill, for one notice. Null outside it.
+  List<({String text, bool info})>? _news;
+
+  /// The products are current, or as current as they get. The bill follows:
+  /// the prices, then the scans that waited. Payment that waited opens only for
+  /// the bill it was asked for; else the cashier reads the notice and presses
+  /// again, for the total that is there now.
+  void _afterLoad() {
+    final pay = _payWaits;
+    final waited = _cart.heldScans.isNotEmpty;
+    setState(() => _payWaits = false);
+    final news = _news = [
+      for (final text in _takeCurrentPrices()) (text: text, info: false),
+    ];
     _releaseScans();
+    _news = null;
+    if (news.isNotEmpty) {
+      _warn(
+        [for (final n in news) n.text].join('\n'),
+        info: news.every((n) => n.info),
+      );
+    } else if (pay &&
+        !waited &&
+        _editingPriceId == null &&
+        _overlay() == null) {
+      unawaited(_openPayment());
+    }
+  }
+
+  /// Brings the [CartLine.unchecked] lines up to the current products; what
+  /// changed, one text for each part. Nothing yet for a bill that is being saved
+  /// or put away, or whose fate is unknown.
+  List<String> _takeCurrentPrices() {
+    final products = _products;
+    if (products == null ||
+        !_productsCurrent ||
+        !_pricesKnown ||
+        _submitting ||
+        _parkedBusy ||
+        _cart.unclear != null ||
+        !_cart.state.any((l) => l.unchecked)) {
+      return const [];
+    }
+    double? edited() => _cart.state
+        .where((l) => l.productId == _editingPriceId)
+        .firstOrNull
+        ?.price;
+    final before = edited();
+    final now = _withCurrentPrices(_cart.state, products);
+    _cart.changeLines(now.lines);
+    // The open price field still holds the old one, and would put it back.
+    if (edited() != before) setState(() => _editingPriceId = null);
+    return now.news;
+  }
+
+  /// [lines] at the prices of [fresh], where that is still to be done
+  /// ([CartLine.unchecked]). A price set by hand stays, and stays unchecked: the
+  /// one under it is taken when it is reset. A part that is gone leaves the bill.
+  static ({List<CartLine> lines, List<String> news}) _withCurrentPrices(
+    List<CartLine> lines,
+    List<ProductRow> fresh,
+  ) {
+    final news = <String>[];
+    final now = <CartLine>[];
+    for (final l in lines) {
+      final p = l.unchecked
+          ? fresh.where((x) => x.id == l.productId).firstOrNull
+          : null;
+      final name = thaiNameFirst(l.nameTH, l.name);
+      if (l.unchecked && p == null) {
+        news.add('$name: ไม่พบในสต็อกแล้ว');
+      } else if (p == null || l.overridden) {
+        now.add(l);
+      } else {
+        if (p.price != l.price) {
+          // agent ร่าง — owner approval
+          news.add('$name: ราคาเปลี่ยนจาก ${baht(l.price)} เป็น ${baht(p.price)}');
+        }
+        now.add(
+          CartLine(
+            productId: l.productId,
+            partNo: l.partNo,
+            name: l.name,
+            nameTH: l.nameTH,
+            price: p.price,
+            originalPrice: p.price,
+            cost: p.cost,
+            qty: l.qty,
+          ),
+        );
+      }
+    }
+    return (lines: now, news: news);
   }
 
   /// Where this shop's product pictures live (API build, signed in); null on
@@ -383,13 +511,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String? get _saleAccountId =>
       _payMethod == 'โอน/QR' ? (_payAccountId ?? _qrAccount?.id) : null;
 
-  /// To the cash drawer with a bill open: this screen is rebuilt on the way
-  /// back, so what it holds is kept with the cart.
-  void _goToCashDrawer() {
-    _cart.keepDraft(_draft());
-    context.go(AppRoutes.cashDrawer);
-  }
-
+  /// What this screen holds of the bill: it goes with the cart when the counter
+  /// looks at another screen, which takes this one down.
   CheckoutDraft _draft() => CheckoutDraft(
     customer: _selectedCustomer,
     mechanic: _selectedMechanic,
@@ -479,10 +602,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   void dispose() {
+    _cart.closeScreen(_draft);
     _searchCtrl.dispose();
     _searchFocus.dispose();
     _discountCtrl.dispose();
     _accountsSub?.cancel();
+    _caughtUpSub?.cancel();
     _noShiftSub?.cancel();
     _unclearSub?.cancel();
     super.dispose();
@@ -527,7 +652,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (_priceWarning != null) _setWarning(null);
   }
 
-  CartCubit get _cart => context.read<CartCubit>();
+  late final CartCubit _cart = context.read<CartCubit>();
 
   /// This bill is being saved, by this screen or by one that was left.
   bool get _submitting => _cart.saving;
@@ -573,6 +698,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final pending = pendingQuoteCubit.state;
     if (pending == null) return;
     _consumingPendingQuote = true;
+    final held = List.of(_cart.heldScans); // for the bill it takes the place of
     // "→ ขาย" sells against the quote (#27); "✎ แก้ไข" has already deleted it.
     final sellingQuoteId = pendingQuoteCubit.forSale ? pending.quote.id : null;
     final productsRepo = context.read<ProductsRepository>();
@@ -624,6 +750,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           'สต็อกเปลี่ยนแปลงตั้งแต่ออกใบเสนอ:\n${res.issues.join('\n')}',
         );
       }
+      _tellNotAdded(_cart, held);
     } finally {
       _consumingPendingQuote = false;
       _releaseScans();
@@ -654,6 +781,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final n = _cart.state.length;
     // Not while a sale/park is in flight: a failed sale must keep its cart.
     if (n == 0 || _submitting || _parkedBusy || _consumingPendingQuote) return;
+    final held = List.of(_cart.heldScans); // of this bill, so they go with it
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -678,6 +806,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
     if (ok != true || !mounted) return;
     _clearSaleState();
+    _takeNotAdded(_cart, held);
   }
 
   double get _subtotal => _cart.subtotal;
@@ -723,6 +852,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             'originalPrice': it.originalPrice,
             'cost': it.cost,
             'qty': it.qty,
+            if (it.unchecked) 'unchecked': true,
           },
       ],
     },
@@ -731,6 +861,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void _parkedDone() {
     if (!mounted) return;
     setState(() => _parkedBusy = false);
+    _checkPrices();
     _releaseScans();
   }
 
@@ -739,17 +870,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final cartCubit = _cart;
     final cart = cartCubit.state;
     if (cart.isEmpty) return;
+    // Still waiting for the products. Said now, while the customer is here; a
+    // scan made from here on is for the next bill.
+    final held = List.of(cartCubit.heldScans);
     setState(() => _parkedBusy = true);
     try {
       await context.read<ParkedRepository>().parkSale(_buildParkPayload(cart));
       if (!mounted) {
         // Left meanwhile: it is in the list now, so not in the cart too.
-        if (identical(cartCubit.state, cart)) cartCubit.clear();
+        if (identical(cartCubit.state, cart)) {
+          cartCubit.clear();
+          _tellNotAdded(cartCubit, held);
+        }
         return;
       }
       unawaited(_refreshParked());
       _clearSaleState();
       _warn('พักบิลแล้ว — กด "บิลที่พัก" เพื่อเรียกคืน', info: true);
+      _tellNotAdded(cartCubit, held);
     } catch (e) {
       if (!mounted) return;
       unawaited(_alert('พักบิลไม่สำเร็จ: ${_msg(e)}'));
@@ -760,6 +898,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _handleResume(ParkedSaleRow pk) async {
     if (_parkedBusy) return;
+    final held = List.of(_cart.heldScans); // for the bill that is put away
     setState(() => _parkedBusy = true);
     try {
       final parkedRepo = context.read<ParkedRepository>();
@@ -774,8 +913,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       // meanwhile finds both bills where they were.
       final fresh = await productsRepo.getAll();
       final lines = _decodeParkedLines(pk, fresh: fresh);
-      final res = _validateItems(lines, fresh);
-      final issues = [...res.issues];
+      final now = productsRepo.upToDate
+          ? _withCurrentPrices(lines, fresh)
+          : (lines: lines, news: const <String>[]);
+      final res = _validateItems(now.lines, fresh);
+      final issues = [...now.news, ...res.issues];
       final blob = _decodeBlob(pk);
       final discount = (blob['discount'] as num?)?.toDouble() ?? 0;
       final custId = blob['customerId'] as String?;
@@ -823,6 +965,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             cashText: cash,
           ),
         );
+        _tellNotAdded(cartCubit, held);
         return;
       }
 
@@ -844,6 +987,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       } else {
         _setWarning(null);
       }
+      _tellNotAdded(cartCubit, held);
     } catch (e) {
       if (!mounted) return;
       unawaited(_refreshParked());
@@ -923,6 +1067,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 0,
             cost: (l['cost'] as num?)?.toDouble() ?? 0,
             qty: (l['qty'] as num?)?.toInt() ?? 0,
+            unchecked: l['unchecked'] == true,
           ),
       ];
     }
@@ -953,6 +1098,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _handleSaveQuote() async {
     if (context.isDegraded) {
       _warn('ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถบันทึกใบเสนอราคาได้');
+      return;
+    }
+    if (!_productsCurrent) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          // agent ร่าง — owner approval
+          content: Text('กำลังตรวจราคากับระบบ รอสักครู่แล้วลองอีกครั้ง'),
+        ),
+      );
       return;
     }
     final quotesRepo = context.read<QuotesRepository>();
@@ -1130,7 +1284,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           unclear == null &&
           cartCubit.isSaving(cart) &&
           cartCubit.heldScans.isNotEmpty) {
-        text += '\n\n${_takeNotAdded(cartCubit)}';
+        text += '\n\n${_takeNotAdded(cartCubit, cartCubit.heldScans)}';
       }
       if (!mounted) {
         // agent ร่าง — owner approval (บิล ฿…)
@@ -1503,10 +1657,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _openPayment() async {
     if (_submitting || _parkedBusy || _cart.state.isEmpty) return;
     if (_consumingPendingQuote) return; // about to replace this bill
+    if (!_productsCurrent) {
+      setState(() => _payWaits = true);
+      return;
+    }
+    if (_checkPrices()) return;
     if (!await _maySell() || !mounted) return;
     if (_submitting || _parkedBusy || _consumingPendingQuote) return;
     if (_warningIsInfo) _clearWarn();
     setState(() => _paying = true);
+  }
+
+  /// [_takeCurrentPrices], for what [_afterLoad] could not do; says it. True
+  /// when the bill is not the one that was on the screen.
+  bool _checkPrices() {
+    final news = _takeCurrentPrices();
+    if (news.isNotEmpty) _warn(news.join('\n'));
+    return news.isNotEmpty;
   }
 
   /// Back to the bill: method, cash, account, search and scroll all stay.
@@ -1578,15 +1745,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _sayingFailure = true;
     await message;
     while (mounted && _cart.heldScans.isNotEmpty) {
-      await _alert(_takeNotAdded(_cart));
+      await _alert(_takeNotAdded(_cart, _cart.heldScans)!);
     }
     _sayingFailure = false;
   }
 
-  static String _takeNotAdded(CartCubit cart) {
-    final codes = cart.heldScans.join(', ');
-    cart.heldScans.clear();
-    return 'สแกนแล้ว แต่ยังไม่ได้เพิ่ม: $codes'; // agent ร่าง — owner approval
+  /// Drops [codes], as far as they are still held; what to say about them.
+  String? _takeNotAdded(CartCubit cart, List<String> codes) {
+    final left = [
+      for (final code in List.of(codes))
+        if (cart.heldScans.remove(code))
+          _products == null ? code : _productOf(code)?.partNo ?? code,
+    ];
+    if (left.isEmpty) return null;
+    // agent ร่าง — owner approval
+    return 'สแกนแล้ว แต่ยังไม่ได้เพิ่ม: ${left.join(', ')}';
+  }
+
+  /// [codes] waited for the products, and their bill has left the screen: they
+  /// must not land on the next one. Said here, or on the way back.
+  void _tellNotAdded(CartCubit cart, List<String> codes) {
+    final text = _takeNotAdded(cart, codes);
+    if (text == null) return;
+    mounted
+        ? unawaited(_alert(text))
+        : cart.tell((text: text, sold: false, unclear: null));
   }
 
   /// The open question of [_askBeforePaying].
@@ -1661,24 +1844,29 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void _addByCode(String code) {
     final p = _productOf(code);
     if (p == null) {
-      _alert('ไม่พบรหัส: $code');
+      _alert(
+        context.read<ProductsRepository>().upToDate
+            ? 'ไม่พบรหัส: $code'
+            : 'ไม่พบรหัส: $code\n$mayBeOnServer',
+      );
       return;
     }
     _addProduct(p);
   }
 
   void _addProduct(ProductRow p) {
-    final err = _cart.add(p);
-    if (err != null) {
-      _warn(err);
-    } else if (_paying) {
-      // The amount being paid has just changed under the cashier.
-      _warn(
+    final err = _cart.add(p, unchecked: !_pricesKnown);
+    final news = _news;
+    // The amount being paid has just changed under the cashier, or a scan that
+    // waited has landed.
+    if (err == null && !_paying && news == null) return;
+    final text =
+        err ??
         // agent ร่าง — owner approval
-        'เพิ่ม ${thaiNameFirst(p.nameTH, p.name)} แล้ว · ยอดใหม่ ${baht(_total)}',
-        info: true,
-      );
-    }
+        'เพิ่ม ${thaiNameFirst(p.nameTH, p.name)} แล้ว · ยอดใหม่ ${baht(_total)}';
+    news != null
+        ? news.add((text: text, info: err == null))
+        : _warn(text, info: err == null);
   }
 
   /// Enter in the search box: an exact part number is added like a scan, any
@@ -1771,7 +1959,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget _scaffold(List<CartLine> cart, bool paying) {
     final products = _products;
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
       body: products == null
           ? Center(
               child: _loadError == null
@@ -1785,7 +1972,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     const NotPosDeviceBanner(),
                     _noShiftBanner(),
                     _unclearBanner(),
-                    _lowStockBanner(products),
                     Expanded(
                       child: LayoutBuilder(
                         builder: (context, box) {
@@ -1827,9 +2013,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Expanded(child: _payOver(paying, _productPane(products, cart))),
-      const VerticalDivider(width: 1),
       SizedBox(
-        width: (width * 0.48).clamp(340.0, 424.0),
+        width: (width * 0.38).clamp(340.0, 412.0),
         child: _billPane(products, cart, paying),
       ),
     ],
@@ -1883,11 +2068,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         length: 2,
         child: Column(
           children: [
-            TabBar(
-              tabs: [
-                const Tab(text: 'สินค้า'),
-                Tab(child: _cartTabLabel(cart)),
-              ],
+            // Square blocks on the page, as every switcher.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              child: TabBar(
+                indicator: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                labelColor: Theme.of(context).colorScheme.onPrimary,
+                labelStyle: AppType.name,
+                splashBorderRadius: BorderRadius.circular(8),
+                tabs: [
+                  const Tab(text: 'สินค้า'),
+                  Tab(child: _cartTabLabel(cart)),
+                ],
+              ),
             ),
             Expanded(
               child: TabBarView(
@@ -1916,13 +2114,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Widget _productPane(List<ProductRow> products, List<CartLine> cart) =>
       CheckoutProductPane(
         products: products,
+        loading: !_productsCurrent,
+        onRetry: context.read<ProductsRepository>().upToDate
+            ? null
+            : () {
+                setState(() => _productsCurrent = false);
+                _loadProducts();
+              },
         index: _index!,
         search: _searchCtrl,
         searchFocus: _searchFocus,
         onSearchSubmitted: _submitSearch,
         onCameraScan: _onScan,
         categories: _categories,
-        categoryColors: _catColors,
         category: _category,
         onCategory: (c) => setState(() => _category = c),
         favorites: _favorites,
@@ -1940,7 +2144,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         },
         // Phone width: the bill (and its warning) is the other tab, so a
         // refusal from a card tap ('สต็อกไม่พอ…') is shown here too.
-        notice: !_twoPane && _priceWarning != null ? _shortNotice() : null,
+        notices: [
+          if (!_twoPane && _priceWarning != null) _shortNotice(),
+          ?_lowStockBanner(products),
+        ],
       );
 
   Widget _billPane(
@@ -1953,6 +2160,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     paying: paying,
     submitting: _submitting,
     busy: _parkedBusy,
+    checking: _payWaits,
     customer: _selectedCustomer,
     onPickCustomer: () async {
       final here = context.read<CustomersRepository>().getCached;
@@ -1986,6 +2194,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     onResetPrice: (l) {
       _cart.resetPrice(l.productId);
       _clearWarn();
+      _checkPrices();
     },
     subtotal: _subtotal,
     discount: _discount,
@@ -2072,12 +2281,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         const Flexible(child: Text('ตะกร้า', overflow: TextOverflow.ellipsis)),
+        // In sight from the products, too.
+        if (_parked.isNotEmpty)
+          Text(' · พัก ${_parked.length}'), // agent ร่าง — owner approval
         if (pieces > 0) ...[
           const SizedBox(width: 6),
           Badge(
             key: const Key('cart-tab-count'),
-            backgroundColor: Theme.of(context).colorScheme.primary,
-            textColor: Theme.of(context).colorScheme.onPrimary,
+            backgroundColor: AppColors.low,
+            textColor: AppColors.onLow,
             label: Text('$pieces'),
           ),
         ],
@@ -2149,7 +2361,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       icon: Icons.lock_clock,
       text: noOpenShiftForSale, // the refusal's own words
       button: 'ไปหน้าลิ้นชัก', // agent ร่าง — owner approval
-      onPressed: _goToCashDrawer,
+      onPressed: () => context.go(AppRoutes.cashDrawer),
     );
   }
 
@@ -2181,29 +2393,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
-            onPressed: onPressed,
-            child: Text(button),
-          ),
+          OutlinedButton(onPressed: onPressed, child: Text(button)),
         ],
       ),
     );
   }
 
   // ── LowStock banner (once per session) ──
-  Widget _lowStockBanner(List<ProductRow> products) {
-    if (lowStockShownThisSession || _lowStockDismissed) {
-      return const SizedBox.shrink();
-    }
+  Widget? _lowStockBanner(List<ProductRow> products) {
+    if (lowStockShownThisSession || _lowStockDismissed) return null;
     final buckets = lowStockBuckets(products);
-    if (buckets.out.isEmpty && buckets.low.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (buckets.out.isEmpty && buckets.low.isEmpty) return null;
     return LowStockBanner(
       outOfStock: buckets.out,
       lowStock: buckets.low,
-      catColors: _catColors,
       onClose: () {
         lowStockShownThisSession = true;
         setState(() => _lowStockDismissed = true);
@@ -2219,7 +2422,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// The message box where room is short: over the cards (phone width) and
   /// over the payment step.
   Widget _shortNotice() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+    padding: const EdgeInsets.fromLTRB(14, 0, 12, 12),
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxHeight: 60),
       child: SingleChildScrollView(child: _warningBanner()),
@@ -2247,11 +2450,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ),
       child: Row(
         children: [
+          if (!info) ...[
+            Icon(Icons.warning_amber_rounded, size: 20, color: fg),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
-                info ? _priceWarning! : '⚠ $_priceWarning',
+                _priceWarning!,
                 style: TextStyle(
                   color: fg,
                   fontSize: 14,

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -12,6 +13,7 @@ import { invalidUuidInput, isUuid } from '../common/ids.js';
 import { DOC_NUMBER_REGEX, tenantPeriodSql } from '../documents/doc-number.service.js';
 import { fromSatang, satangOf } from '../common/money.js';
 import { currentRequestContext } from '../common/request-context.js';
+import { refusedForGood } from '../common/unstorable-input.js';
 import { CustomersService } from '../customers/customers.service.js';
 import {
   IdempotencyService,
@@ -19,6 +21,7 @@ import {
 } from '../idempotency/idempotency.service.js';
 import { CreditPaymentsService } from '../mechanics/credit-payments.service.js';
 import { expectedCashSatangOf } from '../reports/drawer-cash.sql.js';
+import { creditNotDeductedOf } from '../review-items/credit-not-deducted.js';
 import { ReviewItemsService } from '../review-items/review-items.service.js';
 import { ReturnsService } from '../returns/returns.service.js';
 import { SalesService, type CreateSaleResult } from '../sales/sales.service.js';
@@ -363,6 +366,7 @@ export class SyncService {
           id,
           totalSatang: op.totalSatang,
           soldOffline: true,
+          sentLines: op.lines,
         });
         if (existing === null) return null;
         await this.flagRenumbered(manager, tenantId, raw, existing.id, op.receiptNo, existing.receiptNo);
@@ -424,6 +428,7 @@ export class SyncService {
           total: fromSatang(satangOf(row.refund_total)),
           refundMethod: row.refund_method,
           stockRestored: products,
+          creditNotDeducted: await creditNotDeductedOf(manager, tenantId, row.id),
         };
       }
 
@@ -547,6 +552,7 @@ export class SyncService {
             status: 'voided',
             voidReason: rows[0].void_reason ?? op.reason,
             stockRestored: products,
+            creditNotDeducted: await creditNotDeductedOf(manager, tenantId, saleId),
           };
         }
         return null;
@@ -658,6 +664,7 @@ export class SyncService {
           total: created.refundTotal,
           refundMethod: created.refundMethod,
           stockRestored: created.products,
+          creditNotDeducted: created.creditNotDeducted,
         };
       }
 
@@ -761,7 +768,7 @@ export class SyncService {
 
         const voidReason = op.reason;
 
-        await this.voids.void(saleId, {
+        const { creditNotDeducted } = await this.voids.void(saleId, {
           userId: actor.userId,
           role: 'owner',
           deviceId: device.id,
@@ -795,6 +802,7 @@ export class SyncService {
           status: 'voided',
           voidReason,
           stockRestored: products,
+          creditNotDeducted,
         };
       }
     }
@@ -1015,8 +1023,18 @@ export class SyncService {
     parsed: ParsedSyncOp | undefined,
     err: any,
   ): SyncOpResult {
-    // #616: an id `parseOpPayload` missed must not read as `retry` (it would come back forever).
-    err = invalidUuidInput(err) ?? err;
+    // #616: what Postgres will never take must not read as `retry` (it would come back
+    // forever and hold up every op behind it). The other direction matters more: see
+    // `refusedForGood` for what stays a `retry`.
+    if (refusedForGood(err)) {
+      this.logger.error(`Op ${op.opId} (${op.type}) refused by Postgres for good: ${err}`);
+      err =
+        invalidUuidInput(err) ??
+        new BadRequestException({
+          code: 'BAD_REQUEST',
+          message: 'ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบแล้วลองใหม่',
+        });
+    }
     if (err instanceof HttpException) {
       const status = err.getStatus();
       if (status >= 500) {

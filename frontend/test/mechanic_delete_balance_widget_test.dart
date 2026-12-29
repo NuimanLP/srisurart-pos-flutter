@@ -48,8 +48,10 @@ void main() {
     await tester.runAsync(() => pumpScreen(tester, db));
 
     // Every seeded mechanic owes 150, so whichever row is first is refused.
-    await tester.tap(find.byTooltip('ลบ').first);
-    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DataTable).at(1)); // the first row
+    await tester.pump(); // not settle: the account below may still be loading
+    await tester.tap(find.text('ลบช่าง'));
+    await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('ช่างยังมียอดค้างชำระ ฿150 — รับชำระให้ครบก่อนลบ'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);

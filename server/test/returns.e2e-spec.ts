@@ -682,6 +682,47 @@ describe('POST /returns (e2e)', () => {
     expect(totals.reduce((s, t) => s + Math.round(Number(t) * 100), 0)).toBe(58500);
   });
 
+  it('a bill given back one by one leaves none of its points or mechanic discount behind', async () => {
+    // The same bill and the same figures as `returns_repository_test.dart`: the till shows
+    // these numbers offline, the server's must not differ. Floored note by note it took
+    // 7 × 8 = 56 of the 58 points, and 7 × 2.86 = 20.02 of the mechanic's 20.00.
+    await seedCustomer(admin, TENANT, {
+      id: testId('c_each'), code: 'C0EA', name: 'c', points: 450, totalSpend: 4500,
+    });
+    await seedMechanic(admin, TENANT, {
+      id: testId('m_each'), code: 'M0EA', name: 'm', totalSales: 1000, totalDiscount: 300,
+    });
+    await insertSale({
+      id: testId('s_each'),
+      receiptNo: 'R-EACH',
+      subtotal: 595,
+      discount: 10,
+      total: 585,
+      customerId: testId('c_each'),
+      mechanicId: testId('m_each'),
+      mechanicDelta: -20,
+      pointsGranted: 58,
+      items: [{ productId: testId('p1'), name: 'Oil Filter', qty: 7, price: 85 }],
+    });
+
+    const points: number[] = [];
+    const discounts: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const res = await post(
+        credit(testId('s_each'), [
+          { productId: testId('p1'), name: 'Oil Filter', qty: 1, price: '85.00' },
+        ]),
+      );
+      expect(res.status).toBe(201);
+      points.push(res.body.data.customerAfter.points);
+      discounts.push(res.body.data.mechanicAfter.totalDiscount);
+    }
+    expect(points).toEqual([442, 434, 426, 417, 409, 401, 392]);
+    expect(discounts).toEqual([
+      '297.14', '294.29', '291.43', '288.57', '285.71', '282.86', '280.00',
+    ]);
+  });
+
   it('lists credit notes newest first, and filters by bill', async () => {
     await insertSale({
       id: testId('s_order'),
@@ -1282,6 +1323,14 @@ describe('POST /returns (e2e)', () => {
       'คืนเกินจำนวนที่ขาย:\nOil Filter: คืนได้อีก 1 แต่ขอคืน 2',
     );
     expect(await returnCount()).toBe(0);
+
+    // The same over two credit notes: the dearer piece comes back once.
+    const dearer = credit(testId('s_bucket'), [
+      { productId: testId('p1'), name: 'Oil Filter', qty: 1, price: '85.00' },
+    ]);
+    expect((await post(dearer)).status).toBe(201);
+    expect((await post(dearer)).body.error.code).toBe('OVER_REFUND');
+    expect(await returnCount()).toBe(1);
   });
 
   it('restores a soft-deleted product, exactly as the void does', async () => {

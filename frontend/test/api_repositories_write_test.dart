@@ -128,6 +128,37 @@ void main() {
     expect(headersSeen['/api/v1/products/p_100'], isNotNull);
   });
 
+  test('ApiProductsRepository.update sends only the given fields and keeps the server\'s answer', () async {
+    // The product as an old form saw it: cost 100. On the server a received
+    // purchase order has moved it to 130.
+    await db.into(db.products).insert(ProductsCompanion.insert(
+          id: 'p_wac', partNo: 'WAC', name: 'Old', nameTH: '', category: 'เบรก',
+          brand: '', price: 200, cost: 100, stock: 4, minStock: 1,
+        ));
+    Object? sent;
+    final repo = ApiProductsRepository(
+      db,
+      ApiClient(
+        httpClient: MockClient((request) async {
+          sent = jsonDecode(request.body);
+          return http.Response(
+            '{"status":"success","data":{"id":"p_wac","partNo":"WAC","name":"New",'
+            '"price":"200.00","cost":"130.00","stock":14}}',
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      ),
+    );
+
+    await repo.update('p_wac', const ProductsCompanion(name: Value('New')));
+
+    expect(sent, {'name': 'New'});
+    final row = await (db.select(db.products)..where((t) => t.id.equals('p_wac'))).getSingle();
+    expect(row.cost, 130);
+    expect(row.name, 'New');
+  });
+
   test('ApiQuotesRepository updateQuote never calls /convert — a quote is converted only by its bill (#27)', () async {
     // mob04 2026-10-03: the old status→`/convert` call sent no body and got a
     // 400. The owner's #27 decision moved conversion onto `POST /sales`

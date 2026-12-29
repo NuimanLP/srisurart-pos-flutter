@@ -17,6 +17,7 @@ import 'package:srisurart_pos/data/repositories/settings_repository.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/screens/bills_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/list_page.dart';
 import 'package:srisurart_pos/presentation/widgets/receipt_view.dart';
 
 import 'support/fake_sync_facade.dart';
@@ -352,7 +353,10 @@ void main() {
           home: Scaffold(body: SingleChildScrollView(child: ReceiptView(data: d))),
         ),
       );
-      return _receiptTexts(t);
+      // The paper; the buttons over it differ.
+      return _receiptTexts(
+        t,
+      ).where((s) => s != 'พิมพ์ใบเสร็จ' && s != 'ปิด').toList();
     }
 
     for (final (name, method, account) in [
@@ -472,7 +476,7 @@ void main() {
     );
     await settle();
     await t.tap(find.byWidgetPredicate(
-      (w) => '${w.key}'.contains('bill-') && w is InkWell,
+      (w) => '${w.key}'.contains('bill-') && w is NameCell,
     ));
     await settle();
     await t.tap(find.byKey(const Key('bill-reprint')));
@@ -482,7 +486,8 @@ void main() {
     final texts = _receiptTexts(t);
     expect(texts, containsAll(['2 x ฿123.45', '฿246.9', '-฿6.9', '฿240']));
     expect(texts, isNot(contains('Renamed')));
-    expect(texts.join(), isNot(contains('999')));
+    // With ฿: the random part of a receipt number can hold 999 too.
+    expect(texts.join(), isNot(contains('฿999')));
     expect(texts, contains('ชำระ (เงินสด)'));
     expect(texts, isNot(contains('เงินทอน')));
 

@@ -14,6 +14,7 @@ import '../sync/single_pull.dart';
 import '../sync/sync_facade.dart';
 import '../sync/sync_service.dart';
 import 'api/api_wire.dart';
+import 'api/reply_figures.dart';
 import 'customers_repository.dart';
 
 class ApiCustomersRepository extends CustomersRepository {
@@ -83,9 +84,16 @@ class ApiCustomersRepository extends CustomersRepository {
 
   late final SinglePull _pull = SinglePull(db);
 
+  /// See [SinglePull.cutShort].
+  bool get pullCutShort => _pull.cutShort;
+
   /// Brings what changed on the server; a failure is ignored (the cache is used).
   Future<void> syncFromServer({bool forceFull = false}) =>
       _pull.run(() => _pullPages(forceFull), own: forceFull);
+
+  /// After a write whose reply had a figure that was left out ([ReplyFigures]):
+  /// the write is done, so a failure is ignored, as in every pull.
+  Future<void> _pullNow() => _pull.run(() => _pullPages(false), own: true);
 
   Future<void> _pullPages(bool forceFull) async {
     // A reset (tenant switch) while this pull is in flight voids its replies.
@@ -105,11 +113,11 @@ class ApiCustomersRepository extends CustomersRepository {
           updatedSince = dt.subtract(const Duration(seconds: 30)).toIso8601String();
           afterId = null;
         } else {
-          updatedSince = '1970-01-01T00:00:00.000Z';
+          updatedSince = pullStart;
           afterId = null;
         }
       } else {
-        updatedSince = '1970-01-01T00:00:00.000Z';
+        updatedSince = pullStart;
         afterId = null;
       }
 
@@ -129,7 +137,10 @@ class ApiCustomersRepository extends CustomersRepository {
         };
         if (afterId != null) queryParams['afterId'] = afterId;
 
-        final res = await apiClient.getPaginated('/api/v1/customers', queryParameters: queryParams);
+        final res = await _pull.page(
+          gen,
+          () => apiClient.getPaginated('/api/v1/customers', queryParameters: queryParams),
+        );
         final items = res.data;
         final next = res.nextCursor;
         final pageCursor = next?['updatedSince'] as String?;
@@ -169,6 +180,7 @@ class ApiCustomersRepository extends CustomersRepository {
                 db,
                 'customers',
                 earlierStamp(pageCursor, protectedFloor),
+                asked: updatedSince!,
               );
             }
           })) {
@@ -183,8 +195,9 @@ class ApiCustomersRepository extends CustomersRepository {
           afterId = next!['afterId'] as String?;
         }
       }
-    } catch (_) {
+    } catch (e) {
       // Network failure or degraded mode: gracefully ignore and rely on Drift cache
+      _pull.failed(gen, e);
     }
   }
 
@@ -292,7 +305,11 @@ class ApiCustomersRepository extends CustomersRepository {
       );
       if (res is Map) {
         final comp = _customerToCompanion(Map<String, dynamic>.from(res));
-        await db.into(db.customers).insertOnConflictUpdate(comp);
+        // One that is here came with a pull, after this answer was made.
+        await db.into(db.customers).insert(
+              comp,
+              onConflict: DoNothing(target: [db.customers.id]),
+            );
         // Closed only after the local apply: if it throws, the attempt stays
         // parked and the next press replays it under the same id + key.
         _pendingAdds.close(attempt);
@@ -400,6 +417,8 @@ class ApiCustomersRepository extends CustomersRepository {
       return;
     }
 
+    final figures = attempt.figures ??=
+        await ReplyFigures.before(db, customer: id);
     try {
       final res = await apiClient.patch(
         '/api/v1/customers/$id',
@@ -408,8 +427,14 @@ class ApiCustomersRepository extends CustomersRepository {
       );
       if (res is Map) {
         final comp = _customerToCompanion(Map<String, dynamic>.from(res));
-        await db.into(db.customers).insertOnConflictUpdate(comp);
+        await db.transaction(() async {
+          // Nothing waits in the outbox here: it would have been queued.
+          if (await figures.isNewest(id)) {
+            await db.into(db.customers).insertOnConflictUpdate(comp);
+          }
+        });
         _pendingUpdates.close(attempt);
+        if (figures.withheld) await _pullNow();
         return;
       }
       // Same as addCustomer: a 2xx that is not a customer is an unknown

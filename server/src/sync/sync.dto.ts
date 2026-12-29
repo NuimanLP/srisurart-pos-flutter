@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { isUuid, optionalUuid, parseUuid } from '../common/ids.js';
 import { toSatang } from '../common/money.js';
+import { withoutNul } from '../common/unstorable-input.js';
 import {
   parseCreateCreditPayment,
   type CreateCreditPayment,
@@ -17,6 +18,7 @@ import {
   parseSaleQuoteId,
   replayPaymentAccountId,
   type CreateSale,
+  type GoodsLine,
 } from '../sales/sales.dto.js';
 import {
   parseDrawerEntry,
@@ -215,7 +217,7 @@ export type ParsedSyncOp = {
  */
 export function parseOpPayload(op: SyncOpDto): ParsedSyncOp {
   const env = { opId: op.opId, idempotencyKey: op.idempotencyKey };
-  const p = op.payload;
+  const p = withoutNul(op.payload);
   try {
     switch (op.type as SyncOpType) {
       case 'sale.create':
@@ -300,7 +302,14 @@ export function parseOpPayload(op: SyncOpDto): ParsedSyncOp {
  * `customer.update` never replays by id.
  */
 export type ReplayProbe =
-  | { type: 'sale.create'; id: string; totalSatang: number | null; receiptNo: unknown }
+  | {
+      type: 'sale.create';
+      id: string;
+      totalSatang: number | null;
+      receiptNo: unknown;
+      /** null when a line does not read: the stored bill then replays on its total alone. */
+      lines: GoodsLine[] | null;
+    }
   | {
       type: 'return.create';
       id: string;
@@ -328,7 +337,13 @@ export function replayProbeOf(op: SyncOpDto): ReplayProbe | null {
   const type = op.type as SyncOpType;
   switch (type) {
     case 'sale.create':
-      return { type, id, totalSatang: satangOrNull(p.total), receiptNo: p.receiptNo };
+      return {
+        type,
+        id,
+        totalSatang: satangOrNull(p.total),
+        receiptNo: p.receiptNo,
+        lines: goodsOrNull(p.items),
+      };
     case 'return.create':
       return {
         type,
@@ -364,6 +379,18 @@ export function replayProbeOf(op: SyncOpDto): ReplayProbe | null {
     case 'customer.update':
       return null;
   }
+}
+
+function goodsOrNull(items: unknown): GoodsLine[] | null {
+  if (!Array.isArray(items)) return null;
+  const lines: GoodsLine[] = [];
+  for (const raw of items as unknown[]) {
+    const l = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+    const priceSatang = satangOrNull(l.price);
+    if (!isUuid(l.productId) || typeof l.qty !== 'number' || priceSatang === null) return null;
+    lines.push({ productId: l.productId, qty: l.qty, priceSatang });
+  }
+  return lines;
 }
 
 /** `toSatang` — the parsers' own money leaf — or null where it would refuse. */

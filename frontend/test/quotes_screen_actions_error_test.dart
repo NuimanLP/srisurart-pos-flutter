@@ -27,6 +27,7 @@ import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:srisurart_pos/presentation/widgets/list_page.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/core/router/app_router.dart';
 import 'package:srisurart_pos/data/db/database.dart';
@@ -183,7 +184,9 @@ void main() {
       final repo = ApiQuotesRepository(db, ApiClient(httpClient: client));
       await pumpQuotesScreen(tester, db, repo, pending);
 
-      await tester.tap(find.byTooltip('ลบ'));
+      await tester.tap(find.text('ลูกค้าทดสอบ'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ลบใบเสนอราคา'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('ตกลง'));
       await tester.pumpAndSettle(const Duration(milliseconds: 200));
@@ -194,6 +197,35 @@ void main() {
         await (db.select(db.quotes)..where((t) => t.id.equals(id))).get(),
         hasLength(1),
       );
+    });
+  });
+
+  testWidgets('deleting the open quote closes it; the other rows can be sold', (
+    tester,
+  ) async {
+    setWideViewport(tester);
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final pending = PendingQuoteCubit();
+    addTearDown(pending.close);
+
+    await tester.runAsync(() async {
+      final repo = QuotesRepository(db);
+      await seedOpenQuote(db);
+      await repo.duplicateQuote((await repo.getQuotes()).single.quote.id);
+      await pumpQuotesScreen(tester, db, repo, pending);
+      expect(find.text('ขาย'), findsNWidgets(2));
+
+      await tester.tap(find.text('ลูกค้าทดสอบ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('ขาย'), findsNothing, reason: 'the open quote has it');
+      await tester.tap(find.text('ลบใบเสนอราคา'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ตกลง'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 200));
+
+      expect(find.byType(SidePane), findsNothing);
+      expect(find.text('ขาย'), findsOneWidget);
     });
   });
 
@@ -214,8 +246,10 @@ void main() {
       );
       await pumpQuotesScreen(tester, db, QuotesRepository(db), pending);
 
-      expect(find.text('ดู'), findsOneWidget, reason: 'the row is shown');
-      expect(find.byTooltip('ลบ'), findsNothing);
+      await tester.tap(find.text('ลูกค้าทดสอบ'));
+      await tester.pumpAndSettle();
+      expect(find.text('ดู'), findsOneWidget, reason: 'the quote is open');
+      expect(find.textContaining('ลบ'), findsNothing);
     });
   });
 
@@ -240,6 +274,8 @@ void main() {
       );
       addTearDown(() => tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(const MethodChannel('net.nfet.printing'), null));
+      await tester.tap(find.text('ลูกค้าทดสอบ'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('ดู'));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 50));

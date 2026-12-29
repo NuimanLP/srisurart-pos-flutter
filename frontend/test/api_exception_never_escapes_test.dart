@@ -60,6 +60,7 @@ import 'package:srisurart_pos/data/repositories/shifts_repository.dart';
 import 'package:srisurart_pos/data/services/bootstrap_service.dart';
 import 'package:srisurart_pos/data/services/doc_counter_seeder.dart';
 import 'package:srisurart_pos/data/storage/token_storage.dart';
+import 'package:srisurart_pos/data/sync/single_pull.dart';
 import 'package:srisurart_pos/data/sync/sync_service.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/domain/models/auth_models.dart';
@@ -159,7 +160,7 @@ final Map<String, _Reply> _replies = {
     response: () => http.Response('<html>bad gateway</html>', 502,
         headers: {'content-type': 'text/html'}),
     counterText: _connection,
-    serverText: '<html>bad gateway</html>',
+    serverText: _connection,
   ),
   '503 IDEMPOTENCY_KEY_IN_FLIGHT': (
     status: 503,
@@ -210,7 +211,7 @@ const _loginOverrides = {
   },
   // A 5xx that is not one of the route's own codes = the AI is unreachable
   // (02 §3.2.1).
-  'ApiProductsRepository.suggestFromPhoto': {
+  'ApiProductsRepository.suggestFromPhotos': {
     500: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
     502: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
     503: 'ตอนนี้ใช้ AI ไม่ได้ กรุณากรอกเอง',
@@ -374,6 +375,7 @@ const _noApiCall = <String, String>{
   'ApiShiftsRepository.drawerCash': 'Drift read',
   'ApiShiftsRepository.assertCashOutFits': 'Drift read',
   'SyncService.refreshOutbox': 'Drift read',
+  'SyncService.tellCreditNotDeducted': 'reads an answer that is here, and the bill from Drift',
   'SyncService.checkHealth': 'raw http.Client, never ApiClient',
   'SyncService.push': 'raw http.Client, never ApiClient; failures stay in the outbox',
   'SyncService.pull': 'runs onPull, whose pulls swallow their errors',
@@ -449,13 +451,11 @@ final Map<String, _Call> _cases = {
       .setImage('tp1', Uint8List.fromList([0xFF, 0xD8, 0xFF])),
   'ApiProductsRepository.removeImage': (w) =>
       ApiProductsRepository(w.db, w.api).removeImage('tp1'),
-  'ApiProductsRepository.suggestFromPhoto': (w) => ApiProductsRepository(w.db, w.api)
-      .suggestFromPhoto(Uint8List.fromList([0xFF, 0xD8, 0xFF])),
-  // Inherited from ProductsRepository; both reach ApiClient through overrides.
+  'ApiProductsRepository.suggestFromPhotos': (w) => ApiProductsRepository(w.db, w.api)
+      .suggestFromPhotos([Uint8List.fromList([0xFF, 0xD8, 0xFF])]),
+  // Inherited from ProductsRepository; reaches ApiClient through overrides.
   'ApiProductsRepository.deleteMany': (w) =>
       ApiProductsRepository(w.db, w.api).deleteMany(['tp1']),
-  'ApiProductsRepository.catColor': (w) =>
-      ApiProductsRepository(w.db, w.api).catColor('เบรก'),
   'ApiProductsRepository.addCategory': (w) =>
       ApiProductsRepository(w.db, w.api).addCategory('ใหม่'),
   'ApiProductsRepository.deleteCategory': (w) =>
@@ -769,6 +769,7 @@ Set<String> _publicFutureMethods(String path, String className) {
 }
 
 void main() {
+  SinglePull.second = const Duration(milliseconds: 1); // a pull waits out a 429
   test('every public Future method is driven below or listed in _noApiCall', () {
     final covered = {
       ..._cases.keys.map((k) => k.split('#').first),

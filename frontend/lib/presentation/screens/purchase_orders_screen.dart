@@ -17,8 +17,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/errors/pos_exception.dart';
 import '../../core/network/server_error_resolver.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/supplier_name.dart';
 import '../../data/db/database.dart';
@@ -37,6 +37,8 @@ import '../widgets/loading_view.dart';
 import '../widgets/low_stock_alert.dart' show StockLevel, stockLevel;
 import '../widgets/money_input_formatters.dart';
 import '../widgets/money_text.dart';
+import '../widgets/not_loaded.dart';
+import '../widgets/page_controls.dart';
 import '../widgets/purchase_order_a4.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/sync_status_builder.dart';
@@ -229,8 +231,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
       final settings = await context.read<SettingsRepository>().getSettings();
       if (!mounted) return;
       // Lines in the order they were entered (getPOs does not order them).
-      final items = [...data.items]
-        ..sort((a, b) => a.rowId.compareTo(b.rowId));
+      final items = [...data.items]..sort((a, b) => a.rowId.compareTo(b.rowId));
       await Navigator.of(context).push(
         MaterialPageRoute(
           fullscreenDialog: true,
@@ -288,6 +289,7 @@ class _PurchaseOrdersScreenState extends State<PurchaseOrdersScreen> {
               }
               return _PoListView(
                 pos: snap.data!,
+                onRetry: _refresh,
                 onCreate: _openCreate,
                 opening: _opening,
                 onReceive: _receive,
@@ -328,11 +330,12 @@ double _poTotal(PurchaseOrderWithItems p) =>
     p.items.fold<double>(0, (s, i) => s + i.qty * i.cost);
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PO list view (top stat bar + table).
+// PO list view.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _PoListView extends StatelessWidget {
   final List<PurchaseOrderWithItems> pos;
+  final VoidCallback onRetry;
   final VoidCallback onCreate;
   final bool opening;
   final ValueChanged<PurchaseOrderRow> onReceive;
@@ -344,6 +347,7 @@ class _PoListView extends StatelessWidget {
 
   const _PoListView({
     required this.pos,
+    required this.onRetry,
     required this.onCreate,
     this.opening = false,
     required this.onReceive,
@@ -360,106 +364,51 @@ class _PoListView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Top stat bar.
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: Theme.of(context).dividerColor),
-            ),
-          ),
-          child: Row(
+        PageControls(
+          search: Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: _Stat(
-                        value: '${pos.length}',
-                        label: 'ใบสั่งซื้อทั้งหมด',
-                      ),
-                    ),
-                    const SizedBox(width: 28),
-                    Flexible(
-                      child: _Stat(
-                        value: '$pendingCount',
-                        label: 'รอรับสินค้า',
-                        color: AppTones.of(context).warning,
-                      ),
-                    ),
-                  ],
+              Text('ใบสั่งซื้อทั้งหมด ${pos.length}', style: AppType.name),
+              if (pendingCount > 0)
+                StatusChip(
+                  'รอรับสินค้า $pendingCount',
+                  tone: StatusTone.warning,
                 ),
-              ),
-              const SizedBox(width: 12),
-              AppButton(
-                label: 'สร้างใบสั่งซื้อ',
-                icon: Icons.add,
-                busy: opening,
-                onPressed: isDegraded ? null : onCreate,
-              ),
             ],
           ),
+          actions: [
+            AppButton(
+              label: 'สร้างใบสั่งซื้อ',
+              big: true,
+              busy: opening,
+              onPressed: isDegraded ? null : onCreate,
+            ),
+          ],
         ),
         Expanded(
           child: pos.isEmpty
-              ? const EmptyState(message: 'ยังไม่มีใบสั่งซื้อ')
-              // Cap content width so cards don't stretch edge-to-edge on
-              // iPad-landscape / desktop, leaving a stranded empty mid-band.
-              : Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 900),
-                    child: ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: pos.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) => _PoCard(
-                        // The item list's open state follows the PO, not
-                        // its position in the list.
-                        key: ValueKey(pos[i].po.id),
-                        data: pos[i],
-                        onReceive: () => onReceive(pos[i].po),
-                        onCancel: () => onCancel(pos[i].po),
-                        onDelete: () => onDelete(pos[i].po),
-                        onPrint: printing ? null : () => onPrint(pos[i]),
-                        isDegraded: isDegraded,
-                      ),
-                    ),
+              ? context.read<PurchaseOrdersRepository>().upToDate
+                    ? const EmptyState(message: 'ยังไม่มีใบสั่งซื้อ')
+                    // agent ร่าง — owner approval
+                    : NotLoaded('โหลดใบสั่งซื้อไม่สำเร็จ', onRetry: onRetry)
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                  itemCount: pos.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) => _PoCard(
+                    // The item list's open state follows the PO, not
+                    // its position in the list.
+                    key: ValueKey(pos[i].po.id),
+                    data: pos[i],
+                    onReceive: () => onReceive(pos[i].po),
+                    onCancel: () => onCancel(pos[i].po),
+                    onDelete: () => onDelete(pos[i].po),
+                    onPrint: printing ? null : () => onPrint(pos[i]),
+                    isDegraded: isDegraded,
                   ),
                 ),
-        ),
-      ],
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  final String value;
-  final String label;
-  final Color? color;
-  const _Stat({required this.value, required this.label, this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            fontSize: 30,
-            height: 1,
-            color: color ?? Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, color: AppTones.of(context).muted),
         ),
       ],
     );
@@ -487,145 +436,118 @@ class _PoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final po = data.po;
-    final theme = Theme.of(context);
-    final border = theme.brightness == Brightness.dark
-        ? Colors.white.withValues(alpha: 0.08)
-        : AppColors.gray200;
-    // Status at a glance: a coloured left edge — waiting to receive stands out
-    // in a long list, a cancelled PO recedes.
-    final edge = switch (po.status) {
-      'open' => AppColors.warning,
-      'received' => AppColors.successLight,
-      _ => AppColors.gray300,
-    };
-    return Container(
-      decoration: BoxDecoration(
-        color: edge,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.only(left: 5),
-      // Material, not a decorated Container: the item list's ExpansionTile
-      // paints its ink on the nearest Material.
-      child: Material(
-        color: theme.colorScheme.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: const BorderRadius.horizontal(
-            right: Radius.circular(8),
-          ),
-          side: BorderSide(color: border),
+    final muted = AppType.second.copyWith(color: AppTones.of(context).muted);
+    final supplier = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(po.supplier, style: AppType.name),
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(po.poNo, style: AppType.partNo),
+            Text(
+              '${data.items.length} รายการ · ${thaiDate(po.createdAt)}',
+              style: muted,
+            ),
+          ],
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+      ],
+    );
+    final status = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _poStatusChip(po.status),
+        if (po.status == 'received' && po.receivedAt != null)
+          Text(thaiDate(po.receivedAt!), style: muted),
+        if (po.status == 'cancelled' && po.cancelledAt != null)
+          Text(thaiDate(po.cancelledAt!), style: muted),
+      ],
+    );
+    final total = Text(baht(_poTotal(data)), style: AppType.amount);
+    // Mirrors the JS per-status button set.
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (po.status == 'open') ...[
+          AppButton.secondary(
+            label: 'รับสินค้า',
+            icon: Icons.check,
+            onPressed: isDegraded ? null : onReceive,
+          ),
+          AppButton.secondary(
+            label: 'ยกเลิก',
+            onPressed: isDegraded ? null : onCancel,
+          ),
+        ],
+        // Open + received print; a cancelled PO is not sent to a
+        // supplier (owner default 2026-10-22). A local read, so not
+        // Degraded-gated. 'พิมพ์' is agent ร่าง (owner to ratify).
+        if (po.status != 'cancelled')
+          AppButton.secondary(
+            label: 'พิมพ์',
+            icon: Icons.print,
+            onPressed: onPrint,
+          ),
+        // The server refuses deleting a received PO (the receive
+        // movements point at it); open and cancelled may be deleted.
+        if (po.status != 'received')
+          IconButton(
+            tooltip: 'ลบถาวร',
+            onPressed: isDegraded ? null : onDelete,
+            icon: const Icon(Icons.delete_outline),
+            color: AppTones.of(context).danger,
+          ),
+      ],
+    );
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            LayoutBuilder(
+              builder: (context, box) =>
+                  box.maxWidth >= MediaQuery.textScalerOf(context).scale(960)
+                  ? Row(
+                      spacing: 16,
                       children: [
-                        Text(
-                          po.poNo,
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppTones.of(context).muted,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          po.supplier,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${data.items.length} รายการ · ${thaiDate(po.createdAt)}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppTones.of(context).muted,
-                          ),
+                        Expanded(child: supplier),
+                        status,
+                        total,
+                        // One width, so the amounts stand in a column.
+                        SizedBox(
+                          width: MediaQuery.textScalerOf(context).scale(390),
+                          child: actions,
                         ),
                       ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 12,
+                          children: [
+                            Expanded(child: supplier),
+                            total,
+                          ],
+                        ),
+                        status,
+                        actions,
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      MoneyText(_poTotal(data), emphasis: true),
-                      const SizedBox(height: 6),
-                      _poStatusChip(po.status),
-                    ],
-                  ),
-                ],
-              ),
-              if (data.items.isNotEmpty) _PoItemsList(items: data.items),
-              const SizedBox(height: 12),
-              // Actions row (mirrors the JS per-status button set).
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (po.status == 'open') ...[
-                    AppButton(
-                      label: 'รับสินค้า',
-                      icon: Icons.check,
-                      onPressed: isDegraded ? null : onReceive,
-                    ),
-                    AppButton.secondary(
-                      label: 'ยกเลิก',
-                      onPressed: isDegraded ? null : onCancel,
-                    ),
-                  ],
-                  if (po.status == 'received')
-                    Text(
-                      'รับแล้ว ${po.receivedAt != null ? thaiDate(po.receivedAt!) : ''}',
-                      style: TextStyle(
-                        color: AppTones.of(context).success,
-                        fontSize: 13,
-                      ),
-                    ),
-                  if (po.status == 'cancelled')
-                    Text(
-                      'ยกเลิก ${po.cancelledAt != null ? thaiDate(po.cancelledAt!) : ''}',
-                      style: TextStyle(
-                        color: AppTones.of(context).muted,
-                        fontSize: 13,
-                      ),
-                    ),
-                  // Open + received print; a cancelled PO is not sent to a
-                  // supplier (owner default 2026-10-22). A local read, so not
-                  // Degraded-gated. 'พิมพ์' is agent ร่าง (owner to ratify).
-                  if (po.status != 'cancelled')
-                    AppButton.secondary(
-                      label: 'พิมพ์',
-                      icon: Icons.print,
-                      onPressed: onPrint,
-                    ),
-                  // The server refuses deleting a received PO (the receive
-                  // movements point at it); open and cancelled may be deleted.
-                  if (po.status != 'received')
-                    IconButton(
-                      tooltip: 'ลบถาวร',
-                      onPressed: isDegraded ? null : onDelete,
-                      icon: const Icon(Icons.delete_outline),
-                      color: AppTones.of(context).danger,
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
+            ),
+            if (data.items.isNotEmpty) _PoItemsList(items: data.items),
+          ],
         ),
       ),
     );
@@ -672,10 +594,9 @@ class _PoItemsList extends StatelessWidget {
                         Text(i.name, style: theme.textTheme.bodyMedium),
                         Text(
                           i.partNo,
-                          style: TextStyle(
+                          style: AppType.partNo.copyWith(
+                            fontSize: 16,
                             color: AppTones.of(context).muted,
-                            fontFamily: 'monospace',
-                            fontSize: 13,
                           ),
                         ),
                       ],
@@ -877,8 +798,7 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
   double get _poTotalDraft =>
       _items.fold<double>(0, (s, i) => s + i.qty * i.cost);
 
-  bool get _linesFilled =>
-      _items.every((i) => !i.qtyBlank && !i.costBlank);
+  bool get _linesFilled => _items.every((i) => !i.qtyBlank && !i.costBlank);
 
   bool get _canSave =>
       _supplier.trim().isNotEmpty && _items.isNotEmpty && _linesFilled;
@@ -1013,10 +933,9 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
                     p.partNo,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: AppType.partNo.copyWith(
+                      fontSize: 16,
                       color: AppTones.of(context).muted,
-                      fontFamily: 'monospace',
-                      fontSize: 13,
                     ),
                   ),
                   if (cost != null)
@@ -1033,7 +952,9 @@ class _CreatePoDialogState extends State<_CreatePoDialog> {
 
   Widget _supplierPicker() {
     final suggestions = _supplierSuggestions;
-    final exact = suggestions.any((n) => supplierKey(n) == supplierKey(_supplier));
+    final exact = suggestions.any(
+      (n) => supplierKey(n) == supplierKey(_supplier),
+    );
     final showList = _supplierFocused && !exact;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1273,14 +1194,13 @@ class _DraftItemRow extends StatelessWidget {
       children: [
         Text(
           item.name,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
         Text(
           item.partNo,
-          style: TextStyle(
+          style: AppType.partNo.copyWith(
+            fontSize: 16,
             color: AppTones.of(context).muted,
-            fontFamily: 'monospace',
-            fontSize: 13,
           ),
         ),
       ],
@@ -1311,10 +1231,7 @@ class _DraftItemRow extends StatelessWidget {
           baht(item.qty * item.cost),
           maxLines: 1,
           softWrap: false,
-          style: const TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 15,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
         ),
       ),
     );

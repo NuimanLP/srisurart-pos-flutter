@@ -18,6 +18,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/pdf_fonts.dart';
@@ -29,6 +30,7 @@ import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../data/repositories/shifts_repository.dart';
 import '../../domain/reports/net_sales.dart';
+import 'amount_row.dart';
 import 'app_button.dart';
 import 'bill_history_notice.dart';
 import 'qr_bill_ticklist.dart';
@@ -43,7 +45,7 @@ Future<void> showClosingReport(BuildContext context) {
       insetAnimationDuration: Duration.zero,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 860, maxHeight: 720),
+        constraints: const BoxConstraints(maxWidth: 940, maxHeight: 760),
         child: const ClosingReport(),
       ),
     ),
@@ -55,6 +57,9 @@ class _ClosingData {
   /// The whole day's bills net of the whole day's credit notes — revenue,
   /// bills, payment rows, top items and profit.
   final NetSales net;
+
+  /// The day's five best sellers, by the name the shop reads.
+  final List<({String name, int qty, double revenue})> topItems;
 
   /// The drawer check — [ShiftsRepository.drawerCash], the same number the
   /// cash-drawer screen shows and its cash-out refusal checks (by shift).
@@ -70,6 +75,7 @@ class _ClosingData {
   final List<QrAccountRow> qrAccounts;
   const _ClosingData({
     required this.net,
+    required this.topItems,
     required this.cash,
     required this.qrAccounts,
     required this.drawerToday,
@@ -210,8 +216,21 @@ Future<_ClosingData> _loadClosingData(BuildContext context) async {
       : DrawerCash.empty;
 
   final net = NetSales.of(lites.sales, lites.returns, settings.taxRate);
+  // Bills store the English name, empty for a Thai-only part.
+  final thaiName = {
+    for (final p in products)
+      if (p.nameTH.isNotEmpty) p.partNo: p.nameTH,
+  };
   return _ClosingData(
     net: net,
+    topItems: [
+      for (final t in net.topItems.take(5))
+        (
+          name: thaiName[t.partNo] ?? (t.name.isEmpty ? t.partNo : t.name),
+          qty: t.qty,
+          revenue: t.revenue,
+        ),
+    ],
     cash: cash,
     qrAccounts: qrAccountRows(net.qrByAccount, accounts),
     drawerToday: drawerToday,
@@ -257,8 +276,6 @@ class _ClosingReportState extends State<ClosingReport> {
   }
 
   // ── Closing math (ports ClosingReport.jsx, net of credit notes) ─────────
-  List<TopItem> _topItems(_ClosingData d) => d.net.topItems.take(5).toList();
-
   double _cashExpected(_ClosingData d) => d.cash.expected;
 
   double _cashActual() => double.tryParse(_cashCtl.text) ?? 0;
@@ -298,7 +315,7 @@ class _ClosingReportState extends State<ClosingReport> {
     final credit = d.net.credit;
     final profitResult = d.net.profit;
     final grossProfit = profitResult.profit;
-    final topItems = _topItems(d);
+    final topItems = d.topItems;
     final cashExpected = _cashExpected(d);
     final cashActual = _cashActual();
     final diff = cashActual - cashExpected;
@@ -541,6 +558,7 @@ class _ClosingReportState extends State<ClosingReport> {
           onClose: () => Navigator.of(context).pop(),
         ),
         BillHistoryNotice(
+          current: true,
           onUpdated: () => setState(() {
             _dataFuture = _loadClosingData(context);
           }),
@@ -576,7 +594,7 @@ class _ClosingReportState extends State<ClosingReport> {
     final profitResult = d.net.profit;
     final grossProfit = profitResult.profit;
     final profitDisclosure = costDisclosureLines(profitResult);
-    final topItems = _topItems(d);
+    final topItems = d.topItems;
     final cashExpected = _cashExpected(d);
     final cashActual = _cashActual();
     final diff = cashActual - cashExpected;
@@ -591,7 +609,7 @@ class _ClosingReportState extends State<ClosingReport> {
         ? 'เงินเกิน +${baht(diff.abs())}'
         : 'เงินขาด −${baht(diff.abs())}';
 
-    final theme = Theme.of(context);
+    final tones = AppTones.of(context);
 
     // Two scrollable panes. Side-by-side on a wide dialog; stacked vertically on
     // a narrow (phone) dialog so neither the summary nor the fixed-width cash
@@ -600,27 +618,33 @@ class _ClosingReportState extends State<ClosingReport> {
     final Widget summary = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _kpiGrid([
-          _Kpi('รายได้รวม', baht(totalRevenue), null),
-          _Kpi('จำนวนบิล', '${d.net.billCount} บิล', null),
-          _Kpi('เฉลี่ย/บิล', baht(d.net.avgPerBill.round()), null),
-          _Kpi('กำไรประมาณ', baht(grossProfit.round()), AppTones.of(context).success),
-        ]),
+        Row(
+          spacing: 16,
+          children: [
+            _kpi('รายได้รวม', baht(totalRevenue)),
+            _kpi('กำไรประมาณ', baht(grossProfit.round())),
+          ],
+        ),
         if (profitDisclosure.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
               profitDisclosure.join('\n'),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppTones.of(context).warning,
-              ),
+              style: AppType.second.copyWith(color: tones.warning),
             ),
           ),
-        const SizedBox(height: 20),
-        _SectionTitle('วิธีชำระเงิน'),
-        _payRow('เงินสด', cash.bills, cash.net),
-        _payRow('โอน/QR', qr.bills, qr.net),
-        for (final a in d.qrAccounts) _qrAccountRow(a),
+        const SizedBox(height: 8),
+        AmountRow('จำนวนบิล', '${d.net.billCount} บิล'),
+        AmountRow('เฉลี่ย/บิล', baht(d.net.avgPerBill.round())),
+        const SizedBox(height: 24),
+        const _SectionTitle('วิธีชำระเงิน'),
+        AmountRow('เงินสด (${cash.bills} บิล)', baht(cash.net)),
+        AmountRow('โอน/QR (${qr.bills} บิล)', baht(qr.net)),
+        for (final a in d.qrAccounts)
+          Padding(
+            padding: const EdgeInsets.only(left: 20),
+            child: AmountRow('· ${a.label} (${a.bills} บิล)', baht(a.net)),
+          ),
         // Pain point 1a: the bills behind these rows, to tick against the bank
         // app (any day — so shown even with no โอน/QR today). `agent ร่าง`.
         Align(
@@ -631,91 +655,23 @@ class _ClosingReportState extends State<ClosingReport> {
             label: const Text('พิมพ์รายการ โอน/QR'),
           ),
         ),
-        _payRow('เครดิตช่าง', credit.bills, credit.net),
-        Container(
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: theme.dividerColor, width: 2),
-            ),
-          ),
-          padding: const EdgeInsets.only(top: 8),
-          margin: const EdgeInsets.only(top: 4),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'รวมทั้งหมด',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(
-                baht(totalRevenue),
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        _SectionTitle('สินค้าขายดีวันนี้'),
+        AmountRow('เครดิตช่าง (${credit.bills} บิล)', baht(credit.net)),
+        AmountRow('รวมทั้งหมด', baht(totalRevenue), total: true),
+        const SizedBox(height: 24),
+        const _SectionTitle('สินค้าขายดีวันนี้'),
         if (topItems.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               'ยังไม่มีรายการวันนี้',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppTones.of(context).muted,
-              ),
+              style: TextStyle(fontSize: 16, color: tones.muted),
             ),
           ),
-        for (var i = 0; i < topItems.length; i++)
-          Container(
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: theme.dividerColor)),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 28,
-                        child: Text(
-                          '#${i + 1}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: AppTones.of(context).muted,
-                          ),
-                        ),
-                      ),
-                      Expanded(child: Text(topItems[i].name)),
-                    ],
-                  ),
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      baht(topItems[i].revenue),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: AppTones.of(context).success,
-                      ),
-                    ),
-                    Text(
-                      '${topItems[i].qty} ชิ้น',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppTones.of(context).muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+        for (final (i, item) in topItems.indexed)
+          AmountRow(
+            '${i + 1}. ${item.name}',
+            baht(item.revenue),
+            note: '${item.qty} ชิ้น',
           ),
       ],
     );
@@ -723,94 +679,40 @@ class _ClosingReportState extends State<ClosingReport> {
     final Widget cashForm = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionTitle('ข้อมูลแคชเชียร์'),
-        _fieldLabel('ชื่อแคชเชียร์'),
-        TextField(
-          controller: _cashierCtl,
-          decoration: const InputDecoration(isDense: true),
-        ),
-        const SizedBox(height: 20),
-        _SectionTitle('ตรวจนับเงินสดในลิ้นชัก'),
+        const _SectionTitle('ตรวจนับเงินสดในลิ้นชัก'),
         if (d.drawerToday) ...[
           if (d.drawerStarting > 0)
-            _miniRow('เงินตั้งต้น', baht(d.drawerStarting), null),
+            AmountRow('เงินตั้งต้น', baht(d.drawerStarting)),
           if (d.drawerCashSales > 0)
-            _miniRow(
-              '+ ยอดขายเงินสด',
-              '+${baht(d.drawerCashSales)}',
-              AppTones.of(context).success,
-            ),
+            AmountRow('+ ยอดขายเงินสด', baht(d.drawerCashSales)),
           if (d.cashCreditPaymentsToday > 0)
-            _miniRow(
+            AmountRow(
               '+ รับชำระเครดิต (เงินสด)',
-              '+${baht(d.cashCreditPaymentsToday)}',
-              AppTones.of(context).success,
+              baht(d.cashCreditPaymentsToday),
             ),
           if (d.cashRefundsToday > 0)
-            _miniRow(
-              '− คืนเงินสด',
-              '−${baht(d.cashRefundsToday)}',
-              AppTones.of(context).danger,
-            ),
+            AmountRow('− คืนเงินสด', baht(d.cashRefundsToday)),
           if (d.drawerIn > 0)
-            _miniRow(
-              '+ เงินเพิ่มระหว่างวัน',
-              '+${baht(d.drawerIn)}',
-              AppTones.of(context).success,
-            ),
+            AmountRow('+ เงินเพิ่มระหว่างวัน', baht(d.drawerIn)),
           if (d.drawerOut > 0)
-            _miniRow(
-              '− เงินออกระหว่างวัน',
-              '−${baht(d.drawerOut)}',
-              AppTones.of(context).danger,
-            ),
-          const SizedBox(height: 8),
+            AmountRow('− เงินออกระหว่างวัน', baht(d.drawerOut)),
         ] else
           // ฿0 below with no shift read as "the drawer is empty" (owner-ratified 2026-10-12).
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               'ยังไม่ได้เปิดกะ — ไม่มีเงินในลิ้นชักให้ตรวจนับ',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppTones.of(context).muted,
-              ),
+              style: TextStyle(fontSize: 16, color: tones.muted),
             ),
           ),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'ยอดเงินสดที่ควรมี',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: AppTones.of(context).muted,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Text(
-                  baht(cashExpected),
-                  maxLines: 1,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        _fieldLabel('นับเงินสดจริงได้ ฿'),
+        AmountRow('ยอดเงินสดที่ควรมี', baht(cashExpected), total: true),
+        const SizedBox(height: 12),
+        const _FieldLabel('นับเงินสดจริงได้ ฿'),
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Text(
             'นับเงินทั้งหมดในลิ้นชัก รวมเงินตั้งต้นด้วย',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppTones.of(context).muted,
-            ),
+            style: AppType.second.copyWith(color: tones.muted),
           ),
         ),
         TextField(
@@ -818,58 +720,44 @@ class _ClosingReportState extends State<ClosingReport> {
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           textAlign: TextAlign.right,
           style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(isDense: true, hintText: '0'),
+          decoration: _boxed('0'),
           onChanged: (_) => setState(() {}),
         ),
         // Only once the text is a number: a lone "." read as ฿0 and showed a
         // false shortfall (the cash-drawer screen's hasPhys rule).
         if (double.tryParse(_cashCtl.text) != null)
-          Container(
-            margin: const EdgeInsets.only(top: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: statColor.withValues(alpha: 0.12),
-              border: Border.all(color: statColor, width: 2),
-              borderRadius: BorderRadius.circular(8),
-            ),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
             child: Row(
+              spacing: 8,
               children: [
-                Text(
-                  'ผลต่าง',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: 8),
+                const Text('ผลต่าง', style: AppType.name),
                 Expanded(
                   child: Text(
                     statLabel,
                     textAlign: TextAlign.right,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: statColor,
-                    ),
+                    style: AppType.amount.copyWith(color: statColor),
                   ),
                 ),
               ],
             ),
           ),
         const SizedBox(height: 20),
-        _SectionTitle('หมายเหตุ (ถ้ามี)'),
+        const _FieldLabel('ชื่อแคชเชียร์'),
+        TextField(controller: _cashierCtl, decoration: _boxed(null)),
+        const SizedBox(height: 14),
+        const _FieldLabel('หมายเหตุ (ถ้ามี)'),
         TextField(
           controller: _noteCtl,
           maxLines: 3,
-          decoration: const InputDecoration(
-            isDense: true,
-            hintText: 'เช่น มีสินค้าเสียหาย, ปัญหาระบบ…',
-          ),
+          decoration: _boxed('เช่น มีสินค้าเสียหาย, ปัญหาระบบ…'),
         ),
         const SizedBox(height: 16),
         AppButton(
           label: 'พิมพ์รายงานปิดร้าน',
           icon: Icons.print_outlined,
           busy: _busy,
-          fullWidth: true,
+          big: true,
           onPressed: () => _print(d),
         ),
         if (_printed)
@@ -878,9 +766,7 @@ class _ClosingReportState extends State<ClosingReport> {
             child: Text(
               'ส่งรายงานไปยังหน้าต่างพิมพ์แล้ว',
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppTones.of(context).success,
-              ),
+              style: AppType.second.copyWith(color: tones.success),
             ),
           ),
       ],
@@ -900,7 +786,7 @@ class _ClosingReportState extends State<ClosingReport> {
               ),
               const VerticalDivider(width: 1),
               SizedBox(
-                width: 320,
+                width: 380,
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
                   child: cashForm,
@@ -927,225 +813,57 @@ class _ClosingReportState extends State<ClosingReport> {
     );
   }
 
-  Widget _kpiGrid(List<_Kpi> kpis) {
-    return GridView(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        mainAxisExtent: 92,
-      ),
-      children: kpis.map((k) => _kpiCard(k)).toList(),
-    );
-  }
-
-  Widget _kpiCard(_Kpi k) {
-    return Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Container(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            border: Border.all(color: theme.dividerColor),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  k.value,
-                  maxLines: 1,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: k.color ?? theme.colorScheme.onSurface,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                k.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppTones.of(context).muted,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _payRow(String label, int count, double value) {
-    return Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Container(
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: theme.dividerColor)),
-          ),
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              // Expanded: the label used to push the amount off a zoomed or
-              // phone-width dialog.
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(text: '$label '),
-                      TextSpan(
-                        text: '($count บิล)',
-                        style: TextStyle(
-                          color: AppTones.of(context).muted,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                baht(value),
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  /// One indented account line under the โอน/QR row (owner 2026-10-10).
-  Widget _qrAccountRow(QrAccountRow a) {
-    return Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Padding(
-          padding: const EdgeInsets.only(left: 20, top: 4, bottom: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(text: '· ${a.label} '),
-                      TextSpan(
-                        text: '(${a.bills} บิล)',
-                        style: TextStyle(
-                          color: AppTones.of(context).muted,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-              Text(
-                baht(a.net),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AppTones.of(context).muted,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _miniRow(String label, String value, Color? color) {
-    return Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(
-            children: [
-              // bodyMedium: the lines the cashier checks one by one were the
-              // smallest text in the dialog.
-              Expanded(
-                child: Text(
-                  label,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppTones.of(context).muted,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                value,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _fieldLabel(String text) => Builder(
-    builder: (context) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 5),
-        child: Text(
-          text,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: AppTones.of(context).muted,
+  Widget _kpi(String label, String value) => Expanded(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(fontSize: 16, color: AppTones.of(context).muted),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: const TextStyle(
+              fontSize: 34,
+              height: 1.35,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
-      );
-    },
+      ],
+    ),
   );
-}
 
-class _Kpi {
-  final String label;
-  final String value;
-  final Color? color;
-  const _Kpi(this.label, this.value, this.color);
+  InputDecoration _boxed(String? hint) => InputDecoration(
+    isDense: true,
+    hintText: hint,
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+  );
 }
 
 class _SectionTitle extends StatelessWidget {
   final String title;
   const _SectionTitle(this.title);
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: theme.dividerColor)),
-      ),
-      child: Text(
-        title,
-        style: theme.textTheme.labelMedium?.copyWith(
-          fontWeight: FontWeight.w700,
-          color: AppTones.of(context).muted,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Text(title, style: AppType.name),
+  );
+}
+
+class _FieldLabel extends StatelessWidget {
+  final String text;
+  const _FieldLabel(this.text);
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 5),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    ),
+  );
 }
 
 class _Header extends StatelessWidget {
@@ -1161,9 +879,8 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 18, 16, 14),
+      padding: const EdgeInsets.fromLTRB(20, 14, 8, 10),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
         border: Border(bottom: BorderSide(color: theme.dividerColor)),
       ),
       child: Row(
@@ -1176,20 +893,23 @@ class _Header extends StatelessWidget {
                 Text(
                   title,
                   style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 3),
                 Text(
                   subtitle,
-                  style: theme.textTheme.bodySmall?.copyWith(
+                  style: AppType.second.copyWith(
                     color: AppTones.of(context).muted,
                   ),
                 ),
               ],
             ),
           ),
-          IconButton(onPressed: onClose, icon: const Icon(Icons.close)),
+          IconButton(
+            tooltip: 'ปิด',
+            onPressed: onClose,
+            icon: const Icon(Icons.close),
+          ),
         ],
       ),
     );

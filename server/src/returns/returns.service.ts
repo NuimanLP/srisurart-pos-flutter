@@ -2,6 +2,7 @@ import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common'
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import type { EntityManager } from 'typeorm';
+import { AuditService } from '../audit/audit.service.js';
 import { ClientIdReusedException } from '../common/client-id-reused.exception.js';
 import { newUuid } from '../common/ids.js';
 import { fromSatang, satangOf } from '../common/money.js';
@@ -12,7 +13,9 @@ import { returning } from '../common/sql.js';
 import { DocNumberService } from '../documents/doc-number.service.js';
 import { TenantCache } from '../infra/tenant-cache.service.js';
 import { ShiftsService } from '../shifts/shifts.service.js';
+import { enqueueAfterCommit } from '../queue/enqueue-after-commit.js';
 import { JOB_RETURN_CREATED, QUEUE_SALE_POST } from '../queue/queue.constants.js';
+import { creditNotDeductedOf, flagCreditNotDeducted } from '../review-items/credit-not-deducted.js';
 import { saleNotFound } from '../sales/sale-reads.service.js';
 import {
   MOVEMENT_COLUMNS,
@@ -82,6 +85,8 @@ export interface CreateReturnResult extends ReturnWithItems {
   mechanicCreditBalanceAfter: string | null;
   /** All four running totals `reverseMechanic` moved; null when the bill names none. */
   mechanicAfter: MechanicAfter | null;
+  /** What a refund off the tab could not take off, because the tab held less; else `0.00`. */
+  creditNotDeducted: string;
 }
 
 /** The parent bill, locked, with everything the reversal needs off it. */
@@ -194,6 +199,7 @@ export class ReturnsService {
     private readonly cache: TenantCache,
     private readonly tenants: TenantService,
     private readonly metrics: MetricsService,
+    private readonly audit: AuditService,
     @Optional() @InjectQueue(QUEUE_SALE_POST) private readonly salePostQueue?: Queue,
   ) {}
 
@@ -324,8 +330,38 @@ export class ReturnsService {
       money,
     );
     const mechanicCreditBalanceAfter = mechanicAfter?.creditBalance ?? null;
+    const creditNotDeducted =
+      dto.refundMethod === DEDUCT_FROM_CREDIT && mechanic !== null
+        ? await flagCreditNotDeducted(manager, tenantId, mechanic.credit_balance, money.refundTotalSatang, {
+            refId: returnId,
+            mechanicId: sale.mechanic_id!,
+            mechanicName: sale.mechanic_name,
+            receiptNo: sale.receipt_no,
+            saleId: dto.saleId,
+            cnNo,
+          })
+        : '0.00';
 
     const saleVoided = await this.autoVoid(manager, tenantId, dto.saleId, sold);
+
+    // `returns` has no column for who gave the money back. The reason is free text, so it
+    // stays on the credit note.
+    await this.audit.log(manager, {
+      tenantId,
+      userId: actor.userId,
+      deviceId: actor.deviceId,
+      action: 'return.create',
+      entity: 'return',
+      entityId: returnId,
+      after: {
+        cnNo,
+        saleId: dto.saleId,
+        refundTotal: fromSatang(money.refundTotalSatang),
+        refundMethod: dto.refundMethod,
+        shiftId,
+        saleVoided,
+      },
+    });
 
     // #32: the credit note put stock back and reversed the customer/mechanic ledger —
     // drop those cached pages after commit.
@@ -335,27 +371,13 @@ export class ReturnsService {
     onTransactionCommit(() => this.metrics.recordDocument('return'));
 
     if (this.salePostQueue) {
-      const queue = this.salePostQueue;
       const productIds = demands.map((d) => d.productId);
-      onTransactionCommit(async () => {
-        try {
-          await queue.add(
-            JOB_RETURN_CREATED,
-            {
-              tenantId,
-              correlationId: returnId,
-              returnId,
-              cnNo,
-              productIds,
-            },
-            {
-              jobId: `return-created:${tenantId}:${returnId}`,
-            },
-          );
-        } catch {
-          // Worker/queue failure must not fail an already committed transaction
-        }
-      });
+      enqueueAfterCommit(
+        this.salePostQueue,
+        JOB_RETURN_CREATED,
+        { tenantId, correlationId: returnId, returnId, cnNo, productIds },
+        `return-created:${tenantId}:${returnId}`,
+      );
     }
 
     return {
@@ -380,6 +402,7 @@ export class ReturnsService {
       customerAfter,
       mechanicCreditBalanceAfter,
       mechanicAfter,
+      creditNotDeducted,
     };
   }
 
@@ -505,6 +528,7 @@ export class ReturnsService {
             },
       mechanicCreditBalanceAfter: mechanicAfter?.creditBalance ?? null,
       mechanicAfter,
+      creditNotDeducted: await creditNotDeductedOf(manager, tenantId, returnId),
     };
   }
 
@@ -802,7 +826,7 @@ export class ReturnsService {
   }
 
   /**
-   * Takes the mechanic's row lock before any product is touched, and reads the two
+   * Takes the mechanic's row lock before any product is touched, and reads the
    * running totals the reversal needs as they stand under it.
    *
    * No row is not an error: `sales.mechanic_id` is a foreign key, so a bill naming
@@ -812,13 +836,13 @@ export class ReturnsService {
     manager: EntityManager,
     tenantId: string,
     mechanicId: string | null,
-  ): Promise<{ total_discount: string; total_credit: string } | null> {
+  ): Promise<{ total_discount: string; total_credit: string; credit_balance: string } | null> {
     if (mechanicId === null) return null;
     const rows = (await manager.query(
-      `SELECT total_discount, total_credit FROM mechanics
+      `SELECT total_discount, total_credit, credit_balance FROM mechanics
         WHERE tenant_id = $1::uuid AND id = $2 FOR UPDATE`,
       [tenantId, mechanicId],
-    )) as { total_discount: string; total_credit: string }[];
+    )) as { total_discount: string; total_credit: string; credit_balance: string }[];
     return rows.length === 0 ? null : rows[0];
   }
 
@@ -1036,9 +1060,9 @@ export class ReturnsService {
    * Reverses the customer's spend and points in proportion.
    *
    * `basePoints` falls back to `floor(total / 10)` when the bill recorded none, which
-   * is what `returns_repository.dart` does for bills imported from the old app; the
-   * reversal is then `floor(basePoints × ratio)`, floored exactly as the reference
-   * floors it, so a quarter of a 34-point bill gives back 8, not 9.
+   * is what `returns_repository.dart` does for bills imported from the old app. The
+   * points are floored over all the credit notes of the bill together (`thisNotesShare`):
+   * a quarter of a 34-point bill gives back 8, not 9, and the last quarter the rest.
    */
   private async reverseCustomer(
     manager: EntityManager,
@@ -1051,12 +1075,7 @@ export class ReturnsService {
       sale.points_granted > 0
         ? sale.points_granted
         : Math.floor(money.saleTotalSatang / 1000);
-    const pointsToReverse =
-      money.saleTotalSatang > 0
-        ? Math.floor(
-            (basePoints * money.refundTotalSatang) / money.saleTotalSatang,
-          )
-        : 0;
+    const pointsToReverse = thisNotesShare(basePoints, money, Math.floor);
 
     const rows = returning<{ id: string; points: number; total_spend: string }>(
       await manager.query(
@@ -1110,10 +1129,7 @@ export class ReturnsService {
       sale.mechanic_delta === null ? 0 : satangOf(sale.mechanic_delta);
     // In proportion to what this credit note takes back, never in full — the same
     // share `reverseCustomer` uses for the points.
-    const inProportion = (satang: number): number =>
-      money.saleTotalSatang > 0
-        ? Math.round((satang * money.refundTotalSatang) / money.saleTotalSatang)
-        : 0;
+    const inProportion = (satang: number): number => thisNotesShare(satang, money, Math.round);
     // A negative delta was a discount given to the mechanic, a positive one a markup.
     const reverseCredit = origDelta < 0 ? inProportion(-origDelta) : 0;
     const reverseMarkup = origDelta > 0 ? inProportion(origDelta) : 0;
@@ -1182,12 +1198,37 @@ export class ReturnsService {
   }
 }
 
-/** The four figures on the credit note, in integer satang. */
+/** The figures on the credit note, in integer satang. */
 interface RefundAmounts {
   refundSubtotalSatang: number;
   refundDiscountSatang: number;
   refundTotalSatang: number;
   saleTotalSatang: number;
+  /** What the bill's earlier credit notes gave back. */
+  creditedTotalSatang: number;
+}
+
+/**
+ * This credit note's share of something the bill gave once ([whole]: its points, the
+ * mechanic's discount), counted over all the credit notes of the bill together like the
+ * discount in `refundAmounts`: the share of everything given back so far, less the share of
+ * the earlier notes. Rounding each note on its own left points behind on a bill given back
+ * piece by piece. Notes made before this rule took the same or fewer points, so nothing is
+ * ever taken twice. Same arithmetic as `thisNotesShare` in `return_plan.dart`.
+ */
+function thisNotesShare(
+  whole: number,
+  money: RefundAmounts,
+  round: (v: number) => number,
+): number {
+  const total = money.saleTotalSatang;
+  if (total <= 0) return 0;
+  // Capped for the notes of an imported history, whose figures are not ours.
+  const upTo = (satang: number) => round((whole * Math.min(satang, total)) / total);
+  return (
+    upTo(money.creditedTotalSatang + money.refundTotalSatang) -
+    upTo(money.creditedTotalSatang)
+  );
 }
 
 /** The money of the credit notes a bill already has. */
@@ -1242,6 +1283,7 @@ function refundAmounts(
     // a no-op here.
     refundTotalSatang: refundSubtotalSatang - refundDiscountSatang,
     saleTotalSatang: satangOf(sale.total),
+    creditedTotalSatang: credited.subtotalSatang - credited.discountSatang,
   };
 }
 

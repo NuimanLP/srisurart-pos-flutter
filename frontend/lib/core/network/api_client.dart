@@ -659,8 +659,10 @@ class ApiClient {
           errorCode = (decodedJson['error'] as String).toUpperCase().replaceAll(' ', '_');
         }
       }
-    } else if (decodedJson is String && decodedJson.isNotEmpty) {
-      serverMessage = decodedJson;
+    } else if (statusCode >= 500) {
+      // Not our JSON: nginx's own page, never shown. As in [_executeRefresh], the
+      // empty code resolves to ServerErrorResolver's connection sentence.
+      errorCode = '';
     }
 
     if (errorCode == 'UNKNOWN_ERROR') {

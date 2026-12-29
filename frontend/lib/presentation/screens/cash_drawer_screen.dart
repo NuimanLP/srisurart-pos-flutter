@@ -25,6 +25,7 @@ import '../../core/network/server_error_resolver.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
@@ -32,13 +33,15 @@ import '../../data/repositories/shifts_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../../domain/models/aggregates.dart';
 import '../../domain/reports/drawer_expense.dart';
+import '../widgets/amount_row.dart';
 import '../widgets/app_button.dart';
+import '../widgets/app_card.dart';
 import '../widgets/closing_report.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/device_role_banner.dart';
 import '../widgets/drawer_expense_summary.dart';
-import '../widgets/empty_state.dart';
 import '../widgets/money_input_formatters.dart';
+import '../widgets/page_controls.dart';
 import '../widgets/scan_guard.dart';
 import '../widgets/sync_status_builder.dart';
 import '../widgets/thai_format.dart';
@@ -84,7 +87,8 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
   // A category chip was tapped for the entry being typed — only then is the
   // note normalised on save (no chip = the note goes exactly as typed).
   bool _chipUsed = false;
-  int _tab = 0; // 0 = รายการเงิน, 1 = ปิดลิ้นชัก
+  // ปิดลิ้นชัก was pressed: the count takes the place of the money entries.
+  bool _counting = false;
   bool _busy = false;
   // Created in initState/_refresh — never inline in build.
   late Future<_DrawerData> _dataFuture;
@@ -161,9 +165,9 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
       if (!mounted) return;
       await repo.openShift(v);
       _startCtl.clear();
-      // A new shift starts on its money tab, not the closed count.
+      // A new shift starts on its money entries, not the last one's count.
       setState(() {
-        _tab = 0;
+        _counting = false;
         _dataFuture = _loadData();
       });
     } catch (e) {
@@ -238,7 +242,7 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
     _entryType = value;
   });
 
-  /// Counted − expected: what the close tab, its confirm and the closed
+  /// Counted − expected: what the count, its confirm and the closed
   /// banner all call short, over or exact.
   Color _varianceColor(double v) => v == 0
       ? AppTones.of(context).success
@@ -350,591 +354,248 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: FutureBuilder<_DrawerData>(
-        future: _dataFuture,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snap.hasError) {
-            return Center(child: Text('เกิดข้อผิดพลาด: ${snap.error}'));
-          }
-          return _content(context, snap.data!);
-        },
-      ),
-    );
-  }
-
-  Widget _content(BuildContext context, _DrawerData d) {
-    final theme = Theme.of(context);
-    final now = DateTime.now();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const NotPosDeviceBanner(),
-        // Header
-        Container(
-          padding: const EdgeInsets.fromLTRB(24, 18, 16, 14),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            border: Border(bottom: BorderSide(color: theme.dividerColor)),
-          ),
-          // Wrap so the title and the closing-report action reflow onto two
-          // lines on narrow (phone) widths instead of a horizontal overflow.
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            runSpacing: 10,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'ลิ้นชักเงินสด',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    _thaiDateLong(now),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppTones.of(context).muted,
-                    ),
-                  ),
-                ],
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const NotPosDeviceBanner(),
+          PageControls(
+            actions: [
+              // Monthly cash-out by category (owner 2026-10-23).
+              PageChip(
+                onTap: () => showDrawerExpenseSummary(context),
+                child: const Text('เงินสดออกไปไหน'),
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  AppButton.secondary(
-                    label: 'สรุปยอดปิดร้าน',
-                    icon: Icons.summarize_outlined,
-                    onPressed: () => showClosingReport(context),
-                  ),
-                  // Monthly cash-out by category (owner 2026-10-23).
-                  AppButton.secondary(
-                    label: 'เงินสดออกไปไหน',
-                    icon: Icons.receipt_long_outlined,
-                    onPressed: () => showDrawerExpenseSummary(context),
-                  ),
-                ],
+              PageChip(
+                onTap: () => showClosingReport(context),
+                child: const Text('สรุปยอดปิดร้าน'),
               ),
             ],
           ),
-        ),
-        Expanded(
-          child: d.shift == null ? _noShift(context) : _shiftOpen(context, d),
-        ),
-      ],
-    );
-  }
-
-  // ── No shift yet ───────────────────────────────────────────────────────
-  Widget _noShift(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.point_of_sale,
-              size: 48,
-              color: AppTones.of(context).muted,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'ยังไม่ได้เปิดร้านวันนี้',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'กรอกเงินตั้งต้นในลิ้นชักก่อนเริ่มขาย',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AppTones.of(context).muted,
-              ),
-            ),
-            const SizedBox(height: 20),
-            _openShiftForm(context, label: 'เปิดร้าน'),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Starting cash + the open button + quick amounts. Used before the day's
-  /// first shift and, once a shift is closed, to open the next one straight
-  /// away (08 §11 — several shifts a day, #452).
-  Widget _openShiftForm(BuildContext context, {required String label}) {
-    final theme = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            Text(
-              'เงินตั้งต้น ฿',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: AppTones.of(context).muted,
-              ),
-            ),
-            SizedBox(
-              width: 160,
-              child: _moneyBox(
-                _startCtl,
-                TextField(
-                  controller: _startCtl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: moneyInputFormatters,
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    hintText: '0',
-                  ),
-                  onSubmitted: (_) => _handleOpen(),
-                ),
-              ),
-            ),
-            AppButton(label: label, busy: _busy, onPressed: _handleOpen),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [500, 1000, 2000, 3000]
-              .map(
-                (n) => _quickChip(
-                  baht(n),
-                  () => setState(() => _startCtl.text = '$n'),
-                ),
-              )
-              .toList(),
-        ),
-      ],
-    );
-  }
-
-  /// Shown on both tabs once the current shift is closed: the next shift can be
-  /// opened at once, no need to wait for tomorrow (08 §11).
-  Widget _reopenCard(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border.all(color: AppColors.orange.withValues(alpha: 0.4)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // owner-ratified 2026-10-07 — catalogued in 02_API_SCREENS §8.1.1.
-          _sectionTitle('เปิดกะใหม่'),
-          Text(
-            'กรอกเงินตั้งต้นในลิ้นชักก่อนเริ่มขาย',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppTones.of(context).muted,
+          Expanded(
+            child: FutureBuilder<_DrawerData>(
+              future: _dataFuture,
+              builder: (context, snap) {
+                if (snap.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snap.hasError) {
+                  return Center(child: Text('เกิดข้อผิดพลาด: ${snap.error}'));
+                }
+                final d = snap.data!;
+                return d.shift == null ? _noShift() : _shift(d);
+              },
             ),
           ),
-          const SizedBox(height: 12),
-          _openShiftForm(context, label: 'เปิดกะใหม่'),
         ],
       ),
     );
   }
 
-  // ── Shift open: tabs ───────────────────────────────────────────────────
-  Widget _shiftOpen(BuildContext context, _DrawerData d) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Tab bar
-        Container(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            border: Border(bottom: BorderSide(color: theme.dividerColor)),
-          ),
-          child: Row(
-            children: [
-              _tabButton('รายการเงิน', Icons.payments_outlined, 0),
-              _tabButton('ปิดลิ้นชัก', Icons.lock_outline, 1),
-            ],
-          ),
-        ),
-        Expanded(
-          child: _tab == 0 ? _drawerTab(context, d) : _closeTab(context, d),
-        ),
-      ],
-    );
-  }
+  static const _pagePadding = EdgeInsets.fromLTRB(14, 0, 14, 14);
 
-  Widget _tabButton(String label, IconData icon, int index) {
-    final active = _tab == index;
-    final primary = Theme.of(context).colorScheme.primary;
-    final color = active ? primary : AppTones.of(context).muted;
-    return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _tab = index),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: active ? primary : Colors.transparent,
-                width: 3,
-              ),
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+  // ── No shift yet ───────────────────────────────────────────────────────
+  Widget _noShift() => SingleChildScrollView(
+    padding: _pagePadding,
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: AppCard(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(icon, size: 18, color: color),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w700, color: color),
-                ),
+              const Text(
+                'ยังไม่ได้เปิดร้านวันนี้',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
               ),
+              const SizedBox(height: 4),
+              _openShiftForm(label: 'เปิดร้าน'),
             ],
           ),
         ),
       ),
+    ),
+  );
+
+  /// Starting cash, quick amounts and the open button. Used before the day's
+  /// first shift and, once a shift is closed, to open the next one straight
+  /// away (08 §11 — several shifts a day, #452).
+  Widget _openShiftForm({required String label}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text('กรอกเงินตั้งต้นในลิ้นชักก่อนเริ่มขาย', style: _mutedStyle),
+      const SizedBox(height: 16),
+      const Text('เงินตั้งต้น ฿', style: _labelStyle),
+      const SizedBox(height: 6),
+      _moneyBox(
+        _startCtl,
+        TextField(
+          controller: _startCtl,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: moneyInputFormatters,
+          textAlign: TextAlign.right,
+          style: _bigInput,
+          decoration: _boxed('0'),
+          onSubmitted: (_) => _handleOpen(),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _quickAmounts([500, 1000, 2000, 3000], _startCtl),
+      const SizedBox(height: 20),
+      AppButton(
+        label: label,
+        busy: _busy,
+        big: true,
+        fullWidth: true,
+        onPressed: _handleOpen,
+      ),
+    ],
+  );
+
+  // ── A shift: the work at the left, the drawer's sum at the right ─────────
+  Widget _shift(_DrawerData d) {
+    final closed = d.shift!.shift.closedAt != null;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth >= 760;
+        final work = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (closed) ...[
+              // owner-ratified 2026-10-07 — catalogued in 02_API_SCREENS §8.1.1.
+              AppCard(
+                title: 'เปิดกะใหม่',
+                child: _openShiftForm(label: 'เปิดกะใหม่'),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (!closed && _counting)
+              _countCard(d)
+            else ...[
+              if (!closed) ...[_entryCard(d), const SizedBox(height: 10)],
+              _entriesCard(d.shift!.entries),
+            ],
+          ],
+        );
+        final sum = _sumPane(d, fill: wide);
+        if (!wide) {
+          return SingleChildScrollView(
+            key: ValueKey(_counting), // the count opens at its top
+            padding: _pagePadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              // Counting starts with the count.
+              children: !closed && _counting ? [work, sum] : [sum, work],
+            ),
+          );
+        }
+        return Padding(
+          padding: _pagePadding,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Expanded(child: SingleChildScrollView(child: work)),
+              SizedBox(width: 400, child: sum),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  // ── Tab 1: รายการเงิน ──────────────────────────────────────────────────
-  Widget _drawerTab(BuildContext context, _DrawerData d) {
-    final shift = d.shift!;
-    final closed = shift.shift.closedAt != null;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide = constraints.maxWidth >= 760;
-          final left = _drawerLeft(context, d, closed);
-          final right = _drawerRight(context, d);
-          if (wide) {
-            return Row(
+  /// Is the shift open, what should be in the drawer, and the next step.
+  /// [fill]: as high as the page, the sum and the button at its foot.
+  Widget _sumPane(_DrawerData d, {required bool fill}) {
+    final scheme = Theme.of(context).colorScheme;
+    final shift = d.shift!.shift;
+    final closed = shift.closedAt != null;
+    final lines = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+      child: Column(
+        children: [
+          AmountRow('เงินตั้งต้น', baht(d.startingCash)),
+          AmountRow('+ ยอดขายเงินสด', baht(d.cashSalesTotal)),
+          if (d.cashCreditPaymentsToday > 0)
+            AmountRow(
+              '+ รับชำระเครดิต (เงินสด)',
+              baht(d.cashCreditPaymentsToday),
+            ),
+          if (d.cashRefundsToday > 0)
+            AmountRow('− คืนเงินสด', baht(d.cashRefundsToday)),
+          if (d.totalIn > 0)
+            AmountRow('+ เงินเพิ่มระหว่างวัน', baht(d.totalIn)),
+          if (d.totalOut > 0)
+            AmountRow('− เงินออกระหว่างวัน', baht(d.totalOut)),
+        ],
+      ),
+    );
+    return Material(
+      color: scheme.surface,
+      borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          Container(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? AppColors.navyLight
+                : AppColors.navy,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: left),
-                const SizedBox(width: 24),
-                SizedBox(width: 300, child: right),
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [left, const SizedBox(height: 24), right],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _drawerLeft(BuildContext context, _DrawerData d, bool closed) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (closed) _reopenCard(context),
-        // Summary cards — fixed pixel height (was childAspectRatio:2.8, whose
-        // width-derived height clipped the baht value + label under text scale).
-        GridView(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            mainAxisExtent: 78,
-          ),
-          children: [
-            _summCard('เงินตั้งต้น', d.startingCash, AppTones.of(context).muted),
-            _summCard(
-              'ยอดขายเงินสด',
-              d.cashSalesTotal,
-              AppTones.of(context).success,
-            ),
-            _summCard(
-              'รับชำระเครดิต (สด)',
-              d.cashCreditPaymentsToday,
-              AppTones.of(context).success,
-            ),
-            _summCard(
-              'คืนเงินสด',
-              d.cashRefundsToday,
-              AppTones.of(context).danger,
-            ),
-            _summCard('เงินออก', d.totalOut, AppTones.of(context).danger),
-            _summCard(
-              'เงินเข้า (เพิ่ม)',
-              d.totalIn,
-              AppTones.of(context).warning,
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        // Expected
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppColors.orange.withValues(alpha: 0.08),
-            border: Border.all(color: AppColors.orange.withValues(alpha: 0.3)),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: Text(
-                  'เงินในลิ้นชักที่ควรมี',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppTones.of(context).muted,
-                  ),
+                Text(
+                  closed ? 'ปิดลิ้นชักแล้ว' : 'เปิดกะอยู่',
+                  style: AppType.name.copyWith(color: AppColors.white),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: FittedBox(
+                Text(
+                  // A shift still open from an earlier day shows its open date too.
+                  'เปิดร้าน ${dateKey(shift.openedAt) == todayKey() ? thaiTime(shift.openedAt) : thaiDateTime(shift.openedAt)} · ตั้งต้น ${baht(d.startingCash)}',
+                  style: AppType.second.copyWith(color: AppColors.gray300),
+                ),
+              ],
+            ),
+          ),
+          if (fill)
+            Expanded(child: SingleChildScrollView(child: lines))
+          else
+            lines,
+          Container(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: scheme.primary, width: 2)),
+            ),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('เงินในลิ้นชักที่ควรมี', style: _labelStyle),
+                FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
                   child: Text(
                     baht(d.expectedCash),
-                    maxLines: 1,
-                    softWrap: false,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
+                    style: const TextStyle(
+                      fontSize: 42,
+                      height: 1.35,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        // Add entry form (dimmed + disabled when closed)
-        Opacity(
-          opacity: closed ? 0.45 : 1,
-          child: IgnorePointer(
-            ignoring: closed,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _sectionTitle(
-                  'บันทึกการเคลื่อนเงิน${closed ? ' — ปิดลิ้นชักแล้ว' : ''}',
-                ),
-                Row(
-                  children: [
-                    Expanded(child: _typeButton('เงินออก', 'out')),
-                    const SizedBox(width: 8),
-                    Expanded(child: _typeButton('เงินเข้า', 'in')),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                LayoutBuilder(
-                  builder: (context, c) {
-                    final amount = _moneyBox(
-                      _amountCtl,
-                      TextField(
-                        controller: _amountCtl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: moneyInputFormatters,
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          hintText: 'จำนวนเงิน',
-                        ),
-                        onSubmitted: (_) => _handleAddEntry(d),
-                      ),
-                    );
-                    // A scan ends in Enter, which would save the entry.
-                    final note = _scanSafe(
-                      _noteCtl,
-                      // agent ร่าง — owner approval
-                      'นี่คือบาร์โค้ด ไม่ใช่หมายเหตุ',
-                      TextField(
-                        controller: _noteCtl,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          hintText:
-                              'หมายเหตุ เช่น จ่ายซัพ / เติมทอน / ค่าน้ำมัน',
-                        ),
-                        onSubmitted: (_) => _handleAddEntry(d),
-                      ),
-                    );
-                    final add = AppButton.secondary(
-                      label: '+ เพิ่ม',
-                      onPressed: () => _handleAddEntry(d),
-                    );
-                    // Narrow (phone / zoomed): one row left the note field
-                    // ~110px wide — give it its own full-width line.
-                    if (c.maxWidth < 480) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: amount),
-                              const SizedBox(width: 8),
-                              add,
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          note,
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(width: 130, child: amount),
-                        const SizedBox(width: 8),
-                        Expanded(child: note),
-                        const SizedBox(width: 8),
-                        add,
-                      ],
-                    );
-                  },
-                ),
-                // Cash-out category chips (owner 2026-10-23): a standard
-                // note prefix for the monthly "เงินสดออกไปไหน" summary.
-                if (_entryType == 'out') ...[
+                if (closed) ...[
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final c in expenseCategories)
-                        _quickChip(c, () => _setCategory(c)),
-                    ],
+                  _closedBanner(d),
+                ] else if (!_counting) ...[
+                  const SizedBox(height: 8),
+                  AppButton(
+                    label: 'ปิดลิ้นชัก',
+                    big: true,
+                    onPressed: () => setState(() => _counting = true),
                   ),
                 ],
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [100, 200, 500, 1000, 2000]
-                      .map(
-                        (n) => _quickChip(
-                          baht(n),
-                          () => setState(() => _amountCtl.text = '$n'),
-                        ),
-                      )
-                      .toList(),
-                ),
               ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _drawerRight(BuildContext context, _DrawerData d) {
-    final theme = Theme.of(context);
-    final shift = d.shift!;
-    final entries = shift.entries;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _sectionTitle('ประวัติรายการวันนี้'),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Text(
-            // A shift still open from an earlier day shows its open date too.
-            'เปิดร้าน ${dateKey(shift.shift.openedAt) == todayKey() ? thaiTime(shift.shift.openedAt) : thaiDateTime(shift.shift.openedAt)} · ตั้งต้น ${baht(d.startingCash)}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppTones.of(context).muted,
-            ),
-          ),
-        ),
-        if (entries.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            // Ratified by the owner 2026-10-03 (PR #568): only manual cash in/out entries are listed here, not sales.
-            child: EmptyState(message: 'ยังไม่มีรายการเงินเข้า/ออก'),
-          ),
-        for (final e in entries) _entryRow(context, e),
-      ],
-    );
-  }
-
-  Widget _entryRow(BuildContext context, DrawerEntryRow e) {
-    final theme = Theme.of(context);
-    final isOut = e.type == 'out';
-    final accent = isOut
-        ? AppTones.of(context).danger
-        : AppTones.of(context).success;
-    final note = (e.note == null || e.note!.isEmpty)
-        ? (isOut ? 'เงินออก' : 'เงินเข้า')
-        : e.note!;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(6),
-        border: Border(left: BorderSide(color: accent, width: 3)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  note,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  _hhmm(e.createdAt),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTones.of(context).muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            '${isOut ? '−' : '+'}${baht(e.amount)}',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: accent,
             ),
           ),
         ],
@@ -942,553 +603,395 @@ class _CashDrawerScreenState extends State<CashDrawerScreen> {
     );
   }
 
-  // ── Tab 2: ปิดลิ้นชัก ──────────────────────────────────────────────────
-  Widget _closeTab(BuildContext context, _DrawerData d) {
-    final theme = Theme.of(context);
-    final shift = d.shift!;
-    final closed = shift.shift.closedAt != null;
-    // A count exists only once the text is a number — a lone "." (allowed
-    // mid-typing) must not read as ฿0 and show a false shortfall.
-    final parsedPhys = double.tryParse(_physCtl.text);
-    final phys = round2(parsedPhys ?? 0);
-    final variance = round2(phys - d.expectedCash);
-    final hasPhys = parsedPhys != null;
-    final varColor = _varianceColor(variance);
-    final varLabel = _varianceLabel(variance);
-    final counted = shift.shift.physicalCash;
-    final closedVariance = counted == null
-        ? null
-        : round2(counted - d.expectedCash);
-    final closedColor = _varianceColor(closedVariance ?? 0);
-
-    // The breakdown rows (label, value, alwaysShow) — filter like the JSX.
-    final rows = <List<Object>>[
-      ['เงินตั้งต้น', d.startingCash, true],
-      ['+ ยอดขายเงินสด', d.cashSalesTotal, true],
-      ['+ รับชำระเครดิต (เงินสด)', d.cashCreditPaymentsToday, false],
-      ['− คืนเงินสด', d.cashRefundsToday, false],
-      ['+ เงินเพิ่มระหว่างวัน', d.totalIn, false],
-      ['− เงินออกระหว่างวัน', d.totalOut, false],
-    ].where((r) => (r[2] as bool) || (r[1] as double) > 0).toList();
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (closed)
-                Container(
-                  key: const Key('drawer-closed-banner'),
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: closedColor.withValues(alpha: 0.12),
-                    border: Border.all(
-                      color: closedColor.withValues(alpha: 0.4),
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        (closedVariance ?? 0) == 0
-                            ? Icons.check_circle
-                            : Icons.warning_amber_rounded,
-                        color: closedColor,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (closedVariance != null)
-                              Text(
-                                _varianceLabel(closedVariance),
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  color: closedColor,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            Text(
-                              'ปิดลิ้นชักแล้วเวลา ${_hhmm(shift.shift.closedAt!)} · นับจริง ${baht(counted ?? 0)}',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: closedColor,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (closed) _reopenCard(context),
-              _sectionTitle('สรุปยอดเงินสด'),
-              for (final r in rows)
-                Container(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: theme.dividerColor),
-                    ),
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          r[0] as String,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: AppTones.of(context).muted,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          baht(r[1] as double),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              Container(
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: theme.dividerColor, width: 2),
-                  ),
-                ),
-                margin: const EdgeInsets.only(top: 4),
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'เงินที่ควรมีในลิ้นชัก',
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        baht(d.expectedCash),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              _fieldLabel('นับเงินสดจริงได้ ฿'),
-              // The commonest miss: leaving the float out (owner-ratified 2026-10-12).
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  'นับเงินทั้งหมดในลิ้นชัก รวมเงินตั้งต้นด้วย',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTones.of(context).muted,
-                  ),
-                ),
-              ),
-              _moneyBox(
-                _physCtl,
-                TextField(
-                  controller: _physCtl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: moneyInputFormatters,
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    hintText: '0',
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-              const SizedBox(height: 10),
-              // The variance row's space is reserved before a count is typed,
-              // so it never appears above the close button and pushes it
-              // down under a click aimed at it (the #567 pay-button rule).
-              Visibility(
-                visible: hasPhys,
-                maintainSize: true,
-                maintainAnimation: true,
-                maintainState: true,
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: varColor.withValues(alpha: 0.12),
-                    border: Border.all(color: varColor, width: 2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'ผลต่าง',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (variance == 0) ...[
-                                  Icon(
-                                    Icons.check_circle,
-                                    size: 20,
-                                    color: varColor,
-                                  ),
-                                  const SizedBox(width: 6),
-                                ],
-                                Flexible(
-                                  child: Text(
-                                    varLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.right,
-                                    style: theme.textTheme.titleLarge?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: varColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      // What the number means for the counter (owner-ratified 2026-10-12).
-                      Text(
-                        variance == 0
-                            ? 'เงินในลิ้นชักตรงกับยอดที่ควรมี'
-                            : variance > 0
-                            ? 'นับได้มากกว่ายอดที่ควรมี'
-                            : 'นับได้น้อยกว่ายอดที่ควรมี — ลองนับใหม่อีกครั้ง',
-                        textAlign: TextAlign.right,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: varColor,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SyncStatusBuilder(
-                builder: (context, status, isDegraded) {
-                  return StreamBuilder<int>(
-                    stream: _outboxRemaining,
-                    initialData: 0,
-                    builder: (context, snap) {
-                      final remaining = snap.data ?? 0;
-                      final queued = remaining > 0;
-                      // Why the button is greyed out — the same three
-                      // conditions, shown UNDER the button so it never moves.
-                      // owner-ratified 2026-10-12.
-                      final String? blocked = !hasPhys
-                          ? 'กรอกยอดเงินที่นับได้ก่อน จึงจะปิดลิ้นชักได้'
-                          : isDegraded
-                          ? 'ระบบออฟไลน์อยู่ — เชื่อมต่ออินเทอร์เน็ตก่อนจึงจะปิดลิ้นชักได้'
-                          : queued
-                          ? 'มีรายการรอส่งเข้าระบบ $remaining รายการ — รอให้ส่งครบก่อนปิดลิ้นชัก'
-                          : null;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          AppButton(
-                            label: 'ยืนยันปิดลิ้นชัก',
-                            icon: Icons.lock_outline,
-                            busy: _busy,
-                            fullWidth: true,
-                            onPressed: (hasPhys && !isDegraded && !queued)
-                                ? () => _handleClose(d.expectedCash)
-                                : null,
-                          ),
-                          if (blocked != null && !closed)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Icon(
-                                    Icons.info_outline,
-                                    size: 18,
-                                    color: hasPhys
-                                        ? AppTones.of(context).warning
-                                        : AppTones.of(context).muted,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      blocked,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            color: hasPhys
-                                                ? AppTones.of(context).warning
-                                                : AppTones.of(context).muted,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
+  /// How the closed shift ended: exact, over or short.
+  Widget _closedBanner(_DrawerData d) {
+    final shift = d.shift!.shift;
+    final counted = shift.physicalCash;
+    final variance = counted == null ? null : round2(counted - d.expectedCash);
+    final color = _varianceColor(variance ?? 0);
+    return Container(
+      key: const Key('drawer-closed-banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
       ),
-    );
-  }
-
-  // ── small reusable widgets ─────────────────────────────────────────────
-  Widget _summCard(String label, double value, Color color) {
-    return Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        return Container(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            border: Border.all(color: theme.dividerColor),
-            borderRadius: BorderRadius.circular(8),
+      child: Row(
+        spacing: 10,
+        children: [
+          Icon(
+            (variance ?? 0) == 0
+                ? Icons.check_circle
+                : Icons.warning_amber_rounded,
+            color: color,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  baht(value),
-                  maxLines: 1,
-                  softWrap: false,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                    height: 1,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppTones.of(context).muted,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _typeButton(String label, String value) {
-    final active = _entryType == value;
-    final isOut = value == 'out';
-    Color? bg;
-    Color? border;
-    if (active) {
-      if (isOut) {
-        bg = AppColors.error.withValues(alpha: 0.15);
-        border = AppColors.error;
-      } else {
-        bg = AppColors.successLight.withValues(alpha: 0.15);
-        border = AppColors.successLight;
-      }
-    }
-    return Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        // The palette red/green read on the light surface but fall below 3:1
-        // on the dark navy one — keep the lighter tones there.
-        final dark = theme.brightness == Brightness.dark;
-        final Color? fg = !active
-            ? null
-            : isOut
-            ? (dark ? _outOnDark : AppColors.error)
-            : (dark ? _inOnDark : AppColors.successLight);
-        return InkWell(
-          onTap: () => _setEntryType(value),
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
-            decoration: BoxDecoration(
-              color: bg ?? theme.colorScheme.surface,
-              border: Border.all(
-                color: border ?? theme.dividerColor,
-                width: active ? 2 : 1,
-              ),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            alignment: Alignment.center,
-            // The active choice also carries a check, not colour alone.
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (active) ...[
-                  Icon(Icons.check_circle, size: 18, color: fg),
-                  const SizedBox(width: 6),
-                ],
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: fg ?? AppTones.of(context).muted,
-                    ),
+                if (variance != null)
+                  Text(
+                    _varianceLabel(variance),
+                    style: AppType.amount.copyWith(color: color),
                   ),
+                Text(
+                  'ปิดลิ้นชักแล้วเวลา ${thaiTime(shift.closedAt!)} · นับจริง ${baht(counted ?? 0)}',
+                  style: AppType.second,
                 ),
               ],
             ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
-  Widget _quickChip(String label, VoidCallback onTap) {
-    return Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        return InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(6),
-          // 44 px tall: the touch minimum.
-          // IntrinsicWidth: `alignment` alone makes the Container fill the
-          // Wrap's full width.
-          child: IntrinsicWidth(
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 44),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                border: Border.all(color: theme.dividerColor),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                label,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: AppTones.of(context).muted,
-                ),
+  // ── รายการเงิน: money in and out while the shift is open ─────────────────
+  Widget _entryCard(_DrawerData d) => AppCard(
+    title: 'บันทึกการเคลื่อนเงิน',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SegmentedButton<String>(
+          style: const ButtonStyle(
+            padding: WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 13)),
+            visualDensity: VisualDensity.standard,
+            textStyle: WidgetStatePropertyAll(
+              TextStyle(
+                fontFamily: 'Sarabun',
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
-        );
-      },
+          segments: const [
+            ButtonSegment(value: 'out', label: Text('เงินออก')),
+            ButtonSegment(value: 'in', label: Text('เงินเข้า')),
+          ],
+          selected: {_entryType},
+          onSelectionChanged: (s) => _setEntryType(s.single),
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, c) {
+            final amount = _moneyBox(
+              _amountCtl,
+              TextField(
+                controller: _amountCtl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: moneyInputFormatters,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+                decoration: _labelled('จำนวนเงิน'),
+                onSubmitted: (_) => _handleAddEntry(d),
+              ),
+            );
+            // A scan ends in Enter, which would save the entry.
+            final note = _scanSafe(
+              _noteCtl,
+              // agent ร่าง — owner approval
+              'นี่คือบาร์โค้ด ไม่ใช่หมายเหตุ',
+              TextField(
+                controller: _noteCtl,
+                style: const TextStyle(fontSize: 17),
+                decoration: _labelled(
+                  'หมายเหตุ',
+                  hint: 'หมายเหตุ เช่น จ่ายซัพ / เติมทอน / ค่าน้ำมัน',
+                ),
+                onSubmitted: (_) => _handleAddEntry(d),
+              ),
+            );
+            final add = AppButton.secondary(
+              label: '+ เพิ่ม',
+              onPressed: () => _handleAddEntry(d),
+            );
+            // Narrow (phone / zoomed): one row left the note field
+            // ~110px wide — give it its own full-width line.
+            if (c.maxWidth < 480) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: [
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(child: amount),
+                      add,
+                    ],
+                  ),
+                  note,
+                ],
+              );
+            }
+            return Row(
+              spacing: 8,
+              children: [
+                SizedBox(width: 150, child: amount),
+                Expanded(child: note),
+                add,
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        _quickAmounts([100, 200, 500, 1000, 2000], _amountCtl),
+        // Cash-out category chips (owner 2026-10-23): a standard
+        // note prefix for the monthly "เงินสดออกไปไหน" summary.
+        if (_entryType == 'out') ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final c in expenseCategories)
+                _quickChip(c, () => _setCategory(c)),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
+
+  Widget _entriesCard(List<DrawerEntryRow> entries) => AppCard(
+    title: 'ประวัติรายการวันนี้',
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (entries.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            // Ratified by the owner 2026-10-03 (PR #568): only manual cash in/out entries are listed here, not sales.
+            child: Text('ยังไม่มีรายการเงินเข้า/ออก', style: _mutedStyle),
+          ),
+        for (final e in entries)
+          AmountRow(
+            e.note?.isNotEmpty ?? false
+                ? e.note!
+                : e.type == 'out'
+                ? 'เงินออก'
+                : 'เงินเข้า',
+            '${e.type == 'out' ? '−' : '+'}${baht(e.amount)}',
+            note: thaiTime(e.createdAt),
+          ),
+      ],
+    ),
+  );
+
+  // ── ปิดลิ้นชัก: count the cash, then close ────────────────────────────────
+  Widget _countCard(_DrawerData d) {
+    // A count exists only once the text is a number — a lone "." (allowed
+    // mid-typing) must not read as ฿0 and show a false shortfall.
+    final parsedPhys = double.tryParse(_physCtl.text);
+    final hasPhys = parsedPhys != null;
+    final variance = round2(round2(parsedPhys ?? 0) - d.expectedCash);
+    final varColor = _varianceColor(variance);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _counting = false),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('รายการเงิน', style: TextStyle(fontSize: 17)),
+            ),
+          ),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 8),
+                  const Text(
+                    'นับเงินสดจริงได้ ฿',
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+                  ),
+                  // The commonest miss: leaving the float out (owner-ratified 2026-10-12).
+                  Text(
+                    'นับเงินทั้งหมดในลิ้นชัก รวมเงินตั้งต้นด้วย',
+                    style: _mutedStyle,
+                  ),
+                  const SizedBox(height: 10),
+                  _moneyBox(
+                    _physCtl,
+                    TextField(
+                      controller: _physCtl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: moneyInputFormatters,
+                      textAlign: TextAlign.right,
+                      style: _bigInput,
+                      decoration: _boxed('0'),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  // The variance row's space is reserved before a count is typed,
+                  // so it never appears above the close button and pushes it
+                  // down under a click aimed at it (the #567 pay-button rule).
+                  Visibility(
+                    visible: hasPhys,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          spacing: 8,
+                          children: [
+                            const Text('ผลต่าง', style: _labelStyle),
+                            Expanded(
+                              // Fixed: a long sum that shrinks to fit must
+                              // not lift the button either.
+                              child: Container(
+                                height: MediaQuery.textScalerOf(
+                                  context,
+                                ).scale(36),
+                                alignment: Alignment.centerRight,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    _varianceLabel(variance),
+                                    style: TextStyle(
+                                      fontSize: 26,
+                                      height: 1.35,
+                                      fontWeight: FontWeight.w700,
+                                      color: varColor,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        // What the number means for the counter (owner-ratified 2026-10-12).
+                        Text(
+                          variance == 0
+                              ? 'เงินในลิ้นชักตรงกับยอดที่ควรมี'
+                              : variance > 0
+                              ? 'นับได้มากกว่ายอดที่ควรมี'
+                              : 'นับได้น้อยกว่ายอดที่ควรมี — ลองนับใหม่อีกครั้ง',
+                          textAlign: TextAlign.right,
+                          style: AppType.second.copyWith(color: varColor),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _closeButton(d, hasPhys: hasPhys),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _sectionTitle(String title) => Builder(
-    builder: (context) {
-      final theme = Theme.of(context);
-      return Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.only(bottom: 6),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: theme.dividerColor)),
-        ),
-        child: Text(
-          title,
-          style: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: AppTones.of(context).muted,
-          ),
-        ),
-      );
-    },
+  Widget _closeButton(
+    _DrawerData d, {
+    required bool hasPhys,
+  }) => SyncStatusBuilder(
+    builder: (context, status, isDegraded) => StreamBuilder<int>(
+      stream: _outboxRemaining,
+      initialData: 0,
+      builder: (context, snap) {
+        final remaining = snap.data ?? 0;
+        final queued = remaining > 0;
+        // Why the button is greyed out — the same three
+        // conditions, shown UNDER the button so it never moves.
+        // owner-ratified 2026-10-12.
+        final String? blocked = !hasPhys
+            ? 'กรอกยอดเงินที่นับได้ก่อน จึงจะปิดลิ้นชักได้'
+            : isDegraded
+            ? 'ระบบออฟไลน์อยู่ — เชื่อมต่ออินเทอร์เน็ตก่อนจึงจะปิดลิ้นชักได้'
+            : queued
+            ? 'มีรายการรอส่งเข้าระบบ $remaining รายการ — รอให้ส่งครบก่อนปิดลิ้นชัก'
+            : null;
+        final tones = AppTones.of(context);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppButton(
+              label: 'ยืนยันปิดลิ้นชัก',
+              busy: _busy,
+              big: true,
+              onPressed: blocked == null
+                  ? () => _handleClose(d.expectedCash)
+                  : null,
+            ),
+            if (blocked != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  blocked,
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: hasPhys ? tones.warning : tones.muted,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
   );
 
-  Widget _fieldLabel(String text) => Builder(
-    builder: (context) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 5),
-        child: Text(
-          text,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: AppTones.of(context).muted,
-          ),
-        ),
+  // ── small reusable pieces ──────────────────────────────────────────────
+  static const _labelStyle = TextStyle(
+    fontSize: 16,
+    height: 1.35,
+    fontWeight: FontWeight.w600,
+  );
+  static const _bigInput = TextStyle(fontSize: 30, fontWeight: FontWeight.w700);
+  TextStyle get _mutedStyle =>
+      TextStyle(fontSize: 16, height: 1.35, color: AppTones.of(context).muted);
+
+  InputDecoration _boxed(String hint) => InputDecoration(
+    isDense: true,
+    hintText: hint,
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+  );
+
+  /// [_boxed] with a name that stays while something is typed.
+  InputDecoration _labelled(String label, {String? hint}) =>
+      _boxed(hint ?? '').copyWith(
+        labelText: label,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        // A floating label is drawn at three quarters of its size.
+        floatingLabelStyle: const TextStyle(fontSize: 19),
       );
-    },
+
+  Widget _quickAmounts(List<int> amounts, TextEditingController into) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final n in amounts)
+        _quickChip(baht(n), () => setState(() => into.text = '$n')),
+    ],
+  );
+
+  Widget _quickChip(String label, VoidCallback onTap) => OutlinedButton(
+    onPressed: onTap,
+    style: OutlinedButton.styleFrom(
+      foregroundColor: Theme.of(context).colorScheme.onSurface,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      textStyle: const TextStyle(
+        fontFamily: 'Sarabun',
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    child: Text(label),
   );
 }
-
-// Active cash-out / cash-in toggle text on the dark navy surface (the light
-// theme uses AppColors.error / successLight).
-const Color _outOnDark = Color(0xFFE57373);
-const Color _inOnDark = Color(0xFF81C784);
-
-// ── date/time helpers (long Thai date for the header) ────────────────────────
-const _thMonths = [
-  'มกราคม',
-  'กุมภาพันธ์',
-  'มีนาคม',
-  'เมษายน',
-  'พฤษภาคม',
-  'มิถุนายน',
-  'กรกฎาคม',
-  'สิงหาคม',
-  'กันยายน',
-  'ตุลาคม',
-  'พฤศจิกายน',
-  'ธันวาคม',
-];
-
-String _thaiDateLong(DateTime d) =>
-    '${d.day} ${_thMonths[d.month - 1]} ${d.year + 543}';
-
-String _hhmm(DateTime d) =>
-    '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';

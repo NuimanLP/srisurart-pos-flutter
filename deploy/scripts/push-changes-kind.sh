@@ -10,7 +10,7 @@
 #
 # Conservative by design — `code=true` (run everything) unless EVERY changed file is docs:
 #   * any `*.md`, or
-#   * anything under docs/ EXCEPT docs/Backend_design/fixtures/ (server/frontend tests read it).
+#   * anything under docs/ EXCEPT what tests read: docs/Backend_design/fixtures/ and docs/ai-form-fill/.
 # Everything else — workflows, scripts, .json/.yml anywhere — counts as code. A zero/unknown
 # BEFORE (new branch, force-push), a failing diff, or an empty file list also means code=true.
 set -uo pipefail
@@ -31,7 +31,7 @@ fi
 
 while IFS= read -r f; do
   case "$f" in
-    docs/Backend_design/fixtures/*) emit true "fixture: $f" ;;
+    docs/Backend_design/fixtures/* | docs/ai-form-fill/*) emit true "read by a test: $f" ;;
     docs/*|*.md) ;;
     *) emit true "code path: $f" ;;
   esac

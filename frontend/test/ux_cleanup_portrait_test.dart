@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:srisurart_pos/presentation/widgets/list_page.dart';
 import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
@@ -15,6 +16,8 @@ import 'package:srisurart_pos/presentation/screens/customers_screen.dart';
 import 'package:srisurart_pos/presentation/screens/mechanics_screen.dart';
 import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/screens/vehicle_search_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/app_button.dart';
+import 'package:srisurart_pos/presentation/widgets/page_controls.dart';
 
 /// Content width of a screen beside the menu rail, iPad portrait.
 const _portrait = Size(746, 1000);
@@ -51,8 +54,10 @@ Future<void> _pump(
 void main() {
   testWidgets('ลูกค้า: แก้ไข and ลบ are on screen in portrait', (tester) async {
     await _pump(tester, const CustomersScreen());
-    for (final label in ['แก้ไข', 'ลบ']) {
-      expect(find.text(label), findsNWidgets(3));
+    await tester.tap(find.byType(NameCell).first); // they are in the open row
+    await tester.pumpAndSettle();
+    for (final label in ['แก้ไข', 'ลบลูกค้า']) {
+      expect(find.text(label), findsOneWidget);
       for (final e in find.text(label).evaluate()) {
         final box = e.renderObject! as RenderBox;
         final right = box.localToGlobal(box.size.topRight(Offset.zero)).dx;
@@ -65,7 +70,7 @@ void main() {
     tester,
   ) async {
     await _pump(tester, const MechanicsScreen());
-    final phone = find.text('081-555-1111');
+    final phone = find.textContaining('081-555-1111');
     expect(phone, findsOneWidget);
     expect(tester.getSize(phone).height, lessThan(26));
   });
@@ -87,7 +92,7 @@ void main() {
           ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.byIcon(Icons.warning_amber_rounded), findsWidgets);
+    expect(find.text('เกินวงเงิน'), findsWidgets);
   });
 
   // iPad landscape, 1.25x text, both banners up and the keyboard open leaves
@@ -106,75 +111,71 @@ void main() {
     expect(find.textContaining('พบ', findRichText: true), findsOneWidget);
   });
 
-  // The category colours are dark (navy, purple …), and so is the page.
-  testWidgets('สินค้า, dark mode: category chips and buttons are readable', (
+  testWidgets('สินค้า, dark mode: the filters and the งานสต็อก menu are readable', (
     tester,
   ) async {
     await _pump(tester, const ProductsScreen(), theme: AppTheme.dark);
-    final page = AppTheme.dark.colorScheme.surface;
     double contrast(Color a, Color b) {
       final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
       return x > y ? x / y : y / x;
     }
 
-    for (final label in [
-      'เครื่องยนต์',
-      'ไฟฟ้า',
-      'น้ำมัน',
-      'เบรก',
-      'ตัวถัง',
-      'ตรวจนับสต็อก',
-      'เลือกเพื่อลบ',
-    ]) {
-      final button = find.ancestor(
-        of: find.text(label),
-        matching: find.bySubtype<OutlinedButton>(),
+    void readable(Finder button) {
+      final text = tester.widget<RichText>(
+        find.descendant(of: button, matching: find.byType(RichText)).first,
       );
-      final style = tester.widget<OutlinedButton>(button.first).style!;
-      final color = style.foregroundColor!.resolve({})!;
-      expect(contrast(color, page), greaterThan(4.5), reason: label);
-    }
-    // The filled print button has to stand out from the page, not only its label.
-    final print = tester.widget<FilledButton>(
-      find
-          .ancestor(
-            of: find.text('พิมพ์ป้าย'),
-            matching: find.bySubtype<FilledButton>(),
+      final fill = tester
+          .widgetList<Material>(
+            find.ancestor(
+              of: find.descendant(of: button, matching: find.byType(InkWell)),
+              matching: find.byType(Material),
+            ),
           )
-          .first,
-    );
-    final fill = print.style!.backgroundColor!.resolve({})!;
-    expect(contrast(fill, page), greaterThan(3));
+          .map((m) => m.color)
+          .firstWhere((c) => c != null && c.a == 1)!;
+      expect(
+        contrast(text.text.style!.color!, fill),
+        greaterThan(4.5),
+        reason: text.text.toPlainText(),
+      );
+    }
+
+    final chips = find.byType(PageChip);
+    expect(chips, findsNWidgets(5));
+    for (var i = 0; i < 5; i++) {
+      readable(chips.at(i));
+    }
+    await tester.tap(find.byKey(const Key('products-tasks')));
+    await tester.pumpAndSettle();
+    final items = find.byType(MenuItemButton);
+    expect(items, findsNWidgets(9));
+    for (var i = 0; i < 9; i++) {
+      readable(items.at(i));
+    }
   });
 
   // Last: it loads the real font, whose widths decide what fits.
   for (final scale in [1.0, 1.25]) {
-    testWidgets('สินค้า: all four tabs fit in portrait, text x$scale', (
-      tester,
-    ) async {
+    testWidgets('สินค้า: search, งานสต็อก and เพิ่มสินค้า fit in portrait, '
+        'text x$scale', (tester) async {
       final font = FontLoader('Sarabun');
       for (final weight in ['Regular', 'Bold']) {
         font.addFont(rootBundle.load('assets/fonts/Sarabun-$weight.ttf'));
       }
       await font.load();
       await _pump(tester, const ProductsScreen(), textScale: scale);
-      final search = tester.getRect(
-        find
-            .ancestor(
-              of: find.text('ค้นหาตามรุ่นรถ'),
-              matching: find.bySubtype<FilledButton>(),
-            )
-            .first,
-      );
-      for (final label in [
-        'สต็อก',
-        'คำนวณราคา',
-        'ซัพพลายเออร์',
-        'รายงานสต็อก',
-      ]) {
-        final tab = tester.getRect(find.widgetWithText(Tab, label));
-        expect(tab.right, lessThan(search.left), reason: label);
+      final search = tester.getRect(find.byType(TextField));
+      final menu = tester.getRect(find.byKey(const Key('products-tasks')));
+      final add = tester.getRect(find.widgetWithText(AppButton, 'เพิ่มสินค้า'));
+      if (scale == 1) {
+        expect(search.right, lessThan(menu.left)); // one row
+      } else {
+        expect(search.bottom, lessThan(menu.top)); // the search gets its own
       }
+      expect(menu.right, lessThan(add.left));
+      expect(menu.center.dy, moreOrLessEquals(add.center.dy, epsilon: 6));
+      expect(add.right, lessThanOrEqualTo(_portrait.width));
+      expect(search.width, greaterThan(250));
     });
   }
 }

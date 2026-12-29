@@ -28,6 +28,8 @@ import 'package:srisurart_pos/presentation/widgets/closing_report.dart';
 import 'package:srisurart_pos/presentation/widgets/qr_bill_ticklist.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
+import 'support/pdf_text.dart';
+
 const _price = 123.45;
 
 /// A product with stock to spare, at a price with satang.
@@ -377,7 +379,7 @@ void main() {
     test(
       'the page text has every line, label, amount and the totals',
       () async {
-        final text = _pdfText(
+        final text = pdfText(
           await view.buildPdf(PdfPageFormat.a4, compress: false),
         );
         for (final s in [
@@ -482,46 +484,4 @@ void main() {
       });
     }
   });
-}
-
-/// The text drawn on the page — the decoder of
-/// `purchase_order_a4_pdf_test.dart` (glyph codes through each font's
-/// ToUnicode map). Needs an uncompressed document; runs joined by a space.
-String _pdfText(List<int> bytes) {
-  final raw = String.fromCharCodes(bytes);
-  final cmaps = <String, Map<int, int>>{};
-  for (final m in RegExp(
-    r'(\d+) 0 obj(?:(?!endobj)[^])*?beginbfchar([^]*?)endbfchar',
-  ).allMatches(raw)) {
-    cmaps[m.group(1)!] = {
-      for (final p in RegExp(
-        r'<([0-9A-F]{4})> <([0-9A-F]{4})>',
-      ).allMatches(m.group(2)!))
-        int.parse(p.group(1)!, radix: 16): int.parse(p.group(2)!, radix: 16),
-    };
-  }
-  final fonts = <String, Map<int, int>>{};
-  for (final m in RegExp(
-    r'/Type/Font/Subtype/Type0/Name/(F\d+)(?:(?!endobj)[^])*?/ToUnicode (\d+) 0 R',
-  ).allMatches(raw)) {
-    fonts[m.group(1)!] = cmaps[m.group(2)!]!;
-  }
-  final out = StringBuffer();
-  Map<int, int>? font;
-  for (final m in RegExp(r'/(F\d+) [\d.]+ Tf|\[([^\]]*)\]TJ').allMatches(raw)) {
-    if (m.group(1) != null) {
-      font = fonts[m.group(1)!];
-      continue;
-    }
-    for (final h in RegExp(r'<([0-9A-Fa-f]+)>').allMatches(m.group(2)!)) {
-      final hex = h.group(1)!;
-      for (var i = 0; i + 4 <= hex.length; i += 4) {
-        out.writeCharCode(
-          font![int.parse(hex.substring(i, i + 4), radix: 16)]!,
-        );
-      }
-    }
-    out.write(' ');
-  }
-  return out.toString();
 }

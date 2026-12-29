@@ -205,6 +205,7 @@ void main() {
       e.cart.add(p);
       await settle(tester);
       await tester.enterText(checkoutSearch, p.partNo);
+      await openBillDiscount(tester);
       await tester.enterText(find.widgetWithText(TextField, '0'), '5');
       await settle(tester);
       final total = baht(p.price * 2 - 5);
@@ -217,7 +218,7 @@ void main() {
       expect(find.byType(PaymentStep), findsNothing);
       expect(bill(e), [(p.id, 2)]);
       expect(typed(tester), p.partNo);
-      expect(find.text('ชำระเงิน  $total'), findsOneWidget);
+      expect(find.text('ชำระเงิน $total'), findsOneWidget);
       expect(e.sales.inputs, isEmpty);
 
       await openPayment(tester);
@@ -241,7 +242,7 @@ void main() {
       expect(receipt.cashReceived, p.price.ceil() + 7);
       expect(receipt.change, round2(p.price.ceil() + 7 - p.price));
       expect(e.cart.state, isEmpty);
-      await tester.tap(find.text('ปิด'));
+      await tester.tap(find.text('บิลต่อไป'));
       await settle(tester);
       expect(find.byType(PaymentStep), findsNothing);
       final after = await ProductsRepository(e.db).getAll();
@@ -324,7 +325,7 @@ void main() {
           await tester.enterText(checkoutSearch, q);
           await settle(tester);
           expect(
-            find.byKey(Key('pos-card-image-${first.id}')),
+            find.byKey(Key('pos-card-${first.id}')),
             findsOneWidget,
             reason: q,
           );
@@ -346,7 +347,7 @@ void main() {
         await tester.enterText(checkoutSearch, 'NOPE-1');
         await tester.testTextInput.receiveAction(TextInputAction.search);
         await settle(tester);
-        expect(find.text('ไม่พบรหัส: NOPE-1'), findsOneWidget);
+        expect(find.textContaining('ไม่พบรหัส: NOPE-1'), findsOneWidget);
       },
     );
   });
@@ -370,7 +371,7 @@ void main() {
   ) async {
     await run(tester, (e) async {
       final [a, b, ...] = inStock(e);
-      await tester.tap(find.byKey(Key('pos-card-image-${a.id}')));
+      await tester.tap(find.byKey(Key('pos-card-${a.id}')));
       await settle(tester);
       FocusManager.instance.primaryFocus?.unfocus();
       await settle(tester);
@@ -388,6 +389,7 @@ void main() {
       e.cart.add(a);
       await settle(tester);
       // Enter in the discount box closes it: nothing has the focus.
+      await openBillDiscount(tester);
       final discount = find.widgetWithText(TextField, '0');
       await tester.enterText(discount, '5');
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -427,6 +429,7 @@ void main() {
         final a = inStock(e).firstWhere((p) => p.partNo != '8850001');
         e.cart.add(a);
         await settle(tester);
+        await openBillDiscount(tester);
         final field = find.widgetWithText(TextField, '0');
         await tester.tap(field);
         await tester.enterText(field, '3');
@@ -436,7 +439,7 @@ void main() {
         expect(bill(e), [(a.id, 1), (b.id, 1)]);
         expect(find.text('ส่วนลด'), findsOneWidget);
         expect(
-          find.text('ชำระเงิน  ${baht(a.price + b.price - 3)}'),
+          find.text('ชำระเงิน ${baht(a.price + b.price - 3)}'),
           findsOneWidget,
         );
       },
@@ -470,7 +473,7 @@ void main() {
         );
 
         await scan(tester, 'NOPE-99');
-        expect(find.text('ไม่พบรหัส: NOPE-99'), findsOneWidget);
+        expect(find.textContaining('ไม่พบรหัส: NOPE-99'), findsOneWidget);
         expect(step(tester).cashText, cash);
         expect(e.sales.inputs, isEmpty);
       });
@@ -689,7 +692,7 @@ void main() {
 
       await scan(tester, c.partNo);
       expect(find.byType(ReceiptView), findsOneWidget); // still open
-      await tester.tap(find.text('ปิด'));
+      await tester.tap(find.text('บิลต่อไป'));
       await settle(tester);
       expect(bill(e), [(b.id, 1), (c.id, 1)]);
       expect(e.sales.inputs.single.items.single.productId, a.id);
@@ -821,8 +824,8 @@ void main() {
         }
         expect(find.byType(PaymentStep), findsNothing);
         await typeKeys(tester, '${b.partNo.substring(cut)}\n', gap: scannerGap);
-        await waitFor(tester, find.text('ปิด'));
-        await tester.tap(find.text('ปิด'));
+        await waitFor(tester, find.text('บิลต่อไป'));
+        await tester.tap(find.text('บิลต่อไป'));
         await settle(tester);
         expect(bill(e), [(b.id, 1)]);
         expect(typed(tester), '');

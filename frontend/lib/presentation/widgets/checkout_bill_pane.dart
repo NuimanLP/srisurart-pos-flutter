@@ -1,5 +1,5 @@
-// CheckoutBillPane — the bill side of the sell screen: customer and mechanic,
-// the lines, and pinned under them the discount, the total and the two
+// CheckoutBillPane — the bill side of the sell screen: a navy head with who it
+// is for, the lines, and pinned under them the discount, the total and the two
 // buttons (park, pay). However long the bill is, only the lines scroll. While
 // paying the lines are read-only and the buttons go: the payment step has its
 // own. Owned by CheckoutScreen; values in, callbacks out.
@@ -7,7 +7,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../blocs/cart_cubit.dart';
@@ -26,6 +28,7 @@ class CheckoutBillPane extends StatefulWidget {
     required this.paying,
     required this.submitting,
     required this.busy,
+    this.checking = false,
     required this.customer,
     required this.onPickCustomer,
     required this.onClearCustomer,
@@ -63,6 +66,9 @@ class CheckoutBillPane extends StatefulWidget {
 
   /// A park or resume is running: the bill cannot be cleared.
   final bool busy;
+
+  /// The pay button was pressed and waits for the current prices.
+  final bool checking;
 
   final CustomerRow? customer;
   final VoidCallback onPickCustomer;
@@ -109,9 +115,18 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
   // for the discount, and must not take the field away from it.
   final _discountKey = GlobalKey();
 
+  /// ใส่ส่วนลด was pressed for this bill.
+  bool _discountOpen = false;
+
   @override
   void didUpdateWidget(CheckoutBillPane old) {
     super.didUpdateWidget(old);
+    if (widget.lines.isEmpty || widget.paying) {
+      _discountOpen = false;
+    } else if (old.discount > 0) {
+      // Cleared to type another one: the field must not go away.
+      _discountOpen = true;
+    }
     // A line added or changed (a scan, a card tap) is brought into view.
     final before = {for (final l in old.lines) l.productId: l.qty};
     final changed = widget.lines
@@ -137,7 +152,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
     final scheme = Theme.of(context).colorScheme;
     final empty = w.lines.isEmpty;
     return Material(
-      color: scheme.surfaceContainer,
+      color: scheme.surface,
       child: LayoutBuilder(
         builder: (context, box) {
           // An on-screen keyboard or whole-screen zoom leaves room for little
@@ -150,7 +165,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
           final extras = [
             if (w.notice != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
                 child: w.notice,
               ),
             if (!empty) _sums(context),
@@ -158,7 +173,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!short) ...[head, const Divider(height: 1)],
+              if (!short) head,
               Expanded(
                 child: SingleChildScrollView(
                   child: Column(
@@ -171,7 +186,8 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
                   ),
                 ),
               ),
-              const Divider(height: 1),
+              Container(height: 2, color: scheme.primary),
+              const SizedBox(height: 8),
               if (!short) ...extras,
               _total(context),
               if (!w.paying) _buttons(context),
@@ -182,118 +198,214 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
     );
   }
 
-  // ── Customer, mechanic, parked bills, more ──
+  // ── Customer, mechanic, more ──
   Widget _head(BuildContext context) {
     final w = widget;
     final customer = w.customer;
     final mechanic = w.mechanic;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+    final more = w.lines.isNotEmpty && !w.paying;
+    final addCustomer = (
+      'pick-customer',
+      'เพิ่มลูกค้า', // agent ร่าง — owner approval
+      w.onPickCustomer,
+    );
+    final addMechanic = (
+      'pick-mechanic',
+      'เพิ่มช่าง', // agent ร่าง — owner approval
+      w.onPickMechanic,
+    );
+    return Material(
+      color: Theme.of(context).brightness == Brightness.dark
+          ? AppColors.navyDeep
+          : AppColors.navy,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (customer != null)
-            _party(
-              context,
-              icon: Icons.person,
-              title: customer.nameTH,
-              detail: '${customer.phone ?? ''} · ${customer.points} แต้ม',
-              clearKey: const Key('customer-chip-clear'),
-              onClear: w.onClearCustomer,
+          Padding(
+            padding: EdgeInsets.fromLTRB(18, 11, more ? 6 : 18, 11),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
+                    children: [
+                      if (mechanic != null)
+                        _party(
+                          changeKey: 'mechanic-change',
+                          label: [
+                            'ช่าง ${mechanic.code}',
+                            ?(mechanic.shopName ?? mechanic.phone),
+                          ],
+                          name: mechanic.nameTH ?? mechanic.name,
+                          changes: [
+                            (
+                              'mechanic-other',
+                              'เลือกช่างคนอื่น', // agent ร่าง — owner approval
+                              w.onPickMechanic,
+                            ),
+                            (
+                              'mechanic-chip-clear',
+                              'เอาช่างออก', // agent ร่าง — owner approval
+                              w.onClearMechanic,
+                            ),
+                            if (customer == null) addCustomer,
+                          ],
+                        ),
+                      if (customer != null)
+                        _party(
+                          changeKey: 'customer-change',
+                          label: [
+                            'ลูกค้า',
+                            ?customer.phone,
+                            '${customer.points} แต้ม',
+                          ],
+                          name: customer.nameTH,
+                          changes: [
+                            (
+                              'customer-other',
+                              'เลือกลูกค้าคนอื่น', // agent ร่าง — owner approval
+                              w.onPickCustomer,
+                            ),
+                            (
+                              'customer-chip-clear',
+                              'เอาลูกค้าออก', // agent ร่าง — owner approval
+                              w.onClearCustomer,
+                            ),
+                            if (mechanic == null) addMechanic,
+                          ],
+                        ),
+                      if (customer == null && mechanic == null)
+                        Row(
+                          spacing: 10,
+                          children: [
+                            _pick('ลูกค้า', 'pick-customer', w.onPickCustomer),
+                            _pick('ช่าง', 'pick-mechanic', w.onPickMechanic),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+                if (more) _more(context),
+              ],
             ),
-          if (mechanic != null)
-            _party(
-              context,
-              icon: Icons.build,
-              title: '${mechanic.nameTH ?? mechanic.name} (${mechanic.code})',
-              detail: mechanic.shopName ?? mechanic.phone ?? '',
-              clearKey: const Key('mechanic-chip-clear'),
-              onClear: w.onClearMechanic,
-            ),
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
+          ),
+          // In sight, not in the menu: goods of a customer who comes back. An
+          // empty bill lists them itself.
+          if (more && w.parked.isNotEmpty)
+            InkWell(
+              key: const Key('parked-open'),
+              onTap: _openParked,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: AppColors.navyLight)),
+                ),
+                child: Row(
                   children: [
-                    if (customer == null)
-                      _pick('ลูกค้า', 'pick-customer', w.onPickCustomer),
-                    if (mechanic == null)
-                      _pick('ช่าง', 'pick-mechanic', w.onPickMechanic),
-                    // An empty bill lists them itself.
-                    if (w.parked.isNotEmpty && w.lines.isNotEmpty && !w.paying)
-                      TextButton.icon(
-                        key: const Key('parked-open'),
-                        onPressed: _openParked,
-                        icon: const Icon(Icons.pause_circle_outline, size: 20),
-                        // agent ร่าง — owner approval
-                        label: Text('พัก (${w.parked.length})'),
+                    Expanded(
+                      child: Text(
+                        'บิลที่พัก (${w.parked.length})',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.white,
+                        ),
                       ),
+                    ),
+                    const Icon(Icons.chevron_right, color: AppColors.white),
                   ],
                 ),
               ),
-              if (w.lines.isNotEmpty && !w.paying) _more(context),
-            ],
-          ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _pick(String label, String key, VoidCallback onPressed) =>
-      OutlinedButton.icon(
-        key: Key(key),
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-        ),
-        icon: const Icon(Icons.add, size: 20),
-        label: Text(label, style: const TextStyle(fontSize: 15)),
-      );
+  static const _headLine = BorderSide(color: AppColors.steelBlue, width: 1.5);
 
-  Widget _party(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String detail,
-    required Key clearKey,
-    required VoidCallback onClear,
+  Widget _pick(String label, String key, VoidCallback onPressed) => Flexible(
+    child: OutlinedButton.icon(
+      key: Key(key),
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.transparent,
+        foregroundColor: AppColors.white,
+        side: _headLine,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+      ),
+      icon: const Icon(Icons.add, size: 20),
+      label: Text(
+        label,
+        maxLines: 1,
+        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+      ),
+    ),
+  );
+
+  Widget _party({
+    required String changeKey,
+    required List<String> label,
+    required String name,
+    required List<(String key, String text, VoidCallback action)> changes,
   }) => Row(
+    spacing: 10,
     children: [
-      Icon(icon, size: 22, color: AppTones.of(context).muted),
-      const SizedBox(width: 10),
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              title,
+              label.where((s) => s.isNotEmpty).join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 16,
-                height: 1.3,
-                fontWeight: FontWeight.w600,
+                fontSize: 14,
+                height: 1.35,
+                color: AppColors.gray300,
               ),
             ),
-            if (detail.isNotEmpty)
-              Text(
-                detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.3,
-                  color: AppTones.of(context).muted,
-                ),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 19,
+                height: 1.35,
+                fontWeight: FontWeight.w700,
+                color: AppColors.white,
               ),
+            ),
           ],
         ),
       ),
-      IconButton(
-        key: clearKey,
-        icon: const Icon(Icons.close, size: 20),
-        onPressed: onClear,
+      PopupMenuButton<VoidCallback>(
+        key: Key(changeKey),
+        tooltip: '',
+        onSelected: (action) => action(),
+        itemBuilder: (_) => [
+          for (final (key, text, action) in changes)
+            PopupMenuItem(key: Key(key), value: action, child: Text(text)),
+        ],
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            border: const Border.fromBorderSide(_headLine),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: const Text(
+            'เปลี่ยน', // owner 2026-12-29 (target-sell.png)
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.white,
+            ),
+          ),
+        ),
       ),
     ],
   );
@@ -302,7 +414,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
   Widget _more(BuildContext context) => SyncStatusBuilder(
     builder: (context, _, isDegraded) => PopupMenuButton<VoidCallback>(
       key: const Key('bill-more'),
-      icon: const Icon(Icons.more_horiz),
+      icon: const Icon(Icons.more_horiz, color: AppColors.white),
       onSelected: (action) => action(),
       itemBuilder: (_) => [
         PopupMenuItem(
@@ -372,22 +484,17 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
     required VoidCallback onDelete,
   }) => ListTile(
     minTileHeight: 56,
-    contentPadding: const EdgeInsets.only(left: 16, right: 4),
-    leading: const Icon(Icons.receipt_long),
+    contentPadding: const EdgeInsets.only(left: 18, right: 4),
     title: Text(
       b.title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      style: AppType.name,
     ),
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          baht(b.total),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(width: 8),
+        Text(baht(b.total), style: AppType.amount),
         IconButton(
           tooltip: 'ลบบิลที่พัก', // owner-ratified 2026-10-12
           icon: const Icon(Icons.close, size: 20),
@@ -426,22 +533,20 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
     return Column(
       children: [
         const SizedBox(height: 40),
-        Icon(Icons.shopping_cart_outlined, size: 48, color: muted),
-        const SizedBox(height: 12),
         const Text(
           'ยังไม่มีสินค้า',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 4),
         Text(
           'สแกนหรือเลือกสินค้าด้านซ้าย',
-          style: TextStyle(fontSize: 14, color: muted),
+          style: AppType.second.copyWith(color: muted),
         ),
         const SizedBox(height: 40),
         if (w.parked.isNotEmpty) ...[
           const Divider(height: 1),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
@@ -478,14 +583,14 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
               Expanded(
                 child: Text(
                   label,
-                  style: TextStyle(fontSize: 15, color: color ?? tones.muted),
+                  style: TextStyle(fontSize: 17, color: color),
                 ),
               ),
               Text(
                 amount,
                 key: key,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 17,
                   fontWeight: FontWeight.w600,
                   color: color,
                 ),
@@ -495,13 +600,39 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
         );
     final delta = w.mechanicDelta;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (w.discount > 0) row('ยอดรวม', baht(w.subtotal)),
-          if (!w.paying)
+          if (!w.paying && (_discountOpen || w.discount > 0))
             KeyedSubtree(key: _discountKey, child: w.discountField)
+          else if (!w.paying)
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('ส่วนลด', style: TextStyle(fontSize: 17)),
+                ),
+                TextButton(
+                  key: const Key('discount-open'),
+                  onPressed: () => setState(() => _discountOpen = true),
+                  style: TextButton.styleFrom(
+                    foregroundColor:
+                        Theme.of(context).brightness == Brightness.dark
+                        ? null
+                        : AppColors.navyLight,
+                    padding: const EdgeInsets.only(left: 24),
+                    textStyle: const TextStyle(
+                      fontFamily: 'Sarabun',
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  // owner 2026-12-29 (target-sell.png)
+                  child: const Text('ใส่ส่วนลด'),
+                ),
+              ],
+            )
           else if (w.discount > 0)
             row('ส่วนลด', '-${baht(w.discount)}'),
           if (w.mechanic != null && delta.abs() > 0.01)
@@ -518,25 +649,12 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
   Widget _total(BuildContext context) {
     final pieces = widget.lines.fold<int>(0, (n, l) => n + l.qty);
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, widget.paying ? 12 : 4),
+      padding: EdgeInsets.fromLTRB(18, 0, 18, widget.paying ? 12 : 4),
       child: Row(
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'รวมทั้งสิ้น',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
-              Text(
-                // agent ร่าง — owner approval
-                '${widget.lines.length} รายการ · $pieces ชิ้น',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppTones.of(context).muted,
-                ),
-              ),
-            ],
+          Text(
+            'รวม $pieces ชิ้น', // owner 2026-12-29 (target-sell.png)
+            style: const TextStyle(fontSize: 17),
           ),
           const SizedBox(width: 12),
           // The number the clerk reads out: shrinks instead of overflowing.
@@ -548,8 +666,8 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
                 baht(widget.total),
                 key: const Key('checkout-grand-total'),
                 style: const TextStyle(
-                  fontSize: 34,
-                  height: 1.3,
+                  fontSize: 42,
+                  height: 1.2,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -566,45 +684,57 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
     final touch =
         defaultTargetPlatform == TargetPlatform.iOS ||
         defaultTargetPlatform == TargetPlatform.android;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
-    );
+    // The pay button's height on the owner's picture.
+    const height = 76.0;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
       child: Row(
         children: [
           OutlinedButton(
             onPressed: empty ? null : widget.onPark,
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size(88, 64),
+              minimumSize: const Size(104, height),
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              shape: shape,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
             ),
-            child: const Text('พักบิล', style: TextStyle(fontSize: 16)),
+            child: const Text(
+              'พักบิล',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: FilledButton(
               key: const Key('checkout-pay'),
-              onPressed: empty ? null : widget.onPay,
+              onPressed: empty || widget.checking ? null : widget.onPay,
               style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(64),
+                minimumSize: const Size.fromHeight(height),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                shape: shape,
               ),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Row(
                   children: [
+                    if (widget.checking) ...[
+                      const SizedBox.square(
+                        dimension: 22,
+                        child: CircularProgressIndicator(strokeWidth: 3),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
                     Text(
-                      'ชำระเงิน  ${baht(widget.total)}',
+                      widget.checking
+                          ? 'กำลังตรวจราคา…' // agent ร่าง — owner approval
+                          : 'ชำระเงิน ${baht(widget.total)}',
                       style: const TextStyle(
-                        fontSize: 20,
+                        fontSize: 25,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     // The shortcut, where there is a keyboard to press it on.
-                    if (!touch && !empty) ...[
+                    if (!touch && !empty && !widget.checking) ...[
                       const SizedBox(width: 10),
                       const Text('F9', style: TextStyle(fontSize: 13)),
                     ],
@@ -619,8 +749,9 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
   }
 }
 
-/// ส่วนลด: ฿ or %, the amount, and in % mode what it comes to in baht.
-class CheckoutDiscountField extends StatelessWidget {
+/// ส่วนลด: ฿ or %, the amount, and in % mode what it comes to in baht. Opened
+/// empty (ใส่ส่วนลด), it takes the focus.
+class CheckoutDiscountField extends StatefulWidget {
   const CheckoutDiscountField({
     super.key,
     required this.controller,
@@ -639,8 +770,38 @@ class CheckoutDiscountField extends StatelessWidget {
   final ValueChanged<String> onChanged;
 
   @override
+  State<CheckoutDiscountField> createState() => _CheckoutDiscountFieldState();
+}
+
+class _CheckoutDiscountFieldState extends State<CheckoutDiscountField> {
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    // Not autofocus: that gives way to a field that already has the focus,
+    // such as the search box.
+    if (widget.controller.text.isNotEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final muted = AppTones.of(context).muted;
+    final CheckoutDiscountField(
+      :controller,
+      :isPercent,
+      :discount,
+      :onMode,
+      :onChanged,
+    ) = widget;
     return Row(
       children: [
         // Wraps instead of overflowing on a phone at large text.
@@ -648,13 +809,13 @@ class CheckoutDiscountField extends StatelessWidget {
           child: Wrap(
             spacing: 8,
             children: [
-              Text('ส่วนลด', style: TextStyle(fontSize: 15, color: muted)),
+              const Text('ส่วนลด', style: TextStyle(fontSize: 17)),
               if (isPercent)
                 Text(
                   '= ${baht(discount)}',
                   key: const Key('discountPctBaht'),
                   style: const TextStyle(
-                    fontSize: 15,
+                    fontSize: 17,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -691,6 +852,7 @@ class CheckoutDiscountField extends StatelessWidget {
           width: 100,
           child: TextField(
             controller: controller,
+            focusNode: _focus,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: isPercent
                 ? percentInputFormatters

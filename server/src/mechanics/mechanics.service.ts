@@ -1,4 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
+import { AuditService, type WriteActor } from '../audit/audit.service.js';
 import { newUuid } from '../common/ids.js';
 import { currentRequestContext } from '../common/request-context.js';
 import { TenantService } from '../common/database/tenant.service.js';
@@ -60,6 +62,7 @@ export class MechanicsService {
     private readonly saleReads: SaleReadsService,
     private readonly cache: TenantCache,
     private readonly tenants: TenantService,
+    private readonly audit: AuditService,
   ) {}
 
   list(query: {
@@ -175,11 +178,11 @@ export class MechanicsService {
     return toMechanic(rows[0]);
   }
 
-  create(input: MechanicCreate): Promise<Mechanic> {
-    return this.tenants.runTx(() => this.createIn(input));
+  create(input: MechanicCreate, actor: WriteActor): Promise<Mechanic> {
+    return this.tenants.runTx(() => this.createIn(input, actor));
   }
 
-  private async createIn(input: MechanicCreate): Promise<Mechanic> {
+  private async createIn(input: MechanicCreate, actor: WriteActor): Promise<Mechanic> {
     const { tenantId, manager } = currentRequestContext();
     await manager.query(
       `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
@@ -210,15 +213,18 @@ export class MechanicsService {
         input.creditLimit,
       ],
     )) as MechanicRow[];
+    if (Number(rows[0].credit_limit) > 0) {
+      await this.auditCreditLimit(manager, tenantId, actor, rows[0].id, null, rows[0].credit_limit);
+    }
     this.cache.invalidateAfterCommit(tenantId, 'mechanics');
     return toMechanic(rows[0]);
   }
 
-  update(id: string, patch: MechanicPatch): Promise<Mechanic> {
-    return this.tenants.runTx(() => this.updateIn(id, patch));
+  update(id: string, patch: MechanicPatch, actor: WriteActor): Promise<Mechanic> {
+    return this.tenants.runTx(() => this.updateIn(id, patch, actor));
   }
 
-  private async updateIn(id: string, patch: MechanicPatch): Promise<Mechanic> {
+  private async updateIn(id: string, patch: MechanicPatch, actor: WriteActor): Promise<Mechanic> {
     const { tenantId, manager } = currentRequestContext();
     const values: unknown[] = [tenantId, id];
     const columns: Record<string, string> = {
@@ -236,24 +242,54 @@ export class MechanicsService {
       sets.push(`${columns[field]} = $${values.length}`);
     }
     sets.push('updated_at = clock_timestamp()');
-    const rows = returning<MechanicRow>(
+    // The old limit comes back from the same statement, under the lock the UPDATE takes anyway.
+    const rows = returning<MechanicRow & { old_limit: string }>(
       await manager.query(
         `UPDATE mechanics SET ${sets.join(', ')}
-          WHERE tenant_id = $1::uuid AND id = $2 AND deleted_at IS NULL
-      RETURNING ${COLUMNS}`,
+           FROM (SELECT id AS old_id, credit_limit AS old_limit
+                   FROM mechanics
+                  WHERE tenant_id = $1::uuid AND id = $2 AND deleted_at IS NULL
+                    FOR NO KEY UPDATE) old
+          WHERE tenant_id = $1::uuid AND id = old_id
+      RETURNING ${COLUMNS}, old_limit`,
         values,
       ),
     );
     if (rows.length === 0) throw mechanicNotFound();
+    const { old_limit, ...row } = rows[0];
+    if (row.credit_limit !== old_limit) {
+      await this.auditCreditLimit(manager, tenantId, actor, id, old_limit, row.credit_limit);
+    }
     this.cache.invalidateAfterCommit(tenantId, 'mechanics');
-    return toMechanic(rows[0]);
+    return toMechanic(row);
   }
 
-  delete(id: string): Promise<{ id: string; deleted: true }> {
-    return this.tenants.runTx(() => this.deleteIn(id));
+  /** A raised limit is money lent without a sale, so it is logged with the old figure. */
+  private auditCreditLimit(
+    manager: EntityManager,
+    tenantId: string,
+    actor: WriteActor,
+    id: string,
+    before: string | null,
+    after: string,
+  ): Promise<void> {
+    return this.audit.log(manager, {
+      tenantId,
+      userId: actor.userId,
+      deviceId: actor.deviceId,
+      action: 'mechanic.credit_limit',
+      entity: 'mechanic',
+      entityId: id,
+      before: before === null ? undefined : { creditLimit: before },
+      after: { creditLimit: after },
+    });
   }
 
-  private async deleteIn(id: string): Promise<{ id: string; deleted: true }> {
+  delete(id: string, actor: WriteActor): Promise<{ id: string; deleted: true }> {
+    return this.tenants.runTx(() => this.deleteIn(id, actor));
+  }
+
+  private async deleteIn(id: string, actor: WriteActor): Promise<{ id: string; deleted: true }> {
     const { tenantId, manager } = currentRequestContext();
     // Owner, 2026-10-03: a mechanic who still owes credit cannot be deleted —
     // the debt would vanish from the screen and its outstanding total. Lock the
@@ -280,6 +316,16 @@ export class MechanicsService {
         WHERE tenant_id = $1::uuid AND id = $2`,
       [tenantId, id],
     );
+    if (locked.length > 0 && locked[0].deleted_at === null) {
+      await this.audit.log(manager, {
+        tenantId,
+        userId: actor.userId,
+        deviceId: actor.deviceId,
+        action: 'mechanic.delete',
+        entity: 'mechanic',
+        entityId: id,
+      });
+    }
     this.cache.invalidateAfterCommit(tenantId, 'mechanics');
     return { id, deleted: true };
   }

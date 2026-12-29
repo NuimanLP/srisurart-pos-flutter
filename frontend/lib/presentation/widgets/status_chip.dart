@@ -1,4 +1,4 @@
-// StatusChip — a small pill for document/record statuses (open, converted,
+// StatusChip — a small square-cornered word for document/record statuses (open, converted,
 // received, voided, expired …). The screen passes the Thai label + a tone; the
 // chip applies the matching brand color. There is a convenience [StatusChip.of]
 // that maps common status keys to a tone + Thai label.
@@ -40,20 +40,13 @@ class StatusChip extends StatelessWidget {
     }
   }
 
-  Color get _color {
-    switch (tone) {
-      case StatusTone.success:
-        return AppColors.successLight;
-      case StatusTone.info:
-        return AppColors.steelBlue;
-      case StatusTone.warning:
-        return AppColors.warning;
-      case StatusTone.danger:
-        return AppColors.error;
-      case StatusTone.neutral:
-        return AppColors.gray500;
-    }
-  }
+  Color get _fill => switch (tone) {
+    StatusTone.success => AppColors.successLight.withValues(alpha: 0.14),
+    StatusTone.info => AppColors.steelBlue.withValues(alpha: 0.14),
+    StatusTone.warning => AppColors.low,
+    StatusTone.danger => AppColors.error.withValues(alpha: 0.14),
+    StatusTone.neutral => AppColors.gray500.withValues(alpha: 0.14),
+  };
 
   /// Label colour: the tone colour itself is ~3:1 as small text on its own
   /// tint, so the text takes the readable shade of the same tone.
@@ -67,7 +60,7 @@ class StatusChip extends StatelessWidget {
             ? AppColors.gray300
             : AppColors.navyLight;
       case StatusTone.warning:
-        return tones.warning;
+        return AppColors.onLow;
       case StatusTone.danger:
         // The base red is only 4.3:1 on its own light tint.
         return Theme.of(context).brightness == Brightness.dark
@@ -80,13 +73,11 @@ class StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = _color;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: c.withValues(alpha: 0.5)),
+        color: _fill,
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         label,

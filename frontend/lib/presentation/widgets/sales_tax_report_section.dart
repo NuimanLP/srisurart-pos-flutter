@@ -16,8 +16,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../core/utils/tax_identity.dart';
@@ -27,6 +27,8 @@ import '../../data/repositories/sales_repository.dart';
 import '../../data/repositories/settings_repository.dart';
 import '../../domain/reports/sales_tax_report.dart';
 import '../repositories/repository_providers.dart';
+import 'amount_row.dart';
+import 'app_button.dart';
 import 'bill_history_notice.dart';
 import 'thai_format.dart';
 
@@ -210,28 +212,28 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           'รายงานภาษีขาย (สำหรับยื่น ภ.พ.30)',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+          style: AppType.name,
         ),
-        const SizedBox(height: 4),
         Text(
           'สรุปยอดขายรายวันและใบลดหนี้ของเดือนที่เลือก แยกมูลค่าสินค้ากับภาษีมูลค่าเพิ่ม',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.secondary,
-            height: 1.5,
+          style: AppType.second.copyWith(color: AppTones.of(context).muted),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          salesTaxDisclaimer,
+          style: TextStyle(
+            color: AppTones.of(context).warning,
+            fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 12),
-        _Disclaimer(),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         BillHistoryNotice(
+          current: true,
           period: _month,
           onUpdated: () => setState(() {
             _future = _load();
@@ -248,10 +250,7 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
               child: Text(
                 thaiMonthYear(_month),
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 16,
-                ),
+                style: AppType.amount,
               ),
             ),
             IconButton(
@@ -295,28 +294,6 @@ class _SalesTaxReportSectionState extends State<SalesTaxReportSection> {
   }
 }
 
-class _Disclaimer extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: dark ? AppColors.warningBannerDark : AppColors.warningBanner,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        salesTaxDisclaimer,
-        style: TextStyle(
-          color: dark ? AppColors.warningTextOnDark : AppColors.warningText,
-          fontWeight: FontWeight.w600,
-          height: 1.5,
-        ),
-      ),
-    );
-  }
-}
-
 class _ReportBody extends StatelessWidget {
   const _ReportBody({required this.loaded, required this.onDownload});
   final _Loaded loaded;
@@ -324,19 +301,36 @@ class _ReportBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final report = loaded.report;
     final s = loaded.settings;
     final taxId = (s.taxId ?? '').trim();
     final branch = branchLabel(s.branchNo);
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.secondary,
-      height: 1.5,
-    );
+    final muted = AppType.second.copyWith(color: AppTones.of(context).muted);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(s.shopName, style: const TextStyle(fontWeight: FontWeight.w700)),
+        AmountRow(salesTaxBaseLabel, baht2(report.baseSatang / 100)),
+        AmountRow(salesTaxTaxableLabel, baht2(report.baseSatang / 100)),
+        AmountRow(
+          salesTaxVatLabel,
+          baht2(report.vatSatang / 100),
+          total: true,
+        ),
+        const SizedBox(height: 8),
+        Text(_roundingNote(report.taxRate), style: muted),
+        Text(
+          salesTaxRateNote(report.taxRate),
+          style: AppType.second.copyWith(color: AppTones.of(context).warning),
+        ),
+        const SizedBox(height: 14),
+        AppButton(
+          label: 'ดาวน์โหลด CSV',
+          icon: Icons.download,
+          big: true,
+          onPressed: onDownload,
+        ),
+        const SizedBox(height: 20),
+        Text(s.shopName, style: AppType.name),
         Text(
           taxId.isEmpty
               // agent ร่าง — owner approval
@@ -347,18 +341,11 @@ class _ReportBody extends StatelessWidget {
                   color: AppTones.of(context).danger,
                   fontWeight: FontWeight.w600,
                 )
-              : null,
+              : muted,
         ),
-        Text('สถานประกอบการ ${branch.isEmpty ? '-' : branch}'),
-        Text('อัตราภาษี ${formatRate(report.taxRate)}%'),
-        Text(
-          salesTaxRateNote(report.taxRate),
-          style: TextStyle(
-            color: AppTones.of(context).warning,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 12),
+        Text('สถานประกอบการ ${branch.isEmpty ? '-' : branch}', style: muted),
+        Text('อัตราภาษี ${formatRate(report.taxRate)}%', style: muted),
+        const SizedBox(height: 10),
         if (report.lines.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -370,21 +357,6 @@ class _ReportBody extends StatelessWidget {
           )
         else
           for (final l in report.lines) _LineTile(line: l),
-        const Divider(height: 24),
-        _Total(label: salesTaxBaseLabel, satang: report.baseSatang),
-        _Total(label: salesTaxTaxableLabel, satang: report.baseSatang),
-        _Total(label: salesTaxVatLabel, satang: report.vatSatang, strong: true),
-        const SizedBox(height: 8),
-        Text(_roundingNote(report.taxRate), style: muted),
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            onPressed: onDownload,
-            icon: const Icon(Icons.download, size: 18),
-            label: const Text('ดาวน์โหลด CSV'),
-          ),
-        ),
       ],
     );
   }
@@ -404,7 +376,7 @@ class _LineTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: theme.dividerColor)),
+        border: Border(top: BorderSide(color: theme.dividerColor)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -424,7 +396,7 @@ class _LineTile extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 baht2(line.totalSatang / 100),
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: AppType.name,
               ),
             ],
           ),
@@ -432,37 +404,8 @@ class _LineTile extends StatelessWidget {
             'มูลค่า ${baht2(line.baseSatang / 100)} · '
             'VAT ${baht2(line.vatSatang / 100)}'
             '${cn ? '' : ' · ${_remark(line)}'}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.secondary,
-              height: 1.5,
-            ),
+            style: AppType.second.copyWith(color: AppTones.of(context).muted),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Total extends StatelessWidget {
-  const _Total({required this.label, required this.satang, this.strong = false});
-  final String label;
-  final int satang;
-  final bool strong;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontWeight: strong ? FontWeight.w800 : FontWeight.w600,
-      fontSize: strong ? 16 : 14,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: Text(label, style: style)),
-          const SizedBox(width: 8),
-          Text(baht2(satang / 100), style: style),
         ],
       ),
     );

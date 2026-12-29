@@ -32,6 +32,7 @@ import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
 import 'support/fake_sync_facade.dart';
 import 'support/product_form.dart';
+import 'support/stock_tasks.dart';
 
 const _landscape = Size(1180, 820);
 const _portrait = Size(820, 1180);
@@ -134,7 +135,7 @@ Future<void> _type(WidgetTester tester, String label, String text) async {
 
 final _saveNext = find.byKey(const Key('product-save-next'));
 final _delete = find.byKey(const Key('product-delete'));
-final _search = find.widgetWithText(TextField, 'ค้นหา ชื่อ / รหัส…');
+final _search = find.widgetWithText(TextField, 'ค้นหาชื่อ รหัส รุ่นรถ');
 
 Future<ProductRow?> _byPartNo(AppDatabase db, String partNo) => (db.select(
   db.products,
@@ -177,7 +178,7 @@ class _RefusingDelete extends ProductsRepository {
 Future<void> _searchFor(WidgetTester tester, String partNo) async {
   await tester.enterText(_search, partNo);
   await _settle(tester);
-  expect(find.text('Test $partNo'), findsOneWidget);
+  expect(find.text('ทดสอบ $partNo'), findsOneWidget);
 }
 
 /// The form in the order the owner reads it (2026-11-30).
@@ -241,7 +242,7 @@ void main() {
         await _insert(db, 'MIN-OLD'); // minStock 2
         await _pump(tester, db);
         await _searchFor(tester, 'MIN-OLD');
-        await tester.tap(find.text('Test MIN-OLD'));
+        await tester.tap(find.text('ทดสอบ MIN-OLD'));
         await _settle(tester);
         expect(find.text('แก้ไขสินค้า'), findsOneWidget);
         expect(_text(tester, 'สต็อกขั้นต่ำ'), '2');
@@ -305,7 +306,7 @@ void main() {
         await _insert(db, 'ORD-EDIT');
         await _pump(tester, db);
         await _searchFor(tester, 'ORD-EDIT');
-        await tester.tap(find.text('Test ORD-EDIT'));
+        await tester.tap(find.text('ทดสอบ ORD-EDIT'));
         await _settle(tester);
         expect(find.text('แก้ไขสินค้า'), findsOneWidget);
         const order = [
@@ -354,7 +355,7 @@ void main() {
             expect(find.byType(LazyDataTable), findsOneWidget);
           }
           await _searchFor(tester, 'TAP-1');
-          await tester.tap(find.text('Test TAP-1'));
+          await tester.tap(find.text('ทดสอบ TAP-1'));
           await _settle(tester);
           expect(find.text('แก้ไขสินค้า'), findsOneWidget);
           expect(_text(tester, 'รหัสสินค้า'), p.partNo);
@@ -362,7 +363,8 @@ void main() {
         });
       });
 
-      testWidgets('$name: ปรับสต็อก and พิมพ์ป้าย do not also open แก้ไข', (
+      testWidgets('$name: ปรับสต็อก does not also open แก้ไข; พิมพ์ป้าย is in '
+          'แก้ไข', (
         tester,
       ) async {
         final db = AppDatabase(NativeDatabase.memory());
@@ -370,13 +372,7 @@ void main() {
           await _insert(db, 'TAP-BTN');
           await _pump(tester, db, screen: size);
           await _searchFor(tester, 'TAP-BTN');
-          final adjustIcon = find.byTooltip('ปรับสต็อก');
-          final adjust = adjustIcon.evaluate().isNotEmpty
-              ? adjustIcon.first
-              : find.text('ปรับสต็อก').first;
-          // The table scrolls sideways: bring the action column on screen.
-          await tester.ensureVisible(adjust);
-          await _settle(tester);
+          final adjust = find.text('ปรับสต็อก');
           await tester.tap(adjust);
           await _settle(tester);
           expect(find.widgetWithText(Dialog, 'ปรับสต็อก'), findsOneWidget);
@@ -385,11 +381,16 @@ void main() {
           await _settle(tester);
           expect(find.byType(Dialog), findsNothing);
 
-          await tester.ensureVisible(find.byTooltip('พิมพ์ป้าย'));
+          await tester.tap(find.text('ทดสอบ TAP-BTN'));
           await _settle(tester);
-          await tester.tap(find.byTooltip('พิมพ์ป้าย'));
+          await tester.tap(find.byKey(const Key('product-print-label')));
           await _settle(tester);
-          expect(find.text('แก้ไขสินค้า'), findsNothing);
+          expect(find.text('พิมพ์ป้ายราคา'), findsWidgets);
+          expect(
+            find.text('1 สินค้า × 1 ชุด = 1 ป้าย'),
+            findsOneWidget,
+            reason: 'that product only',
+          );
           await db.close();
         });
       });
@@ -401,11 +402,12 @@ void main() {
           await _insert(db, 'TAP-OFF');
           await _pump(tester, db, screen: size, status: SyncStatus.degraded);
           await _searchFor(tester, 'TAP-OFF');
-          await tester.tap(find.text('Test TAP-OFF'));
+          await tester.tap(find.text('ทดสอบ TAP-OFF'));
           await _settle(tester);
           expect(find.byType(Dialog), findsNothing);
           expect(
-            find.text(
+            find.widgetWithText(
+              SnackBar,
               'ระบบอยู่ในสถานะออฟไลน์ ไม่สามารถดำเนินการเกี่ยวกับสินค้าได้',
             ),
             findsOneWidget,
@@ -422,13 +424,7 @@ void main() {
           await _searchFor(tester, 'TAP-NODEL');
           expect(find.byTooltip('ลบ'), findsNothing);
           expect(find.byIcon(Icons.delete_outline), findsNothing);
-          // ปรับสต็อก and พิมพ์ป้าย stay.
-          expect(find.byTooltip('พิมพ์ป้าย'), findsOneWidget);
-          expect(
-            find.byTooltip('ปรับสต็อก').evaluate().length +
-                find.text('ปรับสต็อก').evaluate().length,
-            greaterThan(0),
-          );
+          expect(find.text('ปรับสต็อก'), findsOneWidget);
           await db.close();
         });
       });
@@ -440,14 +436,14 @@ void main() {
           await _insert(db, 'TAP-SEL');
           await _pump(tester, db, screen: size);
           await _searchFor(tester, 'TAP-SEL');
-          await tester.tap(find.byKey(const Key('bulk-delete-toggle')));
+          await tapStockTask(tester, find.byKey(const Key('bulk-delete-toggle')));
           await _settle(tester);
           expect(find.text('เลือกแล้ว 0 รายการ'), findsOneWidget);
-          await tester.tap(find.text('Test TAP-SEL'));
+          await tester.tap(find.text('ทดสอบ TAP-SEL'));
           await _settle(tester);
           expect(find.byType(Dialog), findsNothing);
           expect(find.text('เลือกแล้ว 1 รายการ'), findsOneWidget);
-          await tester.tap(find.text('Test TAP-SEL'));
+          await tester.tap(find.text('ทดสอบ TAP-SEL'));
           await _settle(tester);
           expect(find.text('เลือกแล้ว 0 รายการ'), findsOneWidget);
           await db.close();
@@ -459,7 +455,7 @@ void main() {
   group('ลบ in แก้ไขสินค้า', () {
     Future<void> openEdit(WidgetTester tester, String partNo) async {
       await _searchFor(tester, partNo);
-      await tester.tap(find.text('Test $partNo'));
+      await tester.tap(find.text('ทดสอบ $partNo'));
       await _settle(tester);
       expect(find.text('แก้ไขสินค้า'), findsOneWidget);
     }
@@ -502,7 +498,7 @@ void main() {
         expect(find.byType(Dialog), findsNothing);
         final left = await ProductsRepository(db).getAll();
         expect(left.any((x) => x.id == p.id), isFalse);
-        expect(find.text('Test DEL-1'), findsNothing);
+        expect(find.text('ทดสอบ DEL-1'), findsNothing);
         await db.close();
       });
     });

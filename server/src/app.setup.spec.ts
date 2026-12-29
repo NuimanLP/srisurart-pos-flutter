@@ -358,6 +358,90 @@ describe('configureApp raw bodies: product image and backup ZIP', () => {
   });
 });
 
+@Controller('ai')
+class AiProbeController {
+  @Post('product-suggestions')
+  suggest(@Req() req: Request) {
+    return Buffer.isBuffer(req.body)
+      ? { raw: req.body.length }
+      : { photos: (req.body as { photos?: string[] } | undefined)?.photos?.map((p) => p.length) ?? null };
+  }
+}
+
+const aiProbeModule = (ai?: object) => {
+  @Module({
+    controllers: [AiProbeController, BodyProbeController],
+    providers: [
+      { provide: APP_CONFIG, useValue: { corsOrigins: [], ai } },
+      { provide: JwtVerifier, useValue: new JwtVerifier({ jwtPublicKeys: [TENANT_PUB], jwtKeyId: 'key-1' } as AppConfig) },
+    ],
+  })
+  class AiProbeModule {}
+  return AiProbeModule;
+};
+
+// AI field suggestion (02 §3.2.1): one raw photo ≤ 3 MB or `{ photos: [base64] }` ≤ 8 MB, read
+// only for a verified token of an enrolled device while the feature is on.
+describe('configureApp body of the AI suggestion', () => {
+  const PATH = '/api/v1/ai/product-suggestions';
+  const signer = new JwtSigner({ jwtPrivateKey: TENANT_PRIV, jwtKeyId: 'key-1' } as AppConfig);
+  const token = (claims: Record<string, unknown> = {}) =>
+    `Bearer ${signer.sign({ aud: 'tenant', sub: 'u1', jti: 'j1', typ: 'access', tid: 't1', role: 'cashier', did: 'd1', ...claims } as never, '5m')}`;
+  const photos = (...mb: number[]) => ({ photos: mb.map((n) => 'A'.repeat(n * 1024 * 1024)) });
+  let app: INestApplication;
+  let off: INestApplication;
+  let logged = '';
+
+  beforeAll(async () => {
+    const start = async (ai?: object) => {
+      const a = (await Test.createTestingModule({ imports: [aiProbeModule(ai)] }).compile()).createNestApplication();
+      await configureApp(a, pino({ level: 'trace' }, { write: (line: string) => void (logged += line) }));
+      return a;
+    };
+    app = await start({});
+    off = await start();
+  });
+  afterAll(async () => {
+    await app.close();
+    await off.close();
+  });
+  const post = (auth?: string, target = app) => {
+    const r = request(target.getHttpServer()).post(PATH);
+    return auth ? r.set('Authorization', auth) : r;
+  };
+
+  it('reads several photos as JSON, and still one raw photo', async () => {
+    const json = await post(token()).send(photos(1, 2, 2, 2));
+    expect(json.body.data).toEqual({ photos: [1, 2, 2, 2].map((n) => n * 1024 * 1024) });
+    const raw = await post(token()).set('Content-Type', 'image/jpeg').send(Buffer.alloc(2 * 1024 * 1024));
+    expect(raw.body.data).toEqual({ raw: 2 * 1024 * 1024 });
+  });
+
+  it('refuses more than 8 MB, and JSON that is none, without logging any of it', async () => {
+    const big = await post(token()).send(photos(4, 4));
+    expect([big.status, big.body.error.code]).toEqual([413, 'PRODUCT_IMAGE_TOO_LARGE']);
+    const broken = await post(token()).set('Content-Type', 'application/json').send('{"photos":["SECRETPHOTO');
+    expect([broken.status, broken.body.error.code]).toEqual([400, 'PRODUCT_IMAGE_INVALID']);
+    expect(JSON.stringify(broken.body)).not.toContain('SECRETPHOTO');
+    expect(logged).toContain(PATH);
+    expect(logged).not.toContain('SECRETPHOTO');
+  });
+
+  it('reads nothing for anyone else, and leaves the answer to the guard instead of a 413', async () => {
+    const forged = `Bearer ${signJwt({ aud: 'tenant', sub: 'u1', role: 'owner', tid: 't1', did: 'd1' } as never, 'hs-secret')}`;
+    for (const auth of [undefined, forged, token({ did: undefined }), token({ typ: 'refresh' }), token({ aud: 'platform' })]) {
+      const res = await post(auth).send(photos(1));
+      expect([res.status, res.body.data]).toEqual([201, { photos: null }]);
+    }
+    expect((await post(token(), off).send(photos(1))).body.data).toEqual({ photos: null });
+  });
+
+  it('gives no other route the larger limit', async () => {
+    const res = await request(app.getHttpServer()).post('/api/v1/probe/body').set('Authorization', token()).send(photos(1));
+    expect(res.status).toBe(413);
+  });
+});
+
 @Controller('cors-probe')
 class CorsProbeController {
   @Get()

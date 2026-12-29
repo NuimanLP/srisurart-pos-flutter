@@ -151,7 +151,13 @@ void main() {
       expect(find.text('ดูข้อมูลที่ส่ง'), findsNWidgets(2));
       await tester.tap(find.text('ดูข้อมูลที่ส่ง').first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('"total": "500.00"'), findsOneWidget);
+      final sent = find.textContaining('"total": "500.00"');
+      expect(sent, findsOneWidget);
+      // Names in Thai are in it.
+      expect(
+        tester.widget<Text>(sent).style!.fontFamilyFallback,
+        contains('Sarabun'),
+      );
     });
 
     testWidgets('resend button calls syncFacade.resend', (tester) async {
@@ -176,7 +182,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'ส่งใหม่'));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'ส่งใหม่'));
       await tester.pumpAndSettle();
 
       expect(fakeSyncFacade.resendCalls, ['op_test_resend']);
@@ -216,7 +222,7 @@ void main() {
       expect(find.text('หมายเหตุการทิ้งรายการ *'), findsOneWidget);
 
       // Confirm with empty note -> triggers validator
-      await tester.tap(find.widgetWithText(ElevatedButton, 'ยืนยันการทิ้ง'));
+      await tester.tap(find.widgetWithText(FilledButton, 'ยืนยันการทิ้ง'));
       await tester.pumpAndSettle();
 
       expect(find.text('กรุณาระบุหมายเหตุการทิ้งรายการ'), findsOneWidget);
@@ -229,7 +235,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(ElevatedButton, 'ยืนยันการทิ้ง'));
+      await tester.tap(find.widgetWithText(FilledButton, 'ยืนยันการทิ้ง'));
       await tester.pumpAndSettle();
 
       expect(fakeSyncFacade.discardCalls.length, 1);
@@ -259,6 +265,47 @@ void main() {
     final kind = ReviewItemKind.fromString('product_created');
     expect(kind, ReviewItemKind.productCreated);
     expect(kind.labelTh, 'สินค้าใหม่ที่พนักงานเพิ่ม');
+  });
+
+  testWidgets('credit_not_deducted: bill, mechanic and money in words', (
+    tester,
+  ) async {
+    ReviewItem item(String id, String? cnNo) => ReviewItem(
+      id: id,
+      kind: ReviewItemKind.fromString('credit_not_deducted'),
+      refId: 'uuid-$id',
+      details: {
+        'mechanicId': 'uuid-m',
+        'mechanicName': 'ช่างนิด',
+        'receiptNo': 'RC-$id',
+        'saleId': 'uuid-s',
+        'cnNo': cnNo,
+        'amount': '1000.00',
+        'notDeducted': '800.00',
+      },
+      createdAt: DateTime(2026, 12, 29),
+    );
+    fakeReviewItemsRepo.items = [item('1', 'CN-1'), item('2', null)];
+    await tester.pumpWidget(
+      buildTestWidget(
+        child: const OwnerReviewScreen(),
+        syncFacade: fakeSyncFacade,
+        reviewItemsRepo: fakeReviewItemsRepo,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('รอตรวจ'));
+    await tester.pumpAndSettle();
+    expect(find.text('หักจากเครดิตช่างได้ไม่ครบ'), findsNWidgets(2));
+    expect(find.text('บิล: RC-1'), findsOneWidget);
+    expect(find.text('ใบลดหนี้: CN-1 ฿1,000.00'), findsOneWidget);
+    expect(find.text('ยกเลิกบิล: ฿1,000.00'), findsOneWidget);
+    expect(find.text('ช่าง: ช่างนิด'), findsNWidgets(2));
+    expect(
+      find.text('หักไม่ได้ ต้องคืนเงินให้ช่าง: ฿800.00'),
+      findsNWidgets(2),
+    );
+    expect(find.textContaining('uuid'), findsNothing);
   });
 
   group('OwnerReviewScreen - Tab 2 (รอตรวจ)', () {
@@ -306,7 +353,7 @@ void main() {
       expect(count.state, 2);
 
       // Tap "ตรวจแล้ว" on first item
-      await tester.tap(find.widgetWithText(ElevatedButton, 'ตรวจแล้ว').first);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'ตรวจแล้ว').first);
       await tester.pumpAndSettle();
 
       expect(fakeReviewItemsRepo.reviewedCalls, ['rev_1']);
@@ -373,7 +420,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
 
-        final rail = find.byType(NavigationRail);
+        final rail = find.byKey(const Key('app-shell-rail'));
         expect(
           find.descendant(of: rail, matching: find.text('ร้านวันนี้')),
           findsOneWidget,
