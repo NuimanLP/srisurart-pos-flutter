@@ -1,10 +1,9 @@
-// Sell-screen picture card (owner sample 2026-10-10, contract §5): picture on
-// top (placeholder without one), ⭐ and category badge on the picture, a
-// preview button that opens `_p.webp` and never adds to the cart, the
-// out-of-stock veil, and no overflow at 390 / 1280 px in light and dark.
-// Harness mirrors checkout_favorites_test.dart (API read repositories; the
-// image requests hit flutter_test's mock HttpClient, fail, and fall back to
-// the placeholder — which is what a card does on a lost picture).
+// Sell-screen product card (owner 2026-12-29, contract §5): the stock block, a
+// picture only when the product has one, a tap on it opens `_p.webp` and never
+// adds to the cart, sold out adds nothing, and no overflow at 390 / 1280 px in
+// light and dark. Harness mirrors checkout_favorites_test.dart (API read
+// repositories; without [useFakeNetworkImages] flutter_test answers every
+// picture with an error, which is what a lost picture is).
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -31,6 +30,7 @@ import 'package:srisurart_pos/presentation/widgets/checkout_cart_line.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_product_card.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 
+import 'support/fake_network_images.dart';
 import 'support/real_fonts.dart';
 
 const _tenant = '0199c3a0-1111-7abc-8def-0123456789ab';
@@ -138,10 +138,16 @@ void main() {
           longName: 'ผ้าเบรกหน้า เกรดพรีเมียม สำหรับรถกระบะ ทุกรุ่น ทุกปี ' * 3,
           (db, cart, first) async {
             final card = tester.getRect(
-              find.byKey(Key('pos-card-image-${first.id}')),
+              find.byKey(Key('pos-card-${first.id}')),
             );
-            expect(card.height, posCardImageHeight);
-            expect(find.text('สินค้าหมด'), findsWidgets);
+            expect(card.height, posCardExtent(TextScaler.noScaling));
+            expect(
+              find.descendant(
+                of: find.byKey(Key('pos-card-${first.id}')),
+                matching: find.text('หมด'),
+              ),
+              findsOneWidget,
+            );
             // Overflow would have been reported as an exception (checked by run).
           },
         );
@@ -151,18 +157,19 @@ void main() {
 
   testWidgets('the thumbnail URL is /img/<tenant>/<key>_t.webp; preview shows _p.webp and adds nothing',
       (tester) async {
+    useFakeNetworkImages();
+    addTearDown(imageCache.clear);
     await run(tester, const Size(1280, 800), (db, cart, first) async {
-      final cardImage = find.byKey(Key('pos-card-image-${first.id}'));
+      final cardImage = find.byKey(Key('pos-card-${first.id}'));
       expect(networkUrl(tester, cardImage), '$_base/img/$_tenant/${_key}_t.webp');
 
       final preview = find.byKey(Key('pos-image-preview-${first.id}'));
       final star = find.byKey(Key('fav-star-${first.id}'));
-      expect(tester.getSize(preview), const Size(48, 48));
       expect(tester.getSize(star), const Size(48, 48));
       expect(tester.getRect(star).overlaps(tester.getRect(preview)), isFalse);
       final pr = tester.getRect(preview);
-      expect(pr.width, greaterThanOrEqualTo(40));
-      expect(pr.height, greaterThanOrEqualTo(40));
+      expect(pr.width, greaterThanOrEqualTo(48));
+      expect(pr.height, greaterThanOrEqualTo(48));
       expect(tester.getRect(cardImage).contains(pr.center), isTrue);
 
       await tester.tap(preview);
@@ -193,6 +200,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
       expect(cart.state.map((l) => l.productId), [first.id]);
     });
+    stopFakeNetworkImages();
   });
 
   testWidgets('tenant id not known when the screen opens: tried again after the product load',
@@ -206,7 +214,7 @@ void main() {
         // The first answer (screen open) was "no tenant"; the one after the
         // product load had it.
         expect(repo.calls, 2);
-        final cardImage = find.byKey(Key('pos-card-image-${first.id}'));
+        final cardImage = find.byKey(Key('pos-card-${first.id}'));
         expect(networkUrl(tester, cardImage), '$_base/img/$_tenant/${_key}_t.webp');
       },
     );
@@ -217,6 +225,7 @@ void main() {
   testWidgets('card and bill line show the English name under the Thai one, and a missing price', (
     tester,
   ) async {
+    await tester.runAsync(loadRealFonts);
     ProductRow row(String id, String name, String nameTH, double price) => ProductRow(
       id: id,
       partNo: id,
@@ -236,11 +245,10 @@ void main() {
           body: Column(
             children: [
               SizedBox(
-                width: 150,
+                width: 320,
                 height: posCardExtent(TextScaler.noScaling),
                 child: CheckoutProductCard(
                   product: p,
-                  categoryColor: Colors.green,
                   qtyInCart: 0,
                   isFavorite: false,
                   thumbUrl: null,
@@ -286,31 +294,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a lost picture shows the placeholder, never an error', (tester) async {
+  testWidgets('a lost picture leaves no hole, and no error', (tester) async {
     await run(tester, const Size(1280, 800), (db, cart, first) async {
       // flutter_test's HttpClient answers every request with an error.
-      final cardImage = find.byKey(Key('pos-card-image-${first.id}'));
-      expect(find.descendant(of: cardImage, matching: placeholder), findsOneWidget);
+      final cardImage = find.byKey(Key('pos-card-${first.id}'));
+      expect(find.descendant(of: cardImage, matching: find.byType(Image)), findsOneWidget);
+      expect(find.byKey(Key('pos-image-preview-${first.id}')), findsNothing);
+      expect(find.descendant(of: cardImage, matching: placeholder), findsNothing);
     });
   });
 
-  testWidgets('no image (or the Drift build): placeholder, no request, no preview button',
+  testWidgets('no image (or the Drift build): nothing in its place, no request, no preview button',
       (tester) async {
     await run(tester, const Size(390, 844), withImage: false, (db, cart, first) async {
-      final cardImage = find.byKey(Key('pos-card-image-${first.id}'));
-      expect(find.descendant(of: cardImage, matching: placeholder), findsOneWidget);
+      final cardImage = find.byKey(Key('pos-card-${first.id}'));
+      expect(find.descendant(of: cardImage, matching: placeholder), findsNothing);
       expect(find.descendant(of: cardImage, matching: find.byType(Image)), findsNothing);
       expect(find.byKey(Key('pos-image-preview-${first.id}')), findsNothing);
     });
   });
 
-  testWidgets('sold-out picture card: star still toggles over the veil, card adds nothing',
+  testWidgets('sold-out picture card: star still toggles, card adds nothing',
       (tester) async {
     await run(tester, const Size(390, 844), soldOut: true, (db, cart, first) async {
       final star = find.byKey(Key('fav-star-${first.id}'));
       final sr = tester.getRect(star);
       expect(sr.width, greaterThanOrEqualTo(40));
-      expect(tester.getRect(find.byKey(Key('pos-card-image-${first.id}'))).contains(sr.center),
+      expect(tester.getRect(find.byKey(Key('pos-card-${first.id}'))).contains(sr.center),
           isTrue);
       await tester.tap(star);
       await tester.pumpAndSettle(const Duration(milliseconds: 100));
@@ -348,7 +358,6 @@ void main() {
                   stock: 3,
                   minStock: 0,
                 ),
-                categoryColor: Colors.blue,
                 qtyInCart: 0,
                 isFavorite: false,
                 thumbUrl: null,
@@ -368,7 +377,7 @@ void main() {
     expect(paragraph.didExceedMaxLines, isFalse);
     final card = tester.getRect(find.byType(CheckoutProductCard));
     expect(tester.getRect(text).right, lessThanOrEqualTo(card.right - 10));
-    expect(tester.getRect(text).left, card.left + 10);
+    expect(tester.getRect(text).left, greaterThan(card.left));
   });
 }
 

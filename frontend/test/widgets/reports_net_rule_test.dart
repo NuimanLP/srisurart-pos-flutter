@@ -14,6 +14,7 @@ import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/repositories/returns_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
+import 'package:srisurart_pos/data/repositories/settings_repository.dart';
 import 'package:srisurart_pos/presentation/screens/reports_screen.dart';
 
 void main() {
@@ -110,6 +111,9 @@ void main() {
           ),
           RepositoryProvider<ProductsRepository>(
             create: (_) => ProductsRepository(db),
+          ),
+          RepositoryProvider<SettingsRepository>(
+            create: (_) => SettingsRepository(db),
           ),
         ],
         child: const MaterialApp(home: ReportsScreen()),

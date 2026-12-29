@@ -18,6 +18,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:srisurart_pos/data/db/database.dart';
+import 'package:srisurart_pos/data/repositories/sales_repository.dart';
+import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/widgets/closing_report.dart';
 
@@ -64,4 +66,59 @@ void main() {
       );
     });
   }
+
+  testWidgets('a best seller with only a Thai name is listed by it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 2000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final db = AppDatabase(NativeDatabase.memory());
+    await tester.runAsync(() async {
+      await db
+          .into(db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: 'th1',
+              partNo: 'TH-1',
+              name: '',
+              nameTH: 'โช้คอัพหน้า',
+              category: 'general',
+              brand: 'X',
+              price: 150,
+              cost: 80,
+              stock: 10,
+              minStock: 0,
+            ),
+          );
+      await SalesRepository(db).saveSale(
+        const SaleInput(
+          subtotal: 150,
+          discount: 0,
+          total: 150,
+          paymentMethod: 'เงินสด',
+          items: [
+            SaleLineInput(
+              productId: 'th1',
+              partNo: 'TH-1',
+              name: '',
+              qty: 1,
+              price: 150,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        MultiRepositoryProvider(
+          providers: repositoryProviders(db),
+          child: const MaterialApp(home: Scaffold(body: ClosingReport())),
+        ),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await db.close();
+    });
+
+    expect(find.text('1. โช้คอัพหน้า'), findsOneWidget);
+  });
 }

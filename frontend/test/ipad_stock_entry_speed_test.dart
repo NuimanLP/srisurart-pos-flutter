@@ -34,6 +34,7 @@ import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/barcode_scan_button.dart';
 import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
+import 'package:srisurart_pos/presentation/widgets/stock_block.dart';
 
 import 'support/fake_sync_facade.dart';
 import 'support/product_form.dart';
@@ -436,10 +437,7 @@ void main() {
       final db = AppDatabase(NativeDatabase.memory());
       await tester.runAsync(() async {
         await _pump(tester, db);
-        final edit = find.byTooltip('แก้ไข').first;
-        await tester.ensureVisible(edit);
-        await _settle(tester);
-        await tester.tap(edit);
+        await tester.tap(find.byType(StockBlock).first);
         await _settle(tester);
         expect(find.text('แก้ไขสินค้า'), findsOneWidget);
         expect(_saveNext, findsNothing);
@@ -501,7 +499,7 @@ void main() {
   group('search with no result', () {
     Future<void> search(WidgetTester tester, String q) async {
       await tester.enterText(
-        find.widgetWithText(TextField, 'ค้นหา ชื่อ / รหัส…'),
+        find.widgetWithText(TextField, 'ค้นหาชื่อ รหัส รุ่นรถ'),
         q,
       );
       await _settle(tester);
@@ -551,10 +549,10 @@ void main() {
           final priced = await _insert(db, partNo: 'PRICED-1', price: 99);
           await _pump(tester, db, screen: size);
           final flag = find.byKey(Key('price-unset-${free.id}'));
-          final search = find.widgetWithText(TextField, 'ค้นหา ชื่อ / รหัส…');
+          final search = find.widgetWithText(TextField, 'ค้นหาชื่อ รหัส รุ่นรถ');
           await tester.enterText(search, 'PRICED-1');
           await _settle(tester);
-          expect(find.text('Test PRICED-1'), findsOneWidget);
+          expect(find.text('ทดสอบ PRICED-1'), findsOneWidget);
           expect(find.byKey(Key('price-unset-${priced.id}')), findsNothing);
           await tester.enterText(search, 'ZERO-1');
           await _settle(tester);
