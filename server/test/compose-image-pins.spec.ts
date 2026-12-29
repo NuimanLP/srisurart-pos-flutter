@@ -16,6 +16,18 @@ function extractImageLines(path: string): string[] {
     .filter((line) => line.startsWith('image:'));
 }
 
+// Bull Board only shows jobs. It must not hold the keys of the platform, the database or the logins, so its
+// environment is written out in docker-compose.yml and never `<<: *app-env`.
+it('bull-board gets exactly the variables src/bull-board.ts reads', () => {
+  const compose = readFileSync(join(__dirname, '..', 'docker-compose.yml'), 'utf8').replace(/\r/g, '');
+  const service = /^  bull-board:\n([\s\S]*?)^  \w/m.exec(compose)![1];
+  const environment = /^    environment:\n([\s\S]*?)^    \w/m.exec(service)![1];
+  const names = [...environment.matchAll(/^      ([^\s#:]+):/gm)].map((m) => m[1]);
+  expect(names.sort()).toEqual(
+    ['ALLOW_DEV_SECRETS', 'BULL_BOARD_PASSWORD', 'BULL_BOARD_USER', 'LOG_LEVEL', 'PORT', 'REDIS_QUEUE_URL'],
+  );
+});
+
 describe('compose files pin every external image to a digest (#401)', () => {
   it.each([
     ['server/docker-compose.yml', join(__dirname, '..', 'docker-compose.yml')],

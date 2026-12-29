@@ -5,6 +5,7 @@ import {
 } from '../src/db/data-source.js';
 import {
   ALL_TABLES as INITIAL_ALL_TABLES,
+  GLOBAL_TABLES,
   APP_ROLE,
   TENANT_SCOPED_TABLES as INITIAL_TENANT_SCOPED_TABLES,
 } from '../src/db/migrations/1788652800001-RowLevelSecurity.js';
@@ -328,6 +329,28 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
     await app.query('ROLLBACK');
   });
 
+  it('pos_app reads tenants and nothing more, and platform_admins not at all', async () => {
+    await app.query('BEGIN');
+    // The guard's own read, and a foreign key to `tenants` (checked as the owner), still work.
+    expect((await app.query(`SELECT status FROM tenants WHERE id = $1`, [TENANT_A])).rows).toHaveLength(1);
+    await app.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT_A]);
+    await app.query(`INSERT INTO categories (tenant_id, name, position) VALUES ($1, 'fk-check', 99)`, [TENANT_A]);
+    for (const sql of [
+      `INSERT INTO tenants (code, shop_name) VALUES ('evil', 'x')`,
+      `UPDATE tenants SET status = 'suspended'`,
+      `DELETE FROM tenants`,
+      `SELECT password_hash FROM platform_admins`,
+      `INSERT INTO platform_admins (username, password_hash, display_name) VALUES ('evil', 'x', 'x')`,
+      `UPDATE platform_admins SET password_hash = 'x'`,
+      `DELETE FROM platform_admins`,
+    ]) {
+      await app.query('SAVEPOINT denied');
+      await expect(app.query(sql), sql).rejects.toMatchObject({ code: '42501' });
+      await app.query('ROLLBACK TO SAVEPOINT denied');
+    }
+    await app.query('ROLLBACK');
+  });
+
   it('owner_review_items: an emptied app.tenant_id fails closed with 0 rows, not 22P02 (…4200)', async () => {
     await owner.query(
       `INSERT INTO owner_review_items (tenant_id, id, kind, ref_id) VALUES ($1, $2, 'date_flag', $3)`,
@@ -634,7 +657,7 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
     app = await connect(APP_URL);
   });
 
-  it(`${APP_ROLE} has DML on every table (movements, audit_log and sale_photos insert-only) and none on the migrations table`, async () => {
+  it(`${APP_ROLE} has DML on every table (movements, audit_log and sale_photos insert-only), but only reads tenants, and has none on platform_admins or the migrations table`, async () => {
     const APPEND_ONLY: readonly string[] = ['movements', 'audit_log', SALE_PHOTOS_TABLE];
     for (const t of ALL_TABLES) {
       const r = await owner.query(
@@ -642,9 +665,11 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
                 has_table_privilege($1, $2, 'UPDATE') AS u, has_table_privilege($1, $2, 'DELETE') AS d`,
         [APP_ROLE, t],
       );
-      const expected = APPEND_ONLY.includes(t)
-        ? { s: true, i: true, u: false, d: false }
-        : { s: true, i: true, u: true, d: true };
+      const expected = (GLOBAL_TABLES as readonly string[]).includes(t)
+        ? { s: t === 'tenants', i: false, u: false, d: false } // …5500
+        : APPEND_ONLY.includes(t)
+          ? { s: true, i: true, u: false, d: false }
+          : { s: true, i: true, u: true, d: true };
       expect(r.rows[0], t).toEqual(expected);
     }
     const mig = await owner.query(

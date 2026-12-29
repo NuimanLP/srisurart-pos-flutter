@@ -45,7 +45,7 @@ Build & Test · Security Scan · Package/Storage · Config & Deploy · KV Storag
 
 ## ผลที่ตามมา
 
-* `server/Dockerfile` runtime stage ไม่มี npm/npx, base pin ด้วย digest · `docker-compose.yml` คง `nginx:1.30.6-alpine` (เดิม 1.29 จนถึง 2026-10-21, #743) +
+* `server/Dockerfile` runtime stage ไม่มี npm/npx, base pin ด้วย digest · `docker-compose.yml` คง `nginx:1.30.9-alpine` (เดิม 1.29 จนถึง 2026-10-21, #743 · 1.30.6 จนถึง 2026-12-29) +
   mount conf แต่เพิ่ม volume `web` (เติมโดย one-shot `web-sync` แบบ `certgen`) · เพิ่ม service `etcd` · overlay monitoring แยกไฟล์
 * ระหว่าง scrutinize พบบั๊กเดิม: `location /platform/` ใน Nginx ไม่มีทางถูกเรียกถึงเพราะ global prefix `api/v1` — ต้องแก้เป็น `/api/v1/platform/` พร้อม allowlist (07 §9)
 * โฟลเดอร์ใหม่ `deploy/` ที่ root (Ansible, overlay, web Dockerfile) — ADR-0011 ยังใช้: repo เดียว
@@ -240,3 +240,15 @@ heartbeat Healthchecks.io (PR #596, 2026-10-04) ใช้บัญชีที�
 (gauge `pos_backup_last_success_timestamp_seconds`) · `deploy/ansible/{deploy,provision}.yml` ·
 `deploy/scripts/test/monitoring-alerting.test.sh` (CI `nginx-check`) · `07_CICD_DEPLOY.md` §10.5 (ขั้นตอนบน `mob04`) ·
 RAM monitoring 832m → 896m
+
+## Addendum 2026-12-29 — image ที่เราไม่ได้ build: scan แล้วบอกเหตุผล ไม่ใช่ซ่อน
+
+**เหตุ:** Trivy ดูแค่ image ของเราเอง · nginx 1.30.6 ที่หน้าร้านรันมีช่องโหว่ที่ตั้งค่าของเราเข้าเงื่อนไข (HTTP/2, TLS 1.3) และไม่มีด่านไหนบอก
+
+**การตัดสินใจ:**
+* job `image-scan` (`deploy/scripts/scan-images.sh`) ดูทุก image ที่ pin ใน compose ทั้งสองไฟล์ เฉพาะทางไป `main` และทุกอาทิตย์
+* **image ของเราเอง: กฎเดิม** — ไม่มี `.trivyignore` ไม่มีข้อยกเว้น แก้ที่ image
+* **image ของคนอื่น:** เราแก้ package ข้างในไม่ได้ ได้แค่รอ build ใหม่ ถ้าแดงทุกอาทิตย์จะไม่มีใครดู · จึงผ่านได้ด้วย
+  `deploy/image-findings.txt` ซึ่งทุกบรรทัดต้องมี **เหตุผลว่าทำไมมาไม่ถึงเรา** และ **วันที่ต้องกลับมาดู** · CRITICAL ระบุทีละ CVE ·
+  nginx (ตัวเดียวที่เครือข่ายเข้าถึง) ไม่มี `*`
+* วันที่ที่เลยแล้วแดงเฉพาะใน `weekly.yml` — ปฏิทินต้องไม่หยุดการปล่อยของร้าน

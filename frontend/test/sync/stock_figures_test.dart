@@ -14,6 +14,7 @@ import 'package:srisurart_pos/data/repositories/api/api_sales_repository.dart';
 import 'package:srisurart_pos/data/repositories/api_customers_repository.dart';
 import 'package:srisurart_pos/data/repositories/api_mechanics_repository.dart';
 import 'package:srisurart_pos/data/repositories/api_products_repository.dart';
+import 'package:srisurart_pos/data/repositories/api_purchase_orders_repository.dart';
 import 'package:srisurart_pos/data/repositories/returns_repository.dart';
 import 'package:srisurart_pos/data/repositories/sales_repository.dart';
 import 'package:srisurart_pos/data/services/doc_number_service.dart';
@@ -30,8 +31,10 @@ void main() {
   late ApiProductsRepository products;
   late ApiCustomersRepository customers;
   late ApiMechanicsRepository mechanics;
+  late ApiSalesRepository Function(AppDatabase) salesOf;
   late ApiSalesRepository sales;
   late ApiReturnsRepository returns;
+  late ApiPurchaseOrdersRepository orders;
   late List<http.Request> asked;
 
   /// What the network does with a request, instead of letting it through.
@@ -64,17 +67,34 @@ void main() {
       httpClient: wire,
       autoStartHealthProbe: false,
       docNumberService: numbers,
+      onPull: () => Future.wait([
+        products.syncFromServer(),
+        customers.syncFromServer(),
+        mechanics.syncFromServer(),
+      ]), // as repository_providers
     );
     products = ApiProductsRepository(db, api);
     customers = ApiCustomersRepository(db, api, syncService: sync);
     mechanics = ApiMechanicsRepository(db, api, syncService: sync);
-    sales = ApiSalesRepository(
+    salesOf = (db) => ApiSalesRepository(
       api: api, db: db, drift: SalesRepository(db), syncService: sync,
       docNumberService: numbers,
     );
+    sales = salesOf(db);
     returns = ApiReturnsRepository(
       api: api, db: db, drift: ReturnsRepository(db), syncService: sync,
       docNumberService: numbers,
+    );
+    orders = ApiPurchaseOrdersRepository(db, api);
+    await db.into(db.purchaseOrders).insert(
+      PurchaseOrdersCompanion.insert(
+        id: 'po-1', poNo: 'PO-1', supplier: 's', createdAt: DateTime(2026, 9),
+      ),
+    );
+    await db.into(db.poItems).insert(
+      PoItemsCompanion.insert(
+        poId: 'po-1', partNo: 'PN-p1', name: 'p1', qty: 5, cost: 80,
+      ),
     );
     await db.delete(db.products).go();
     await db.delete(db.customers).go();
@@ -106,8 +126,8 @@ void main() {
     db.products,
   )..where((t) => t.id.equals('p1'))).getSingle()).stock;
 
-  SaleInput bill([int qty = 1]) => SaleInput(
-    id: 'sale-1',
+  SaleInput bill([int qty = 1, String id = 'sale-1']) => SaleInput(
+    id: id,
     items: [SaleLineInput(productId: 'p1', name: 'p1', qty: qty, price: 100)],
     subtotal: 100.0 * qty,
     discount: 0,
@@ -134,7 +154,9 @@ void main() {
       await sales.saveSale(bill(3));
       net = null;
       op = (await db.select(db.outboxOps).getSingle()).opId;
-      server.setStock('p1', counted);
+      server
+        ..setStock('p1', counted)
+        ..addProduct('p2', stock: 1); // the cursor goes past p1
     }
 
     test('the sale goes through: the new count less the sale', () async {
@@ -153,7 +175,7 @@ void main() {
           net = null;
           await sync.push(); // answered with 3
           server.setStock('p1', 20); // and counted again
-          server.addProduct('p2', stock: 1); // the cursor goes past it
+          server.addProduct('p3', stock: 1); // the cursor goes past it
         }
         return server.handle(req);
       };
@@ -206,6 +228,26 @@ void main() {
       });
     }
 
+    test('its price is changed, then the sale is dropped', () async {
+      await sellOfflineThenCount(2);
+      await products.update('p1', const ProductsCompanion(price: Value(120)));
+      expect(await stock(), 7, reason: 'its own figure while the sale waits');
+      await sync.push();
+      await sync.discard(op, 'n');
+      await products.syncFromServer();
+      expect(await stock(), 2);
+    });
+
+    test("the mechanic's phone number is changed meanwhile", () async {
+      await sellOfflineThenCount(2);
+      await mechanics.updateMechanic(
+        'm1',
+        const MechanicsCompanion(phone: Value('08')),
+      );
+      final m = await db.select(db.mechanics).getSingle();
+      expect((m.phone, m.creditBalance, m.totalSales), ('08', 300, 300));
+    });
+
     test('nothing was skipped: the next pull starts where this one ended', () async {
       // Many products from one import; the one that waits did not change.
       for (var i = 2; i < 30; i++) {
@@ -225,8 +267,10 @@ void main() {
   group('an answer is older than what is here', () {
     /// Another device sells, and this one hears of it.
     Future<void> soldElsewhere() async {
-      server.setStock('p1', 4);
-      server.sellElsewhere(customer: 'c1', mechanic: 'm1');
+      server
+        ..setStock('p1', 4)
+        ..addProduct('p2', stock: 1) // the cursor goes past p1
+        ..sellElsewhere(customer: 'c1', mechanic: 'm1');
       await products.syncFromServer();
       await customers.syncFromServer();
       await mechanics.syncFromServer();
@@ -235,15 +279,24 @@ void main() {
     Future<List<Object>> figures() async {
       final c = await db.select(db.customers).getSingle();
       final m = await db.select(db.mechanics).getSingle();
-      return [await stock(), c.points, c.totalSpend, m.creditBalance, m.totalSales];
+      final p = await (db.select(
+        db.products,
+      )..where((t) => t.id.equals('p1'))).getSingle();
+      return [
+        p.stock, p.cost, p.price, c.points, c.totalSpend, m.creditBalance,
+        m.totalSales, '${c.phone} ${m.phone}',
+      ];
     }
 
     List<Object> serverFigures() {
       final c = server.customers['c1']!, m = server.mechanics['m1']!;
       double baht(Object? wire) => double.parse('$wire');
       return [
-        server.products['p1']!['stock'] as int, c['points'] as int,
+        server.products['p1']!['stock'] as int,
+        baht(server.products['p1']!['cost']),
+        baht(server.products['p1']!['price']), c['points'] as int,
         baht(c['totalSpend']), baht(m['creditBalance']), baht(m['totalSales']),
+        '${c['phone']} ${m['phone']}',
       ];
     }
 
@@ -253,17 +306,20 @@ void main() {
       items: [ReturnLineInput(productId: 'p1', name: 'p1', qty: 1, price: 100)],
     );
 
-    test('a bill sent again is answered as the first time', () async {
-      net = (req) async => req.url.path.endsWith('/settle')
-          ? http.Response('', 503)
-          : await commitThen504(req);
-      await expectLater(sales.saveSale(bill()), throwsA(anything));
-      net = null;
-      await soldElsewhere();
-      await sales.resendUnclearSale('sale-1');
-      expect(await figures(), serverFigures());
-      expect(await db.select(db.sales).get(), hasLength(1));
-    });
+    for (final page in ['the same page', 'the page after a refresh']) {
+      test('a bill sent again by $page is answered as the first time', () async {
+        net = (req) async => req.url.path.endsWith('/settle')
+            ? http.Response('', 503)
+            : await commitThen504(req);
+        await expectLater(sales.saveSale(bill()), throwsA(anything));
+        net = null;
+        await soldElsewhere();
+        if (page != 'the same page') sales = salesOf(db);
+        await sales.resendUnclearSale('sale-1');
+        expect(await figures(), serverFigures());
+        expect(await db.select(db.sales).get(), hasLength(1));
+      });
+    }
 
     test('a refund sent again is answered as the first time', () async {
       await sales.saveSale(bill(3));
@@ -293,11 +349,176 @@ void main() {
       });
     }
 
+    final others = <String, Future<Object?> Function()>{
+      'a stock adjustment': () =>
+          products.adjustStock('p1', 2, 'adjustment-in', null),
+      'a delivery': () => orders.receivePO('po-1'),
+      'a payment': () => mechanics.addCreditPayment(
+        mechanicId: 'm1', amount: 50, paymentMethod: 'เงินสด',
+      ),
+      "a customer's new phone number": () => customers.updateCustomer(
+        'c1',
+        const CustomersCompanion(phone: Value('08')),
+      ),
+    };
+    for (final MapEntry(key: what, value: run) in others.entries) {
+      test('$what sent again is answered as the first time', () async {
+        await sales.saveSale(bill(3));
+        net = commitThen504;
+        await expectLater(run(), throwsA(anything));
+        net = null;
+        await soldElsewhere();
+        await run();
+        expect(await figures(), serverFigures());
+      });
+    }
+    // The clerk reads the figure after ลองอีกครั้ง: an old one is counted again.
+    final retries = {
+      ...others,
+      'a bill': () => sales.resendUnclearSale('sale-2'),
+      'a refund': () => returns.createReturn(back),
+    };
+    for (final MapEntry(key: what, value: run) in retries.entries) {
+      /// The first press: [post] is what the network does with it.
+      Future<void> firstPress(
+        Future<http.Response> Function(http.Request) post,
+      ) async {
+        await sales.saveSale(bill(3));
+        net = (req) async => req.url.path.endsWith('/settle')
+            ? http.Response('', 503)
+            : await post(req);
+        await expectLater(
+          what == 'a bill' ? sales.saveSale(bill(1, 'sale-2')) : run(),
+          throwsA(anything),
+        );
+      }
+
+      test('$what sent again, and no pull gets through', () async {
+        await firstPress(commitThen504);
+        net = (req) async =>
+            req.method == 'GET' ? await gone(req) : server.handle(req);
+        await run();
+        expect(await figures(), serverFigures());
+      });
+
+      test('the first press of $what was lost, and a pull came since', () async {
+        await firstPress((_) async => http.Response('', 504));
+        net = null;
+        await soldElsewhere();
+        await run();
+        await pumpEventQueue(); // bill, refund: the pull is not waited for
+        if (what == 'a delivery') await products.getAll(); // the screen does
+        expect(await figures(), serverFigures());
+      });
+
+      test('$what is saved although the pull after it fails', () async {
+        await firstPress((_) async => http.Response('', 504));
+        net = null;
+        await soldElsewhere();
+        net = (req) async =>
+            req.method == 'GET' ? await gone(req) : server.handle(req);
+        await run();
+        net = null;
+        await sync.pull(); // the next one
+        expect(await figures(), serverFigures());
+      });
+    }
+
+    others.addAll({
+      'a new price': () =>
+          products.update('p1', const ProductsCompanion(price: Value(120))),
+      "a mechanic's new phone number": () => mechanics.updateMechanic(
+        'm1',
+        const MechanicsCompanion(phone: Value('08')),
+      ),
+    });
+    for (final MapEntry(key: what, value: run) in others.entries) {
+      test('a pull overtakes the answer to $what', () async {
+        await sales.saveSale(bill(3));
+        net = (req) async {
+          net = null;
+          final answer = server.handle(req);
+          await soldElsewhere();
+          return answer;
+        };
+        await run();
+        expect(await figures(), serverFigures());
+      });
+    }
+
+    final adds = <String, Future<Object?> Function()>{
+      'product': () => products.add(
+        ProductsCompanion.insert(
+          id: '', partNo: 'NEW', name: 'n', nameTH: 'n', category: 'c',
+          brand: '', price: 1, cost: 1, stock: 9, minStock: 0,
+        ),
+      ),
+      'customer': () => customers.addCustomer(
+        CustomersCompanion.insert(
+          id: '', code: '', name: 'n', nameTH: 'n', createdAt: '',
+        ),
+      ),
+      'mechanic': () => mechanics.addMechanic(
+        MechanicsCompanion.insert(id: '', code: '', name: 'n', createdAt: ''),
+      ),
+    };
+    for (final MapEntry(key: what, value: add) in adds.entries) {
+      test('a new $what, sent again after a sale', () async {
+        net = commitThen504;
+        await expectLater(add(), throwsA(anything));
+        net = null;
+        server
+          ..setStock(server.products.keys.last, 4)
+          ..sellElsewhere(
+            customer: server.customers.keys.last,
+            mechanic: server.mechanics.keys.last,
+          );
+        await products.syncFromServer();
+        await customers.syncFromServer();
+        await mechanics.syncFromServer();
+        await add();
+        expect((await db.select(db.products).get()).last.stock, 4);
+        expect((await db.select(db.customers).get()).last.points, 10);
+        expect((await db.select(db.mechanics).get()).last.creditBalance, 100);
+      });
+    }
+
+    test('a void that is sent again', () async {
+      // Sold and voided without the server, which has both; only the answer to
+      // the void is lost.
+      net = gone;
+      await sales.saveSale(bill(3));
+      await sales.voidSaleOffline('sale-1', 'x');
+      net = (req) async {
+        final answer = server.handle(req);
+        return server.bills['sale-1']?['voided'] == true
+            ? http.Response('<html>504</html>', 504)
+            : answer;
+      };
+      await sync.push();
+      net = null;
+      expect(server.bills['sale-1']!['voided'], true);
+      await soldElsewhere();
+      await sync.push();
+      expect(await db.select(db.outboxOps).get(), isEmpty);
+      await products.syncFromServer();
+      await customers.syncFromServer();
+      await mechanics.syncFromServer();
+      expect(await figures(), serverFigures());
+    });
+
     test('nothing in between: the answer is taken at once', () async {
       await sales.saveSale(bill(3));
-      expect(await figures(), [7, 30, 300.0, 300.0, 300.0]);
+      expect(await figures(), [7, 60.0, 100.0, 30, 300.0, 300.0, 300.0, 'null null']);
       await returns.createReturn(back);
-      expect(await figures(), [8, 20, 200.0, 200.0, 200.0]);
+      expect(await figures(), [8, 60.0, 100.0, 20, 200.0, 200.0, 200.0, 'null null']);
+      await products.adjustStock('p1', 2, 'adjustment-in', null);
+      await orders.receivePO('po-1');
+      await products.update('p1', const ProductsCompanion(price: Value(120)));
+      await mechanics.addCreditPayment(
+        mechanicId: 'm1', amount: 50, paymentMethod: 'เงินสด',
+      );
+      expect(await figures(), [15, 80.0, 120.0, 20, 200.0, 150.0, 200.0, 'null null']);
     });
   });
 }

@@ -20,6 +20,10 @@
   `refs/heads/main`, active, **no bypass actors**) refuses squash/rebase into `main` — so admins
   cannot push directly to `main` either. Verify: `gh api repos/NuimanLP/srisurart-pos-flutter/rules/branches/main`.
 - Base image digests are pinned and bumped by hand, never suppressed with `.trivyignore`.
+- **Images we only run (nginx, postgres, redis, etcd, monitoring) are scanned too (2026-12-29, ADR-0013 addendum):** job
+  `image-scan`, on the way to `main` and weekly. Red: bump the digest in **every** file that names the image
+  (`compose-image-pins.spec.ts` and `grep -rn '<image>:'` find them), or write one line with a reason and a review date in
+  `deploy/image-findings.txt`. Our own images have no such file. nginx: read each advisory against `nginx.conf` first.
 - **Backup before migration (2026-10-13, 30-day retention owner-ratified 2026-10-18; released in `main` `21ad935` via PR #727 — no migration pending at that deploy, so it has never dumped on `mob04`):** `deploy.yml` runs `migrate.js status` with the NEW image and, when migrations are pending
   (or the check fails), a DB-only `backup-db.sh` (`BACKUP_VOLUMES=0`, shipped to the VM with `ansible.builtin.script` because `/opt/pos/scripts`
   is stale until `provision.yml`) into `/opt/pos/backups-pre-migrate/` (sibling of `backups/`, 30 days, no offsite). A failed dump stops the deploy before
@@ -38,6 +42,7 @@
 - **`flutter test` runs on 4 runners (`frontend/tool/test_shard.sh`, 2026-12-29).** A new test file needs nothing. Job `coverage` compares the
   files the reporter says ran with the files that exist (missing or twice = red), merges the coverage by line and holds the
   ratchet. Files marked `@TestOn('browser')` run in Chrome on a fifth runner; before, CI skipped them without a word.
+  A test that hangs is named and stopped after two silent minutes (`tool/watch_tests.sh`); `--timeout` cannot stop an endless loop.
   `tool/test_shard_seconds.txt` only balances the runners; update it when one is much slower than the others.
 - **The two required checks demand `success` from every job that had to run (`deploy/scripts/ci-status.sh`, 2026-12-29);** `skipped` passes
   only for a job that `ci-plan.sh` did not plan. A new job needs its name there and in the status job's `needs`, or the check is red.
@@ -61,14 +66,21 @@
   the deploy, compose, schema or boot-config paths (filter `deploy`) and on every code push; `publish-image` needs it. 🔴 It
   destroys `/opt/pos` and all `srisurart-pos` volumes of its machine — never run it on a host or a PC with a stack.
   A new required `.env` key fails it on purpose: the live hosts lack that key too, so add it there first, then to the script.
-- **Restore (`restore-db.sh`, fixed 2026-12-29):** give it the dump and keep the run's whole set in one directory
-  (`pos_backup_<ts>.sql.gz`, `pos_images_<ts>.tar.gz`, `pos_sale_photos_<ts>.tar.gz` + `.sha256`): it restores the database, starts the
-  app and unpacks the two archives (adds files, never deletes). A pre-migrate dump has no archives; it says so.
+- **Restore (`restore-db.sh`, fixed 2026-12-29):** give it the dump, with the photo archives (`pos_images_<ts>.tar.gz`,
+  `pos_sale_photos_<ts>.tar.gz` + `.sha256`) in the same directory: it restores the database, starts the app and unpacks them (adds files,
+  never deletes). 🔴 **Photos are archived once a month** (all of them in the month's first run, only new ones after that): a dump needs
+  **every** archive from the first of its month (UTC) up to its own time. Never delete "old" photo archives by hand. A pre-migrate dump has no archives; it says so.
   Before the fix it ended with `compose start`, which fails on every deployed host (`missing dependency migrate`: the playbook runs
   migrate with `run --rm`) and left the shop down after a good restore. 🔴 Hosts keep the old copy in `/opt/pos/scripts` until
   `provision.yml` runs; with the old copy, start the app by hand: `cd /opt/pos && IMAGE_TAG=$(cat .current_sha) docker compose
   -f docker-compose.yml -f vm.override.yml up -d --no-deps api-1 api-2 api-3 worker bull-board`.
   🔴 In no backup: `/opt/pos/.env` and volume `certs-ca` (lost = a new CA and every APK rebuilt) — keep one copy of each off the host.
+- 🔴 **The Pi's data disk hid its write cache (found 2026-12-29).** The USB bridge reports no caching page, so Linux assumed
+  "write through" and sent **no flush at all**: `fsync` came back while the data was only in the disk's RAM, and a power cut could
+  lose bills the till had shown as saved. `pi-durability.sh on flush` fixes it for that one disk (by serial) — a **new or swapped
+  USB disk needs `host-setup.sh` / `on flush` again**. Never put the disk to `write back` without `check` first: a bridge that
+  fails a flush makes ext4 abort its journal. See it work: `pi-durability.sh status`, flush count above 0. `status`, `on STEP`,
+  `off STEP`: tutorial §4.0. Data checksums: `pg-checksums.sh` (new databases have them).
 - **Secret scan = gitleaks** (job `secrets` in `server.yml`, 2026-10-01): never path-gated,
   scans the commits each PR/push adds (`-v --redact`), and `server-ci-status` requires its
   `success`. Allowlists live in `.gitleaks.toml` (placeholder patterns) and
@@ -107,6 +119,14 @@
   new schema. When migrations differ from the live release, `old-code-new-schema.sh` migrates with this commit and runs the end-to-end tests
   **of `main`, with `main`'s code**. Red = do it in two releases (add now, remove later). On purpose: move `ROLLBACK_FLOOR` past the live
   release, reinstall `pos-deploy` on the hosts; the check then stands aside. On `develop` such a pull request needs an admin merge.
+- **Browser tests: job `e2e` (2026-12-29, `frontend/e2e/`, Playwright).** The web build of this commit against the real API, Postgres and
+  nginx: sale, refund, unknown barcode, stopped server, second tab, new release, late or broken answers. Runs for `main`, and when `frontend/e2e/`
+  changes. **Everything that finds something on a screen is in `app.mjs`**, by the Thai words a clerk reads: a changed label is changed
+  there. Results are read from Postgres, not from the screen. No retry; a red run leaves trace, screenshot and stack log as an artifact.
+  WebKit (the iPad's engine) reports without blocking until it has 20 clean runs in a row; then delete its `continue-on-error`.
+  On a PC: the commands of the job, with your own `E2E_WEB_DIR`; port 18443, project `e2e`.
+- **`web-shell` (`frontend/web_test/`):** `web/index.html` and `web/sw.js` alone in Chromium and WebKit, about a minute; also on `develop` when
+  one of them changes. Put a test there when it needs no Flutter, in `frontend/e2e/` when it needs the app or the server.
 - **Web size budget (2026-12-29, `frontend/tool/web_budget.mjs`):** first visit, `main.dart.js`, icon font, and every file the service worker
   precaches must exist. Raise a number in the pull request that needs it, with the reason. No budget on milliseconds: runners differ.
 - **IaC lint + web image scans (2026-10-13, released in `main` `21ad935` via PR #727):** `ci-guards` runs
@@ -185,6 +205,16 @@
   first. `pgdata`/`etcd-data`/`nginx-auth` bake their secrets in at first bootstrap only:
   changing those passwords in `.env` does not re-key an existing volume, and re-keying is
   a separate owner decision, never an improvised step.
+- **Rotating the login keys (2026-12-29, ADR-0009 addendum).** When a `JWT_PRIVATE_KEY` was seen by anyone or anything it should
+  not have been: a terminal, a log, a chat. After closing, because everybody has to log in once more; a till that is offline keeps
+  selling and logs in when it is back. Copy `deploy/scripts/rotate-jwt.py` to the host, then there, as the owner of `/opt/pos/.env`:
+  1. `python3 rotate-jwt.py /opt/pos/.env /opt/pos/.env.before`: new pair, both halves at once,
+     no key on the screen. Any `STOP` = nothing was changed.
+  2. Deploy the **running** SHA again (`deploy.yml`, Run workflow). A changed `.env` rolls it out, one api after the other.
+  3. `python3 rotate-jwt.py --running /opt/pos/.env srisurart-pos-api-{1,2,3}-1`, then log in.
+  4. Delete `/opt/pos/.env.before`: it holds the key that leaked. Put the new `.env` in the off-host copy `DEMO_ENV_FILE` is made
+     from, or the next `provision.yml` brings the leaked key back.
+  Until step 2 is done the old key still opens the shop. To look at a `.env`, never `cut` or `grep` around a key: the PEM spans lines.
 - **Dev `server/.env` needs `ALLOW_DEV_SECRETS=true`** (#410/PR #412, 2026-09-25) — without
   it the api/worker/bull-board refuse to boot on a `dev-only-*` placeholder secret or the
   public dummy JWT pair. **Never set it on a real host** — `vm.override.yml` forces it

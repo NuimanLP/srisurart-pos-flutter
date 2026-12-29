@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { PlatformAuthService } from './platform-auth.service.js';
 import { clientIp } from '../common/client-ip.js';
@@ -10,13 +10,14 @@ export class PlatformAuthController {
   @Post('token')
   @HttpCode(HttpStatus.OK)
   async login(
-    @Body() body: { username?: string; password?: string },
+    @Body() body: { username?: unknown; password?: unknown } | undefined,
     @Req() req: Request,
   ) {
-    if (!body.username || !body.password) {
-      throw new Error('Username and password are required');
+    const { username, password } = body ?? {};
+    if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
+      throw new BadRequestException('Username and password are required');
     }
     const ip = clientIp(req) ?? undefined;
-    return this.authService.login(body.username, body.password, ip);
+    return this.authService.login(username, password, ip);
   }
 }
