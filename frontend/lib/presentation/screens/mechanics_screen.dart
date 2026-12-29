@@ -323,7 +323,10 @@ class _MechanicsScreenState extends State<MechanicsScreen> {
         final lim = m.creditLimit;
         return DataRow(
           selected: m.id == selected?.id,
-          onSelectChanged: (_) => setState(() => _selectedId = m.id),
+          onSelectChanged: (_) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            setState(() => _selectedId = m.id);
+          },
           cells: [
             DataCell(
               NameCell(

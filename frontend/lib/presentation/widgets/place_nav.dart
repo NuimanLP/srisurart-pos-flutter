@@ -157,14 +157,21 @@ class PlaceNav extends StatelessWidget {
 
   /// Null where there is nothing to go to: a place of one screen, the first
   /// screen of a place without a switcher, a route outside the menu.
+  ///
+  /// Without [location] it is the page [context] is on, by the name go_router
+  /// gives the page: its path. Not GoRouterState.of(context): that loops for
+  /// ever (go_router 17.3) in a page that is first built up after it was left,
+  /// when its data comes during the way out.
   static PlaceNav? maybeOf(
     BuildContext context, {
     Key? key,
+    String? location,
     bool onNavy = false,
   }) {
     if (GoRouter.maybeOf(context) == null) return null; // screen tests
-    final location = GoRouterState.of(context).uri.path;
-    final place = navPlaces.where((p) => p.contains(location)).firstOrNull;
+    location ??= ModalRoute.settingsOf(context)?.name;
+    if (location == null) return null;
+    final place = navPlaces.where((p) => p.contains(location!)).firstOrNull;
     if (place == null) return null;
     if (!place.switcher && place.screens.first.matches(location)) return null;
     return PlaceNav(key: key, place: place, location: location, onNavy: onNavy);
