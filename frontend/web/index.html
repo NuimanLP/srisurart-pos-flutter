@@ -225,6 +225,14 @@
     </div>
   </div>
 
+  <!-- The app's program file did not arrive (retryProgramFiles below). agent ร่าง — owner approval -->
+  <div id="pwa-load-failed" class="pwa-lock-screen" role="alert">
+    <div class="pwa-lock-card">
+      <h2 class="pwa-lock-title">เปิดโปรแกรมไม่ได้ เช็คอินเทอร์เน็ตแล้วลองใหม่</h2>
+      <button class="pwa-lock-btn" onclick="window.location.reload()">ลองใหม่</button>
+    </div>
+  </div>
+
   <!-- Single-Tab Lock Screen ("เปิดอยู่แล้ว") -->
   <div id="pwa-lock-screen" class="pwa-lock-screen">
     <div class="pwa-lock-card">
@@ -361,6 +369,27 @@
       document.body.appendChild(script);
     }
 
+    // A script that fails to load (a network that changes, a server that restarts) is not asked for
+    // again by the browser or by Flutter's loader: the page stayed empty. Ask again a few times, then say
+    // so. The page never reloads by itself, and nothing stored is touched.
+    function retryProgramFiles() {
+      const pauses = [1000, 2000, 4000];
+      window.addEventListener('error', (event) => {
+        const failed = event.target;
+        if (!(failed instanceof HTMLScriptElement)) return;
+        if (!/\/(flutter_bootstrap|main(\.\w+)?\.dart)\.js$/.test(failed.src)) return;
+        if (pauses.length === 0) {
+          document.getElementById('pwa-load-failed').style.display = 'flex';
+          return;
+        }
+        setTimeout(() => {
+          const again = document.createElement('script');
+          again.src = failed.src;
+          failed.replaceWith(again);
+        }, pauses.shift());
+      }, true); // a failed load does not bubble
+    }
+
     function showAlreadyOpenScreen() {
       console.warn('[App] Single-tab lock not acquired. Aborting Flutter startup.');
       const lockScreen = document.getElementById('pwa-lock-screen');
@@ -419,6 +448,7 @@
     // Initialize Web Shell components
     initStoragePersistence();
     initServiceWorker();
+    retryProgramFiles();
     acquireSingleTabLockAndBoot();
   </script>
 </body>
