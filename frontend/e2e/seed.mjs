@@ -57,3 +57,4 @@ export function seedShop({ filler = 0 } = {}) {
 /** The bills the server has: "count|sum". */
 export const sales = (shop) => pg(`SELECT count(*), coalesce(sum(total), 0)::float FROM sales WHERE tenant_id = '${shop.tid}'`);
 export const stock = (shop, part) => Number(pg(`SELECT stock FROM products WHERE tenant_id = '${shop.tid}' AND part_no = '${part}'`));
+// probe
