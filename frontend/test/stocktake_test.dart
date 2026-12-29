@@ -542,9 +542,9 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.textContaining('ไม่สำเร็จที่ ${b.name}'), findsOneWidget);
+        expect(find.textContaining('ไม่สำเร็จที่ ${b.nameTH}'), findsOneWidget);
         expect(
-          find.text('${a.name} (${a.partNo}) → ${a.stock + 1}'),
+          find.text('${a.nameTH} (${a.partNo}) → ${a.stock + 1}'),
           findsOneWidget,
         );
         // The applied row left the list; the failed and the untried stay.

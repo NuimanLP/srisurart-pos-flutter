@@ -167,9 +167,9 @@ void main() {
     await tester.tap(find.text('RC-one'));
     await settle(tester);
     // The bill's line, with its quantity to give back.
-    expect(find.textContaining('Pad'), findsWidgets);
+    expect(find.textContaining('ผ้าเบรก'), findsWidgets);
     final line = find
-        .descendant(of: find.byType(SidePane), matching: find.text('Pad'))
+        .descendant(of: find.byType(SidePane), matching: find.text('ผ้าเบรก'))
         .evaluate()
         .single;
 
@@ -186,7 +186,7 @@ void main() {
     expect(find.text('RC-two one'), findsOneWidget);
     expect(tester.widget<TextField>(search).controller!.text, 'one');
     expect(line.mounted, isTrue); // the open bill was not built anew
-    expect(find.text('Pad').evaluate(), contains(same(line)));
+    expect(find.text('ผ้าเบรก').evaluate(), contains(same(line)));
   });
 
   testWidgets('another period, or coming back to the app, brings new bills', (

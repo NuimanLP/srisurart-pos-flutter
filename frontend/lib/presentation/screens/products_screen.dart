@@ -647,7 +647,7 @@ class _StockTabState extends State<_StockTab> {
                     children: [
                       _controls(filtered, isDegraded),
                       // Why เพิ่มสินค้า and ปรับสต็อก are grey.
-                      if (isDegraded)
+                      if (isDegraded && !_selecting)
                         const Padding(
                           padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
                           child: SizedBox(
