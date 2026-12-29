@@ -302,14 +302,22 @@ never inline in `build`.
 | `products_screen.dart` | `ProductsScreen` | `/products` (`products`) | LabelPrinter (barcode print), stock report, supplier editor, stocktake `ตรวจนับสต็อก` (`StocktakePage`, `widgets/stocktake_view.dart`; full-screen page, no route; applies through `adjustStock` only), Add-form `วางข้อมูลจาก AI` (`_AiPasteDialog`: paste-only, no clipboard read; `คัดลอกคำสั่งสำหรับ AI` writes `aiProductPrompt(categories)` to the clipboard; `core/utils/ai_product_paste.dart` reads the `#SRI-PRODUCT v1` format of `docs/ai-form-fill/instructions.md`; fills only empty text fields + an unpicked category, marks them `จาก AI — ตรวจ` until edited, a pasted part number goes through the scan dup check, CHECK = warning banner never saved, price/cost/stock never touched; Add only) |
 | `purchase_orders_screen.dart` | `PurchaseOrdersScreen` | `/purchase-orders` (`purchaseOrders`) | PO create + receive, PO A4 print (`PurchaseOrderA4View`, `widgets/purchase_order_a4.dart`; no prices on paper) |
 | `vehicle_search_screen.dart` | `VehicleSearchScreen` | `/vehicle-search` (`vehicleSearch`) | — |
-| `customers_screen.dart` | `CustomersScreen` | `/customers` (`customers`) | — |
-| `mechanics_screen.dart` | `MechanicsScreen` | `/mechanics` (`mechanics`) | credit-payment intake, credit statement A4 print (`MechanicStatementA4View`, `widgets/mechanic_statement_a4.dart`; total = `creditBalance`, allocation in `domain/reports/credit_statement.dart`) |
-| `bills_screen.dart` | `BillsScreen` | `/bills` (`bills`) | Read-only list of a day's (or the last 7 / 30 days') bills + bill detail; reprint = `showReceiptDialog(ReceiptData.copy(…))`: stored figures only, marked `สำเนา`, no sale-done banner; cash received, change, cashier and points balance are not stored, so not printed |
-| `returns_screen.dart` | `ReturnsScreen` | `/returns` (`returns`) | credit-note view, `SalePhotoStrip` in the refund detail (`widgets/sale_photo_strip.dart`) |
-| `quotes_screen.dart` | `QuotesScreen` | `/quotes` (`quotes`) | QuotesManager (list/filter/convert/edit/duplicate/CSV/purge), Quote A4 preview |
+| `customers_screen.dart` | `CustomersScreen` | `/customers` (`customers`) | The open customer: everything known, `แก้ไข`, `ลบลูกค้า` |
+| `mechanics_screen.dart` | `MechanicsScreen` | `/mechanics` (`mechanics`) | The open mechanic (ยอดค้าง, `รับชำระ`, `พิมพ์ใบแจ้งยอด`, account history, edit, delete); credit-payment intake, credit statement A4 print (`MechanicStatementA4View`, `widgets/mechanic_statement_a4.dart`; total = `creditBalance`, allocation in `domain/reports/credit_statement.dart`) |
+| `bills_screen.dart` | `BillsScreen` | `/bills` (`bills`) | Read-only list of a day's (or the last 7 / 30 days') bills + the open bill; reprint = `showReceiptDialog(ReceiptData.copy(…))`: stored figures only, marked `สำเนา`, no sale-done banner; cash received, change, cashier and points balance are not stored, so not printed |
+| `returns_screen.dart` | `ReturnsScreen` | `/returns` (`returns`) | the open bill to refund (lines, method, total and submit pinned; whole-bill void), credit-note history + view, `SalePhotoStrip` in the refund detail (`widgets/sale_photo_strip.dart`) |
+| `quotes_screen.dart` | `QuotesScreen` | `/quotes` (`quotes`) | QuotesManager (list/filter/CSV/purge; the open quote: convert/view/edit/duplicate/delete), Quote A4 preview |
 | `reports_screen.dart` | `ReportsScreen` | `/reports` (`reports`) | KPIs, top products, by-category, bill sheet (`showSaleBillSheet`: header + `SalePhotoStrip`) |
 | `settings_screen.dart` | `SettingsScreen` | `/settings` (`settings`) | BackupRestore (export/import snapshot), ExportCSV, tax id + branch fields (ทั่วไป), sales-tax report for ภ.พ.30 in the export tab (`SalesTaxReportSection`, `widgets/sales_tax_report_section.dart`; figures in `domain/reports/sales_tax_report.dart`; never prints "ใบกำกับภาษีอย่างย่อ") |
 | `cash_drawer_screen.dart` | `CashDrawerScreen` | `/cash-drawer` (`cashDrawer`) | ClosingReport popup (+ `พิมพ์รายการ โอน/QR` → `QrTickListPage`, `widgets/qr_bill_ticklist.dart`: A4 tick list of a day's โอน/QR bills, per-account totals = the closing report's split), open/close shift, cash in/out (+ cash-out category chips), `เงินสดออกไปไหน` monthly popup (`DrawerExpenseSummaryView`, `widgets/drawer_expense_summary.dart`; rules in `domain/reports/drawer_expense.dart`) |
+
+**ช่าง, ลูกค้า, บิลทั้งหมด, คืนสินค้า and ใบเสนอราคา are one kind of page** (new look, 2026-12-29):
+`ListPage` in `widgets/list_page.dart` = `PageControls`, a `FilterRow`, a `SheetTable` (lazy, 64 px
+rows, fewer columns on a narrow window) and the tapped row open in a `SidePane`: beside the table
+from 900 px, in place of the page below that (the list stays built behind it; the device's back
+button closes it). What belongs to one row is done in its `SidePane`; บิลทั้งหมด and คืนสินค้า share
+`BillTable` (`widgets/bill_table.dart`). A message over such a page goes through `listSnackBar`, so
+it does not cover the buttons of the open row.
 
 `lib/presentation/widgets/app_shell.dart` (`AppShell`) is the persistent nav
 frame (NavigationRail on wide, Drawer on narrow). Contract-owned; a screen agent
