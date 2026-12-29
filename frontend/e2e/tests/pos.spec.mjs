@@ -227,19 +227,31 @@ test.describe('the server answers late or badly', () => {
 
   test("nginx's error page is never shown to the clerk", async ({ page }) => {
     const shop = seedShop();
-    const page502 = '<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>';
-    let answered = 0;
+    const html = '<html>\r\n<head><title>502 Bad Gateway</title></head>\r\n<body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>';
+    const answered = new Set();
+    const broken = (route) => {
+      answered.add(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 502, contentType: 'text/html', body: html });
+    };
+    const notShown = async () => expect(await words(page)).not.toMatch(/<html|<\/|nginx|Bad Gateway/i);
+
     await openApp(page);
     await enrol(page, shop.posCode);
-    await page.route(/\/api\/v1\/(auth\/login|products|sales|customers|shifts)/, (route) => {
-      answered++;
-      return route.fulfill({ status: 502, contentType: 'text/html', body: page502 });
-    });
-    const never = async () => expect(await words(page)).not.toMatch(/<html|<\/|nginx|Bad Gateway/i);
+    const login = '**/api/v1/auth/token';
+    await page.route(login, broken);
     await logIn(page, shop);
-    await expect.poll(() => answered).toBeGreaterThan(0);
-    await page.waitForTimeout(3000);
-    await never();
-    await expect.poll(() => words(page), 'the login still says that it failed').toMatch(/เชื่อมต่อ/);
+    await see(page, /เชื่อมต่อ/); // said in words, and not in nginx's
+    await notShown();
+    await page.unroute(login);
+
+    await page.route(/\/api\/v1\/(?!auth\/)/, broken);
+    await button(page, 'เข้าสู่ระบบ').click();
+    await see(page, /ยังไม่มีสินค้า/);
+    for (const screen of ['/', '/products', '/customers', '/bills', '/cash-drawer']) {
+      await goTo(page, screen);
+      await page.waitForTimeout(1500);
+      await notShown();
+    }
+    expect([...answered]).toContain('/api/v1/products');
   });
 });
