@@ -73,7 +73,7 @@ class BarcodeScanButton extends StatelessWidget {
         excludeFromSemantics: true,
         child: const Icon(
           Icons.photo_camera_outlined,
-          size: 28,
+          size: 26,
           semanticLabel: scanTooltip,
         ),
       ),
