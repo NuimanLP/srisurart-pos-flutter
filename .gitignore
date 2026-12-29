@@ -69,3 +69,7 @@ app.*.map.json
 /server/*.tsbuildinfo
 /server/test/k6/k6-env.json
 /.tmp-nginx/
+
+# Stryker (server/stryker.config.mjs)
+**/.stryker-tmp/
+server/reports/
