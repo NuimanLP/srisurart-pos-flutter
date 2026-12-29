@@ -200,7 +200,7 @@ void main() {
       // so match the prefix, not the whole label.
       await openPayment(tester, PaymentMethod.credit);
 
-      // The pay button is labelled 'ชำระเงิน  ฿N' — match on the prefix so a
+      // The pay button is labelled 'ชำระเงิน ฿N' — match on the prefix so a
       // change to the amount formatting does not silently skip the tap.
       await confirmPayment(tester);
 

@@ -19,6 +19,9 @@ class SinglePull {
   Future<void>? _running;
   int? _generation;
   int? _cutShort;
+  bool _failed = false;
+  bool? _whole;
+  final _caughtUp = StreamController<void>.broadcast();
 
   /// One second; tests make it shorter.
   @visibleForTesting
@@ -38,6 +41,12 @@ class SinglePull {
   bool get cutShort =>
       _cutShort == _db.cacheGeneration && _sinceFailure.elapsed >= _notBefore;
 
+  /// Whether the last pull brought everything, to its last page.
+  bool get whole => _whole ?? false;
+
+  /// A pull brought everything after one that had not.
+  Stream<void> get caughtUp => _caughtUp.stream;
+
   /// Runs [pull], or waits for the one that is running instead. That one is good
   /// enough for a caller who wants what is on this device brought up to date; its
   /// error goes only to whoever started it.
@@ -54,12 +63,18 @@ class SinglePull {
     }
     final done = Completer<void>();
     _running = done.future;
-    _generation = _db.cacheGeneration;
+    final generation = _generation = _db.cacheGeneration;
     _cutShort = null;
+    _failed = false;
     _waited = 0;
     try {
       await pull();
     } finally {
+      if (generation == _db.cacheGeneration) {
+        final before = _whole;
+        _whole = !_failed;
+        if (whole && before == false) _caughtUp.add(null);
+      }
       if (identical(_running, done.future)) _running = null;
       done.complete();
     }
@@ -87,10 +102,12 @@ class SinglePull {
 
   /// The pull that began at [generation] ended with [error].
   void failed(int generation, Object error) {
+    if (generation != _db.cacheGeneration) return;
+    _failed = true;
     final passes = error is ApiException
         ? !isVerdict(error)
         : isTransportFailure(error) || error is TimeoutException;
-    if (!passes || generation != _db.cacheGeneration) return;
+    if (!passes) return;
     _cutShort = generation;
     _notBefore =
         second * (error is ApiException ? error.retryAfterSeconds ?? 0 : 0);

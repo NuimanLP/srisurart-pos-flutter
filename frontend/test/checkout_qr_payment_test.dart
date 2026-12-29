@@ -25,6 +25,7 @@ import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/checkout_bill_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 import 'package:srisurart_pos/presentation/widgets/qr_payment_panel.dart';
 
@@ -224,7 +225,10 @@ void main() {
       expect((jsonDecode(parked.payload) as Map)['paymentAccountId'], shopRow.id);
 
       // Resume from the empty bill's list: the same account is selected again.
-      final chip = find.byIcon(Icons.receipt_long);
+      final chip = find.descendant(
+        of: find.byType(CheckoutBillPane),
+        matching: find.byType(ListTile),
+      );
       for (var i = 0; i < 20 && chip.evaluate().isEmpty; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
         await tester.pumpAndSettle();

@@ -17,20 +17,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/parked_repository.dart';
+import 'package:srisurart_pos/data/repositories/products_repository.dart';
 import 'package:srisurart_pos/data/sync/sync_facade.dart';
 import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/presentation/blocs/cart_cubit.dart';
 import 'package:srisurart_pos/presentation/blocs/pending_quote_cubit.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/checkout_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/page_controls.dart';
 import 'package:srisurart_pos/presentation/widgets/checkout_bill_pane.dart';
+import 'package:srisurart_pos/presentation/widgets/checkout_product_pane.dart';
 import 'package:srisurart_pos/presentation/widgets/low_stock_alert.dart';
 import 'package:srisurart_pos/presentation/widgets/payment_step.dart';
 
 import 'pull_sync_test.dart' show InMemoryTokenStorage;
 import 'support/checkout_actions.dart';
+import 'support/real_fonts.dart';
 
 const _t0 = '2026-09-20T10:00:00.000Z';
+const perPage = 200;
 
 Map<String, dynamic> _wire(
   int i, {
@@ -55,7 +60,8 @@ Map<String, dynamic> _wire(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
+  setUpAll(() async {
+    await loadRealFonts(); // how many chips fit the row
     SharedPreferences.setMockInitialValues({});
     GoogleFonts.config.allowRuntimeFetching = false;
     lowStockShownThisSession = true;
@@ -71,6 +77,9 @@ void main() {
   late List<String> asked;
 
   late ValueNotifier<bool> onSellScreen;
+
+  /// Set: the products are refused with this status from this page on.
+  ({int page, int status})? refuseProducts;
 
   /// Set: the mechanics wait for this one as well.
   Completer<void>? mechanicsAnswer;
@@ -96,6 +105,7 @@ void main() {
     server = {};
     asked = [];
     mechanicsAnswer = null;
+    refuseProducts = null;
     onSellScreen = ValueNotifier(true);
     final client = ApiClient(
       readTimeout: timeout,
@@ -106,11 +116,23 @@ void main() {
         asked.add(list);
         await answer.future;
         if (list == 'mechanics') await mechanicsAnswer?.future;
-        final rows = req.url.queryParameters['afterId'] == null
-            ? server[list] ?? const []
-            : const <Map<String, dynamic>>[];
+        final all = server[list] ?? const <Map<String, dynamic>>[];
+        final after = req.url.queryParameters['afterId'];
+        final from = all.indexWhere((r) => r['id'] == after) + 1;
+        final refuse = refuseProducts;
+        if (list == 'products' &&
+            refuse != null &&
+            from >= refuse.page * perPage) {
+          return http.Response(
+            '{}',
+            refuse.status,
+            headers: {'retry-after': '30'},
+          );
+        }
+        final rows = all.skip(from).take(perPage).toList();
         return http.Response(
           jsonEncode({
+            'status': 'success',
             'data': list == 'settings'
                 ? {'shopName': 'ร้านจากเซิร์ฟเวอร์'}
                 : rows,
@@ -215,7 +237,7 @@ void main() {
       await wait(tester);
       expect(asked, contains('products'));
       expect(find.text('PN-0'), findsOneWidget);
-      expect(find.widgetWithText(ChoiceChip, 'เบรก'), findsOneWidget);
+      expect(find.widgetWithText(PageChip, 'เบรก'), findsOneWidget);
     });
   });
 
@@ -501,7 +523,9 @@ void main() {
       }
 
       Future<void> clear() async {
-        await tester.tap(find.byKey(const Key('mechanic-chip-clear')));
+        await tester.tap(find.byKey(const Key('mechanic-change')));
+      await wait(tester);
+      await tester.tap(find.byKey(const Key('mechanic-chip-clear')));
         await wait(tester);
       }
 
@@ -521,6 +545,8 @@ void main() {
       await tester.tap(find.byKey(const Key('pick-mechanic')));
       await wait(tester);
       await tester.tap(find.widgetWithText(ListTile, 'ช่างชัย'));
+      await wait(tester);
+      await tester.tap(find.byKey(const Key('mechanic-change')));
       await wait(tester);
       await tester.tap(find.byKey(const Key('mechanic-chip-clear')));
       await wait(tester);
@@ -987,6 +1013,111 @@ void main() {
       expect(cart.state, isEmpty);
       expect(notice, findsNothing);
       expect(paying, findsNothing);
+    });
+  });
+
+  group('the first load of the products failed', () {
+    // As the next good probe does it (repository_providers.dart).
+    Future<void> tryAgain(WidgetTester tester) async {
+      final screen = tester.element(find.byType(CheckoutScreen));
+      unawaited(screen.read<ProductsRepository>().getAll());
+      await wait(tester);
+    }
+
+    testWidgets('a part put on the bill while it is tried again takes the price '
+        'of the server, and that is said', (tester) async {
+      await run(tester, () async {
+        refuseProducts = (page: 0, status: 503);
+        answer.complete();
+        await wait(tester);
+        await scan(tester, 'PN-3'); // before the second try
+        answer = Completer(); // it is asked, and takes its time
+        refuseProducts = null;
+        await tryAgain(tester);
+        await scan(tester, 'PN-4');
+        expect(bill(), [('PN-3', 1, 10), ('PN-4', 1, 10)]);
+        await answerWith(tester, [
+          _wire(3, price: '12.00'),
+          _wire(4, price: '15.00'),
+        ]);
+        expect(bill(), [('PN-3', 1, 12), ('PN-4', 1, 15)]);
+        expect(said('฿12'), findsOneWidget);
+        expect(said('฿15'), findsOneWidget);
+        await scan(tester, 'PN-5');
+        expect(cart.state.last.unchecked, isFalse);
+      });
+    });
+
+    testWidgets('it stays failed: the bill can be paid, and keeps its mark', (
+      tester,
+    ) async {
+      await run(tester, () async {
+        refuseProducts = (page: 0, status: 503);
+        answer.complete();
+        await wait(tester);
+        await scan(tester, 'PN-3');
+        await pay(tester);
+        expect(paying, findsOneWidget);
+        expect(notice, findsNothing);
+        expect(cart.state.single.unchecked, isTrue);
+      });
+    });
+
+    testWidgets('a parked bill recalled without the server keeps its mark', (
+      tester,
+    ) async {
+      await run(tester, () async {
+        refuseProducts = (page: 0, status: 503);
+        answer.complete();
+        await wait(tester);
+        await scan(tester, 'PN-3');
+        final pane = find.byType(CheckoutBillPane);
+        tester.widget<CheckoutBillPane>(pane).onPark();
+        await wait(tester);
+        expect(bill(), isEmpty);
+        final row = (await ParkedRepository(db).getParked()).single;
+        tester.widget<CheckoutBillPane>(pane).onResume(row);
+        await wait(tester);
+        expect(bill(), [('PN-3', 1, 10)]);
+        refuseProducts = null;
+        server['products'] = [_wire(3, price: '12.00')];
+        await tryAgain(tester);
+        expect(bill(), [('PN-3', 1, 12)]);
+      });
+    });
+
+    testWidgets('it ended short and went on later: the open screen has the '
+        'parts that came then', (tester) async {
+      await run(tester, local: 0, () async {
+        server['products'] = [for (var i = 0; i < 450; i++) _wire(i)];
+        refuseProducts = (page: 1, status: 429);
+        answer.complete();
+        await wait(tester);
+        await tester.enterText(checkoutSearch, 'PN-444');
+        await wait(tester);
+        expect(find.text('ไม่พบสินค้า'), findsOneWidget);
+        refuseProducts = null;
+        await tryAgain(tester);
+        expect(find.text('ไม่พบสินค้า'), findsNothing);
+        expect(find.text('PN-444'), findsWidgets);
+      });
+    });
+  });
+
+  testWidgets('opening it asks once for the categories, however many', (
+    tester,
+  ) async {
+    await run(tester, () async {
+      server['categories'] = [
+        for (var i = 0; i < 12; i++) {'id': 'k$i', 'name': 'หมวด $i'},
+      ];
+      answer.complete();
+      await wait(tester);
+      final pane = tester.widget<CheckoutProductPane>(
+        find.byType(CheckoutProductPane),
+      );
+      expect(pane.categories, contains('หมวด 11'));
+      expect(asked.where((a) => a == 'categories'), hasLength(1));
     });
   });
 

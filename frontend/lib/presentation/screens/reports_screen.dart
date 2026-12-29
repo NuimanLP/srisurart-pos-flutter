@@ -1,6 +1,7 @@
 // ReportsScreen — Sales Dashboard. Port of pos/ReportsScreen.jsx.
 //
-// KPIs: net revenue = counted sales in range MINUS credit notes (returns) in
+// The two biggest numbers are net revenue and estimated gross profit (the
+// closing report's figure, with its cost warnings). Net revenue = counted sales in range MINUS credit notes (returns) in
 // range — the closing report's rule (`domain/reports/net_sales.dart`): a
 // manual void is dropped, an auto-void stays and its credit note subtracts.
 // Bills, avg/bill (net ÷ bills, like the server's avgTicket), items and top
@@ -8,32 +9,34 @@
 // sales, low-stock alert — with a today/7-day/month/all range
 // selector. Data pulled through salesRepoProvider.getSales +
 // returnsRepoProvider.getReturns (bounded to the selected range at the query,
-// #417) + productsRepoProvider.getAll. Category bar colors come from
-// ProductsRepository.catColor.
+// #417) + productsRepoProvider.getAll.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/theme/app_breakpoints.dart';
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../core/utils/dates.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
 import '../../data/repositories/returns_repository.dart';
 import '../../data/repositories/sales_repository.dart';
+import '../../data/repositories/settings_repository.dart';
 import '../../domain/models/aggregates.dart';
-import '../repositories/repository_providers.dart';
 import '../../domain/reports/net_sales.dart'
-    show NetSales, ReturnLite, TopItem, toReportLites;
+    show NetSales, ReturnLite, toReportLites;
+import '../repositories/repository_providers.dart';
 import '../widgets/app_button.dart';
+import '../widgets/app_card.dart';
 import '../widgets/bill_history_notice.dart';
+import '../widgets/closing_report.dart' show costDisclosureLines;
 import '../widgets/empty_state.dart';
 import '../widgets/loading_view.dart';
-import '../widgets/money_text.dart';
+import '../widgets/page_controls.dart';
 import '../widgets/sale_photo_strip.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/stock_block.dart';
 import '../widgets/thai_format.dart';
 
 enum ReportRange { today, week, month, all }
@@ -114,13 +117,18 @@ Map<String, double> revenueByCategory(
 class _ReportsData {
   final List<SaleWithItems> sales;
   final List<ReturnWithItems> returns;
+
+  /// Bills outside the range that [returns] refer to: their lines hold the
+  /// cost at sale.
+  final List<SaleWithItems> originalSales;
   final List<ProductRow> products;
-  final Map<String, String> catColors; // category name → hex color
+  final double taxRate;
   const _ReportsData({
     required this.sales,
     required this.returns,
+    required this.originalSales,
     required this.products,
-    required this.catColors,
+    required this.taxRate,
   });
 }
 
@@ -147,6 +155,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final salesRepo = context.read<SalesRepository>();
     final returnsRepo = context.read<ReturnsRepository>();
     final productsRepo = context.read<ProductsRepository>();
+    final settingsRepo = context.read<SettingsRepository>();
 
     final bounds = reportRangeBounds(range, DateTime.now());
     final sales = await salesRepo.getSales(from: bounds.from, to: bounds.to);
@@ -154,25 +163,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
       from: bounds.from,
       to: bounds.to,
     );
-    final products = await productsRepo.getAll();
-
-    // Pre-resolve a color per distinct category we will plot (catColor is async).
-    final cats = <String>{};
-    for (final p in products) {
-      final c = p.category.isNotEmpty ? p.category : (p.zone ?? 'อื่นๆ');
-      cats.add(c);
-    }
-    cats.add('อื่นๆ');
-    final catColors = <String, String>{};
-    for (final c in cats) {
-      catColors[c] = await productsRepo.catColor(c);
-    }
-
+    final inRange = {for (final s in sales) s.sale.id};
     return _ReportsData(
       sales: sales,
       returns: returns,
-      products: products,
-      catColors: catColors,
+      originalSales: await salesRepo.getSalesByIds(
+        returns.map((r) => r.ret.saleId).where((id) => !inRange.contains(id)),
+      ),
+      products: await productsRepo.getAll(),
+      taxRate: (await settingsRepo.getSettings()).taxRate,
     );
   }
 
@@ -184,12 +183,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _RangeBar(
-            range: _range,
-            onChanged: (r) => setState(() {
-              _range = r;
-              _dataFuture = _loadData(r);
-            }),
+          PageControls(
+            actions: [
+              for (final (range, label) in _ranges)
+                PageChip(
+                  selected: range == _range,
+                  onTap: () => setState(() {
+                    _range = range;
+                    _dataFuture = _loadData(range);
+                  }),
+                  child: Text(label),
+                ),
+            ],
           ),
           BillHistoryNotice(
             period: _range,
@@ -217,7 +222,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                   );
                 }
-                return _ReportsView(data: snap.data!);
+                return _ReportsView(data: snap.data!, range: _range);
               },
             ),
           ),
@@ -227,14 +232,34 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 }
 
+const _ranges = [
+  (ReportRange.today, 'วันนี้'),
+  (ReportRange.week, '7 วัน'),
+  (ReportRange.month, 'เดือนนี้'),
+  (ReportRange.all, 'ทั้งหมด'),
+];
+
+/// The dates the selected range covers, from the same [reportRangeBounds]
+/// the query uses — display only. Numeric (`thaiDateSlash`): it needs no
+/// intl locale data, so the page renders even before any is loaded.
+String _periodLabel(ReportRange range, DateTime now) {
+  final b = reportRangeBounds(range, now);
+  return switch (range) {
+    ReportRange.today => thaiDateSlash(b.from!),
+    // owner-ratified 2026-10-12
+    ReportRange.week => '${thaiDateSlash(b.from!)} – วันนี้',
+    ReportRange.month =>
+      '${thaiDateSlash(b.from!)} – '
+          '${thaiDateSlash(b.to!.subtract(const Duration(days: 1)))}',
+    // owner-ratified 2026-10-12
+    ReportRange.all => 'ทุกรายการที่บันทึกไว้',
+  };
+}
+
 class _ReportsView extends StatelessWidget {
   final _ReportsData data;
-  const _ReportsView({required this.data});
-
-  Color _hex(String h) {
-    final v = h.replaceFirst('#', '');
-    return Color(int.parse('FF$v', radix: 16));
-  }
+  final ReportRange range;
+  const _ReportsView({required this.data, required this.range});
 
   @override
   Widget build(BuildContext context) {
@@ -244,1129 +269,182 @@ class _ReportsView extends StatelessWidget {
       sales: data.sales,
       returns: data.returns,
       products: data.products,
+      originalSales: data.originalSales,
     );
     // The closing report's rule ([NetSales]): manual voids dropped, auto-voids
-    // kept with their credit notes subtracted. No profit shown here, so no
-    // tax rate.
-    final net = NetSales.of(lites.sales, lites.returns);
+    // kept with their credit notes subtracted.
+    final net = NetSales.of(lites.sales, lites.returns, data.taxRate);
     final countedIds = {for (final s in net.counted) s.id};
     final counted = data.sales
         .where((s) => countedIds.contains(s.sale.id))
         .toList();
 
-    final totalRevenue = counted.fold<double>(0, (s, t) => s + t.sale.total);
-    final totalRefunds = data.returns.fold<double>(
-      0,
-      (s, r) => s + r.ret.refundTotal,
-    );
-    final netRevenue = net.netRevenue;
-    final totalTransactions = net.billCount;
-    final avgTicket = net.avgPerBill.round();
-    final totalItems = net.netItems;
-
     // Top products by net qty sold (keyed by partNo, like the JS).
-    final topList = ([
+    final top = ([
       ...net.topItems,
     ]..sort((a, b) => b.qty - a.qty)).take(8).toList();
+    // Bills store the English name; the shop reads the Thai one.
+    final thaiName = {
+      for (final p in data.products)
+        if (p.nameTH.isNotEmpty) p.partNo: p.nameTH,
+    };
 
     // Recent transactions (getSales is newest-first) — every bill, voids too.
     final recent = data.sales.take(10).toList();
 
     // Category revenue (match product by partNo → category/zone, else อื่นๆ)
     // over the counted bills, net of the period's credit notes.
-    final zoneMap = revenueByCategory(
+    final zones = revenueByCategory(
       counted,
       data.products,
       returns: lites.returns,
-    );
-    final zones = zoneMap.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    final double maxZoneVal = zones.isNotEmpty ? zones.first.value : 1.0;
+    ).entries.toList()..sort((a, b) => b.value.compareTo(a.value));
 
-    // Low stock alert.
     final lowStock = data.products.where((p) => p.stock <= p.minStock).toList();
 
-    return LayoutBuilder(
-      builder: (context, outer) {
-        final phone = AppBreakpoints.isPhone(outer.maxWidth);
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(phone ? 16 : 24),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 900;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _KpiRow(
-                    narrow: narrow,
-                    netRevenue: netRevenue,
-                    totalRevenue: totalRevenue,
-                    totalRefunds: totalRefunds,
-                    totalTransactions: totalTransactions,
-                    avgTicket: avgTicket,
-                    totalItems: totalItems,
-                  ),
-                  const SizedBox(height: 20),
-                  _columns(
-                    narrow: narrow,
-                    children: [
-                      _topProductsCard(context, topList, narrow),
-                      _categoryCard(
-                        context,
-                        zones,
-                        maxZoneVal,
-                        lowStock,
-                        narrow,
-                      ),
-                      _recentCard(context, recent, narrow),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _columns({required bool narrow, required List<Widget> children}) {
-    if (narrow) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final lists = [
+      _ReportCard(
+        title: 'สินค้าขายดี',
+        empty: 'ยังไม่มีข้อมูลการขาย',
         children: [
-          for (int i = 0; i < children.length; i++) ...[
-            if (i > 0) const SizedBox(height: 16),
-            children[i],
-          ],
-        ],
-      );
-    }
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (int i = 0; i < children.length; i++) ...[
-            if (i > 0) const SizedBox(width: 16),
-            Expanded(child: children[i]),
-          ],
+          for (final (i, t) in top.indexed)
+            _ReportRow(
+              leading: Text('${i + 1}', style: AppType.name),
+              name: thaiName[t.partNo] ?? t.name,
+              below: [Text(t.partNo, style: AppType.partNo)],
+              amount: baht(t.revenue),
+              amountNote: '${t.qty} ชิ้น',
+            ),
         ],
       ),
-    );
-  }
-
-  // ── Top Products ──────────────────────────────────────────────────────────
-  Widget _topProductsCard(
-    BuildContext context,
-    List<TopItem> top,
-    bool narrow,
-  ) {
-    // Bills store the English name; the shop reads the Thai one.
-    final thaiName = {
-      for (final p in data.products)
-        if (p.nameTH.isNotEmpty) p.partNo: p.nameTH,
-    };
-    return _ReportCard(
-      fitContent: narrow,
-      icon: Icons.emoji_events_rounded,
-      iconColor: const Color(0xFFFFB300),
-      title: 'สินค้าขายดี',
-      child: top.isEmpty
-          ? const _EmptyLine('ยังไม่มีข้อมูลการขาย')
-          : Column(
-              children: [
-                for (int i = 0; i < top.length; i++)
-                  _TopProductRow(
-                    rank: i + 1,
-                    partNo: top[i].partNo,
-                    name: thaiName[top[i].partNo] ?? top[i].name,
-                    revenue: top[i].revenue,
-                    qty: top[i].qty,
-                    isLast: i == top.length - 1,
-                  ),
-              ],
-            ),
-    );
-  }
-
-  // ── Revenue by Category + Low Stock ───────────────────────────────────────
-  Widget _categoryCard(
-    BuildContext context,
-    List<MapEntry<String, double>> zones,
-    double maxZoneVal,
-    List<ProductRow> lowStock,
-    bool narrow,
-  ) {
-    return _ReportCard(
-      fitContent: narrow,
-      icon: Icons.donut_small_rounded,
-      iconColor: AppTones.of(context).muted,
-      title: 'รายได้ตามประเภท',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (zones.isEmpty)
-            const _EmptyLine('ยังไม่มีข้อมูล')
-          else
-            for (final z in zones)
-              _CategoryBar(
-                label: z.key,
-                value: z.value,
-                fraction: maxZoneVal == 0 ? 0 : (z.value / maxZoneVal),
-                color: _hex(data.catColors[z.key] ?? '#1E4A80'),
-              ),
-          if (lowStock.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            _LowStockHeader(count: lowStock.length),
-            const SizedBox(height: 8),
-            for (final p in lowStock.take(5)) _LowStockRow(p),
-          ],
-        ],
-      ),
-    );
-  }
-
-  // ── Recent Sales ──────────────────────────────────────────────────────────
-  Widget _recentCard(
-    BuildContext context,
-    List<SaleWithItems> recent,
-    bool narrow,
-  ) {
-    return _ReportCard(
-      fitContent: narrow,
-      icon: Icons.receipt_long_rounded,
-      iconColor: AppTones.of(context).muted,
-      title: 'รายการล่าสุด',
-      child: recent.isEmpty
-          ? const _EmptyLine('ยังไม่มีรายการ')
-          : Column(
-              children: [
-                for (int i = 0; i < recent.length; i++)
-                  _RecentRow(recent[i], isLast: i == recent.length - 1),
-              ],
-            ),
-    );
-  }
-}
-
-// ── Range selector bar ────────────────────────────────────────────────────────
-class _RangeBar extends StatelessWidget {
-  final ReportRange range;
-  final ValueChanged<ReportRange> onChanged;
-  const _RangeBar({required this.range, required this.onChanged});
-
-  static const _options = [
-    (ReportRange.today, 'วันนี้', Icons.today_rounded),
-    (ReportRange.week, '7 วัน', Icons.date_range_rounded),
-    (ReportRange.month, 'เดือนนี้', Icons.calendar_month_rounded),
-    (ReportRange.all, 'ทั้งหมด', Icons.all_inclusive_rounded),
-  ];
-
-  /// The dates the selected range covers, from the same [reportRangeBounds]
-  /// the query uses — display only. Numeric (`thaiDateSlash`): it needs no
-  /// intl locale data, so the bar renders even before any is loaded.
-  static String periodLabel(ReportRange range, DateTime now) {
-    final b = reportRangeBounds(range, now);
-    switch (range) {
-      case ReportRange.today:
-        return thaiDateSlash(b.from!);
-      case ReportRange.week:
-        return '${thaiDateSlash(b.from!)} – วันนี้'; // owner-ratified 2026-10-12
-      case ReportRange.month:
-        return '${thaiDateSlash(b.from!)} – '
-            '${thaiDateSlash(b.to!.subtract(const Duration(days: 1)))}';
-      case ReportRange.all:
-        return 'ทุกรายการที่บันทึกไว้'; // owner-ratified 2026-10-12
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final phone = AppBreakpoints.isPhone(constraints.maxWidth);
-        final title = Row(
-          children: [
-            Icon(Icons.analytics_rounded, size: 22, color: theme.colorScheme.primary),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'รายงานยอดขาย',
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: isDark ? Colors.white : AppColors.navy,
-                    ),
-                  ),
-                  Text(
-                    periodLabel(range, DateTime.now()),
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppTones.of(context).muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-        // Phone: every range is always on screen — four equal segments under
-        // the title, never a sideways scroll that hides "วันนี้".
-        final pills = Container(
-          decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.06)
-                : AppColors.gray100,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          padding: const EdgeInsets.all(3),
-          child: Row(
-            mainAxisSize: phone ? MainAxisSize.max : MainAxisSize.min,
-            children: [
-              for (final o in _options)
-                phone
-                    ? Expanded(
-                        child: _RangeButton(
-                          label: o.$2,
-                          icon: o.$3,
-                          compact: true,
-                          active: range == o.$1,
-                          onTap: () => onChanged(o.$1),
-                        ),
-                      )
-                    : _RangeButton(
-                        label: o.$2,
-                        icon: o.$3,
-                        active: range == o.$1,
-                        onTap: () => onChanged(o.$1),
-                      ),
-            ],
-          ),
-        );
-        return Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: phone ? 16 : 24,
-            vertical: phone ? 12 : 16,
-          ),
-          decoration: BoxDecoration(
-            color: isDark
-                ? AppColors.navy.withValues(alpha: 0.6)
-                : AppColors.white,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: phone
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [title, const SizedBox(height: 10), pills],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: title),
-                    const SizedBox(width: 12),
-                    // Wide but zoomed: still scrolls rather than overflow.
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: constraints.maxWidth * 0.65,
-                      ),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        reverse: true,
-                        child: pills,
-                      ),
-                    ),
-                  ],
-                ),
-        );
-      },
-    );
-  }
-}
-
-class _RangeButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool active;
-  final VoidCallback onTap;
-
-  /// Phone segment: label only (scaled to fit), a full 44 dp touch height.
-  final bool compact;
-  const _RangeButton({
-    required this.label,
-    required this.icon,
-    required this.active,
-    required this.onTap,
-    this.compact = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final text = Text(
-      label,
-      maxLines: 1,
-      style: theme.textTheme.labelLarge?.copyWith(
-        fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-        color: active
-            ? theme.colorScheme.onPrimary
-            : AppTones.of(context).muted,
-      ),
-    );
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
-      child: Material(
-        color: active ? theme.colorScheme.primary : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Container(
-            constraints: BoxConstraints(minHeight: 44),
-            padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 14),
-            alignment: Alignment.center,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!compact)
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: active
-                        ? theme.colorScheme.onPrimary
-                        : AppTones.of(context).muted,
-                  ),
-                if (!compact) ...[const SizedBox(width: 5), text],
-                // Inside the wide bar's sideways scroll a Flexible would see
-                // an unbounded width, so only the phone segment scales.
-                if (compact)
-                  Flexible(
-                    child: FittedBox(fit: BoxFit.scaleDown, child: text),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── KPI cards ─────────────────────────────────────────────────────────────────
-class _KpiRow extends StatelessWidget {
-  final bool narrow;
-  final double netRevenue;
-  final double totalRevenue;
-  final double totalRefunds;
-  final int totalTransactions;
-  final int avgTicket;
-  final int totalItems;
-
-  const _KpiRow({
-    required this.narrow,
-    required this.netRevenue,
-    required this.totalRevenue,
-    required this.totalRefunds,
-    required this.totalTransactions,
-    required this.avgTicket,
-    required this.totalItems,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = _StatCard(
-      icon: Icons.account_balance_wallet_rounded,
-      iconGradient: const [AppColors.navyHover, AppColors.navyMid],
-      label: 'รายได้สุทธิ',
-      value: baht(netRevenue),
-      sub: totalRefunds > 0
-          ? 'ขาย ${baht(totalRevenue)} − คืน ${baht(totalRefunds)}'
-          : null,
-      isPrimary: true,
-    );
-    final others = <Widget>[
-      _StatCard(
-        icon: Icons.receipt_rounded,
-        iconGradient: const [AppColors.navyHover, AppColors.navyMid],
-        label: 'จำนวนบิล',
-        value: thaiInt(totalTransactions),
-        compact: narrow,
-      ),
-      _StatCard(
-        icon: Icons.trending_up_rounded,
-        iconGradient: const [AppColors.steelBlue, AppColors.navyLight],
-        label: 'ยอดเฉลี่ย/บิล',
-        value: baht(avgTicket),
-        compact: narrow,
-      ),
-      _StatCard(
-        icon: Icons.inventory_2_rounded,
-        iconGradient: const [AppColors.successLight, AppColors.forestGreen],
-        label: 'ชิ้นสินค้าที่ขาย',
-        value: thaiInt(totalItems),
-        compact: narrow,
+      _ReportCard(
+        title: 'รายการล่าสุด',
+        empty: 'ยังไม่มีรายการ',
+        children: [for (final s in recent) _recentRow(context, s)],
       ),
     ];
-
-    // A fixed height, not a ratio: at iPad width a ratio leaves the FittedBox
-    // so little height that the labels shrink to about 6 px.
-    if (!narrow) {
-      return GridView(
-        key: const Key('reports-kpis'),
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 4,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-          mainAxisExtent: 152,
+    final sides = [
+      _ReportCard(
+        title: 'รายได้ตามประเภท',
+        empty: 'ยังไม่มีข้อมูล',
+        children: [
+          for (final z in zones)
+            _CategoryBar(z.key, z.value, of: zones.first.value),
+        ],
+      ),
+      if (lowStock.isNotEmpty)
+        _ReportCard(
+          title: 'สต็อกต่ำ (${lowStock.length})',
+          children: [
+            for (final p in lowStock.take(5))
+              _ReportRow(
+                leading: SizedBox(height: 49, child: StockBlock(p)),
+                name: p.nameTH.isNotEmpty ? p.nameTH : p.name,
+                below: [Text(p.partNo, style: AppType.partNo)],
+              ),
+          ],
         ),
-        children: [primary, ...others],
-      );
-    }
+    ];
 
-    // Narrow: the number the owner looks for first — net revenue — gets the
-    // full width; the other three sit under it in one row.
-    // #463: fixed heights (never a `childAspectRatio`) so a 390 px card is
-    // never squeezed below what its FittedBox value/label stack needs.
-    return Column(
-      key: const Key('reports-kpis'),
+    Widget stack(List<Widget> cards) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(height: 152, child: primary),
-        const SizedBox(height: 12),
-        GridView(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            mainAxisExtent: 120,
-          ),
-          children: others,
-        ),
-      ],
+      spacing: 10,
+      children: cards,
     );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  final IconData icon;
-  final List<Color> iconGradient;
-  final String label;
-  final String value;
-  final String? sub;
-  final bool isPrimary;
-
-  /// Three-across phone tile: tighter padding and a smaller icon badge.
-  final bool compact;
-  const _StatCard({
-    required this.icon,
-    required this.iconGradient,
-    required this.label,
-    required this.value,
-    this.sub,
-    this.isPrimary = false,
-    this.compact = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return Container(
-      padding: compact
-          ? const EdgeInsets.all(12)
-          : const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isPrimary
-              ? theme.colorScheme.primary.withValues(alpha: 0.4)
-              : (isDark
-                    ? Colors.white.withValues(alpha: 0.06)
-                    : AppColors.gray100),
-          width: isPrimary ? 1.5 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Icon badge
-          Container(
-            width: compact ? 28 : 36,
-            height: compact ? 28 : 36,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: iconGradient,
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [
-                BoxShadow(
-                  color: iconGradient.first.withValues(alpha: 0.3),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Icon(icon, size: compact ? 15 : 18, color: Colors.white),
-          ),
-          SizedBox(height: compact ? 8 : 12),
-          // Value + label scale together
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    value,
-                    maxLines: 1,
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      height: 1,
-                      color: isDark ? Colors.white : AppColors.navy,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: AppTones.of(context).muted,
-                    ),
-                  ),
-                  // sub lives inside the FittedBox so it scales down with the
-                  // value/label instead of overflowing short grid cells.
-                  if (sub != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      sub!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: AppTones.of(context).muted,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Generic report card (scrollable, max height like the JS card) ─────────────
-class _ReportCard extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final Widget child;
-
-  /// Stacked (phone/narrow) layout: grow to the content instead of capping
-  /// the height with an inner scroll — a scroll inside the page scroll traps
-  /// a finger that only meant to scroll the page.
-  final bool fitContent;
-  const _ReportCard({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.child,
-    this.fitContent = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    const bodyPadding = EdgeInsets.fromLTRB(20, 12, 20, 20);
-    return Container(
-      constraints: fitContent
-          ? const BoxConstraints()
-          : const BoxConstraints(maxHeight: 480),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : AppColors.gray100,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Card header with icon
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.06)
-                      : AppColors.gray100,
-                ),
-              ),
-            ),
-            child: Row(
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        child: stack([
+          _figures(context, net),
+          if (box.maxWidth >= 900)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 10,
               children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(icon, size: 17, color: iconColor),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? Colors.white : AppColors.navy,
-                    ),
-                  ),
-                ),
+                Expanded(flex: 3, child: stack(lists)),
+                Expanded(flex: 2, child: stack(sides)),
               ],
-            ),
-          ),
-          if (fitContent)
-            Padding(padding: bodyPadding, child: child)
+            )
           else
-            Flexible(
-              child: SingleChildScrollView(padding: bodyPadding, child: child),
-            ),
-        ],
+            stack([...lists, ...sides]),
+        ]),
       ),
     );
   }
-}
 
-class _EmptyLine extends StatelessWidget {
-  final String message;
-  const _EmptyLine(this.message);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: EmptyState(message: message),
+  // ── The period in numbers ─────────────────────────────────────────────────
+  Widget _figures(BuildContext context, NetSales net) {
+    final tones = AppTones.of(context);
+    final sold = net.counted.fold<double>(0, (s, t) => s + t.total);
+    final refunds = data.returns.fold<double>(
+      0,
+      (s, r) => s + r.ret.refundTotal,
     );
-  }
-}
-
-class _TopProductRow extends StatelessWidget {
-  final int rank;
-  final String partNo;
-  final String name;
-  final double revenue;
-  final int qty;
-  final bool isLast;
-  const _TopProductRow({
-    required this.rank,
-    required this.partNo,
-    required this.name,
-    required this.revenue,
-    required this.qty,
-    this.isLast = false,
-  });
-
-  Color _rankColor() {
-    switch (rank) {
-      case 1:
-        return const Color(0xFFFFB300); // gold
-      case 2:
-        return const Color(0xFF90A4AE); // silver
-      case 3:
-        return const Color(0xFFCD7F32); // bronze
-      default:
-        return AppColors.gray300;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final rColor = _rankColor();
-    final isTopThree = rank <= 3;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 11),
-      decoration: BoxDecoration(
-        border: isLast
-            ? null
-            : Border(
-                bottom: BorderSide(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : AppColors.gray100.withValues(alpha: 0.7),
-                ),
-              ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Rank badge
-          Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: isTopThree
-                  ? rColor.withValues(alpha: 0.15)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-              border: isTopThree
-                  ? null
-                  : Border.all(
-                      color: isDark
-                          ? Colors.white.withValues(alpha: 0.1)
-                          : AppColors.gray200,
-                    ),
-            ),
-            alignment: Alignment.center,
-            child: isTopThree
-                ? Icon(Icons.emoji_events_rounded, size: 16, color: rColor)
-                : Text(
-                    '$rank',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: AppTones.of(context).muted,
-                    ),
-                  ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white : AppColors.navy,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  partNo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTones.of(context).muted,
-                    fontFamily: 'monospace',
-                  ),
-                ),
+    final warnings = costDisclosureLines(net.profit);
+    final note = AppType.second.copyWith(color: tones.muted);
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+      child: LayoutBuilder(
+        key: const Key('reports-kpis'),
+        builder: (context, box) {
+          // Two seven-digit sums side by side on a phone.
+          final size = box.maxWidth < 500 ? 32.0 : 42.0;
+          final big = [
+            _Figure(
+              'รายได้สุทธิ',
+              baht(net.netRevenue),
+              size: size,
+              below: [
+                Text(_periodLabel(range, DateTime.now()), style: note),
+                if (refunds > 0)
+                  Text('ขาย ${baht(sold)} − คืน ${baht(refunds)}', style: note),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
+            _Figure(
+              'กำไรประมาณ',
+              baht(net.profit.profit.round()),
+              size: size,
+              below: [
+                for (final w in warnings)
+                  Text(w, style: AppType.second.copyWith(color: tones.warning)),
+              ],
+            ),
+          ];
+          final small = [
+            _Figure('จำนวนบิล', thaiInt(net.billCount)),
+            _Figure('ยอดเฉลี่ย/บิล', baht(net.avgPerBill.round())),
+            _Figure('ชิ้นสินค้าที่ขาย', thaiInt(net.netItems)),
+          ];
+          Widget row(List<Widget> figures) => Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 14,
+            children: [for (final f in figures) Expanded(child: f)],
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
-              Text(
-                baht(revenue),
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-              Container(
-                margin: const EdgeInsets.only(top: 2),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.06)
-                      : AppColors.gray100,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  '$qty ชิ้น',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppTones.of(context).muted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CategoryBar extends StatelessWidget {
-  final String label;
-  final double value;
-  final double fraction;
-  final Color color;
-  const _CategoryBar({
-    required this.label,
-    required this.value,
-    required this.fraction,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              // Color dot
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(3),
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.3),
-                      blurRadius: 4,
-                    ),
+              if (box.maxWidth >= 900)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 14,
+                  children: [
+                    Expanded(flex: 3, child: row(big)),
+                    Expanded(flex: 2, child: row(small)),
                   ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white : AppColors.navy,
-                  ),
-                ),
-              ),
-              Text(
-                baht(value),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
+                )
+              else ...[
+                row(big),
+                row(small),
+              ],
             ],
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: Stack(
-              children: [
-                Container(
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.06)
-                        : AppColors.gray100,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                FractionallySizedBox(
-                  widthFactor: fraction.clamp(0.0, 1.0),
-                  child: Container(
-                    height: 8,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [color, color.withValues(alpha: 0.7)],
-                      ),
-                      borderRadius: BorderRadius.circular(4),
-                      boxShadow: [
-                        BoxShadow(
-                          color: color.withValues(alpha: 0.25),
-                          blurRadius: 4,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
-}
 
-// ── Low stock header ──────────────────────────────────────────────────────────
-class _LowStockHeader extends StatelessWidget {
-  final int count;
-  const _LowStockHeader({required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.warning.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.warning.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.warning_amber_rounded, size: 18, color: AppTones.of(context).warning),
-          const SizedBox(width: 8),
-          Text(
-            'สต็อกต่ำ ($count)',
-            style: theme.textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: AppTones.of(context).warning,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LowStockRow extends StatelessWidget {
-  final ProductRow product;
-  const _LowStockRow(this.product);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final out = product.stock == 0;
-    final isDark = theme.brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.05)
-                : AppColors.gray100.withValues(alpha: 0.7),
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          // Status indicator
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: out ? AppColors.error : AppColors.warning,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: (out ? AppColors.error : AppColors.warning).withValues(
-                    alpha: 0.4,
-                  ),
-                  blurRadius: 4,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  product.nameTH.isNotEmpty ? product.nameTH : product.name,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: isDark ? Colors.white : AppColors.navy,
-                  ),
-                ),
-                Text(
-                  product.partNo,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: AppTones.of(context).muted,
-                    fontFamily: 'monospace',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: (out ? AppColors.error : AppColors.warning).withValues(
-                alpha: 0.12,
-              ),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              out ? 'หมด' : '${product.stock} ชิ้น',
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: out
-                    ? AppTones.of(context).danger
-                    : AppTones.of(context).warning,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecentRow extends StatelessWidget {
-  final SaleWithItems sale;
-  final bool isLast;
-  const _RecentRow(this.sale, {this.isLast = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+  Widget _recentRow(BuildContext context, SaleWithItems sale) {
     final s = sale.sale;
     // Photo evidence (API build only): tap opens the minimal bill sheet.
     final hasPhotos = salePhotosRepositoryOf(context) != null;
@@ -1374,150 +452,214 @@ class _RecentRow extends StatelessWidget {
       onTap: !hasPhotos
           ? null
           : () => showSaleBillSheet(
-                context,
-                saleId: s.id,
-                receiptNo: s.receiptNo,
-                date: s.date,
-                paymentMethod: s.paymentMethod,
-                totalText: baht(s.total),
-              ),
-      child: Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        border: isLast
-            ? null
-            : Border(
-                bottom: BorderSide(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : AppColors.gray100.withValues(alpha: 0.7),
-                ),
-              ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Receipt icon badge
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : AppColors.gray100,
-              borderRadius: BorderRadius.circular(9),
+              context,
+              saleId: s.id,
+              receiptNo: s.receiptNo,
+              date: s.date,
+              paymentMethod: s.paymentMethod,
+              totalText: baht(s.total),
             ),
-            child: Icon(
-              Icons.receipt_outlined,
-              size: 17,
-              color: AppTones.of(context).muted,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 3, // the date stays on one line in the narrow iPad column
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  s.receiptNo,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontFamily: 'monospace',
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.access_time_rounded,
-                      size: 14,
-                      color: AppTones.of(context).muted,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        thaiDateTime(s.date),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: AppTones.of(context).muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                // #477: at 390px width, a plain `Row` of two `_InfoChip`s
-                // overflowed once the payment-method chip held a long string
-                // (e.g. "เครดิตช่าง") at the largest font scale — `Wrap` lets
-                // the second chip fall to its own line instead of forcing
-                // the Row past the Expanded's width.
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 2,
-                  children: [
-                    _InfoChip(
-                      label: '${sale.items.length} รายการ',
-                      isDark: isDark,
-                    ),
-                    _InfoChip(label: s.paymentMethod, isDark: isDark),
-                    // A voided bill (manual, or auto-voided by a full return)
-                    // must not read like a live sale.
-                    if (s.voided) StatusChip.of('voided'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          // #477: a bounded share of the row, so a long total cannot squeeze
-          // the bill's column at 390px. It shrinks to fit, never cut: a
-          // million-baht bill read "฿1,234,56…".
-          Expanded(
-            flex: 2,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: MoneyText(
-                s.total,
-                scaleDown: true,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: isDark ? Colors.white : AppColors.navy,
-                ),
-              ),
-            ),
-          ),
+      child: _ReportRow(
+        name: s.receiptNo,
+        below: [
+          Text(thaiDateTime(s.date)),
+          Text(s.paymentMethod),
+          Text('${sale.items.length} รายการ'),
+          // A voided bill (manual, or auto-voided by a full return)
+          // must not read like a live sale.
+          if (s.voided) StatusChip.of('voided'),
         ],
-      ),
+        amount: baht(s.total),
       ),
     );
   }
 }
 
-/// Small info chip for recent row metadata.
-class _InfoChip extends StatelessWidget {
+/// A number under its name.
+class _Figure extends StatelessWidget {
   final String label;
-  final bool isDark;
-  const _InfoChip({required this.label, required this.isDark});
+  final String value;
+  final double size;
+  final List<Widget> below;
+  const _Figure(
+    this.label,
+    this.value, {
+    this.size = 26,
+    this.below = const [],
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: TextStyle(fontSize: 16, color: AppTones.of(context).muted),
+      ),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          value,
+          style: TextStyle(
+            fontSize: size,
+            height: 1.35,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      ...below,
+    ],
+  );
+}
+
+/// A sheet of rows with a line between them.
+class _ReportCard extends StatelessWidget {
+  final String title;
+
+  /// Said when there are no rows.
+  final String empty;
+  final List<Widget> children;
+  const _ReportCard({
+    required this.title,
+    this.empty = '',
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+    title: title,
+    padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (children.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              empty,
+              style: TextStyle(fontSize: 16, color: AppTones.of(context).muted),
+            ),
+          ),
+        for (final (i, c) in children.indexed) ...[
+          if (i > 0) const Divider(height: 1),
+          c,
+        ],
+      ],
+    ),
+  );
+}
+
+class _ReportRow extends StatelessWidget {
+  final Widget? leading;
+  final String name;
+  final List<Widget> below;
+  final String? amount;
+  final String? amountNote;
+  const _ReportRow({
+    this.leading,
+    required this.name,
+    required this.below,
+    this.amount,
+    this.amountNote,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.06)
-            : AppColors.gray100,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          fontWeight: FontWeight.w500,
-          color: AppTones.of(context).muted,
-        ),
+    final muted = AppType.second.copyWith(color: AppTones.of(context).muted);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        spacing: 12,
+        children: [
+          if (leading != null)
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 20),
+              child: leading,
+            ),
+          Expanded(
+            flex: 3,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.name,
+                ),
+                // Wrap: a long payment method drops to its own line on a
+                // phone instead of overflowing (#477).
+                DefaultTextStyle.merge(
+                  style: muted,
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: below,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (amount != null)
+            // A bounded share of the row; the amount shrinks to fit, never
+            // cut: a million-baht bill read "฿1,234,56…" (#477).
+            Expanded(
+              flex: 2,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(amount!, style: AppType.amount),
+                  ),
+                  if (amountNote != null) Text(amountNote!, style: muted),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
+}
+
+/// A category's revenue over a bar as long as its share of the largest one's.
+class _CategoryBar extends StatelessWidget {
+  final String label;
+  final double value;
+  final double of;
+  const _CategoryBar(this.label, this.value, {required this.of});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Column(
+      spacing: 6,
+      children: [
+        Row(
+          spacing: 12,
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16, height: 1.35),
+              ),
+            ),
+            Text(baht(value), style: AppType.name),
+          ],
+        ),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: LinearProgressIndicator(
+            value: of <= 0 ? 0 : (value / of).clamp(0, 1),
+            minHeight: 6,
+            color: Theme.of(context).colorScheme.primary,
+            backgroundColor: AppTones.of(context).quiet,
+          ),
+        ),
+      ],
+    ),
+  );
 }

@@ -9,7 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_tones.dart';
+import '../../core/theme/app_type.dart';
 import '../../data/repositories/offline_pin_repository.dart';
 import '../../domain/models/auth_models.dart';
 import '../blocs/auth_cubit.dart';
@@ -303,7 +304,7 @@ class _LoginFormState extends State<LoginForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _Notice(
-          tone: _NoticeTone.accent,
+          tone: _NoticeTone.neutral,
           icon: Icons.offline_bolt,
           text:
               'โหมดออฟไลน์: เข้าสู่ระบบหน้าร้านด้วย PIN 4-6 หลัก เพื่อขายของและบันทึกรายการ',
@@ -330,7 +331,7 @@ class _LoginFormState extends State<LoginForm> {
         _actions(
           AppButton(
             label: 'เข้าสู่ระบบ (PIN ออฟไลน์)',
-            icon: Icons.login,
+            big: widget.onCancel == null,
             onPressed: _busy ? null : _submitPin,
             busy: _busy,
             fullWidth: widget.onCancel == null,
@@ -340,10 +341,7 @@ class _LoginFormState extends State<LoginForm> {
         Center(
           child: TextButton(
             onPressed: () => setState(() => _usePin = false),
-            child: const Text(
-              'เข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน',
-              style: TextStyle(fontSize: 12),
-            ),
+            child: const Text('เข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน'),
           ),
         ),
       ],
@@ -383,7 +381,7 @@ class _LoginFormState extends State<LoginForm> {
           _actions(
             AppButton(
               label: 'เข้าสู่ระบบ',
-              icon: Icons.login,
+              big: widget.onCancel == null,
               onPressed: _busy ? null : _submit,
               busy: _busy,
               fullWidth: widget.onCancel == null,
@@ -427,12 +425,10 @@ class _PinFormEligibility {
   final bool isAvailable;
 }
 
-enum _NoticeTone { success, neutral, warning, danger, accent }
+enum _NoticeTone { success, neutral, warning, danger }
 
 /// One status line above the login fields (device role, PIN expired / locked /
-/// not set up, offline mode). Colours come from the theme tokens and switch
-/// with brightness — the old hard-coded greys/brown were dark-on-dark and
-/// unreadable in the dark theme.
+/// not set up, offline mode): the colour is the state.
 class _Notice extends StatelessWidget {
   const _Notice({required this.tone, required this.icon, required this.text});
 
@@ -442,53 +438,22 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final (Color base, Color fg) = switch (tone) {
-      _NoticeTone.success => (
-        AppColors.success,
-        dark ? AppColors.successLight : AppColors.forestGreen,
-      ),
-      _NoticeTone.neutral => (
-        AppColors.steelBlue,
-        theme.colorScheme.onSurfaceVariant,
-      ),
-      _NoticeTone.warning => (
-        AppColors.warning,
-        dark ? AppColors.warningTextOnDark : AppColors.warningText,
-      ),
-      _NoticeTone.danger => (
-        AppColors.error,
-        dark ? AppColors.errorTextOnDark : AppColors.error,
-      ),
-      _NoticeTone.accent => (AppColors.orange, theme.colorScheme.onSurface),
+    final tones = AppTones.of(context);
+    final color = switch (tone) {
+      _NoticeTone.success => tones.success,
+      _NoticeTone.neutral => tones.muted,
+      _NoticeTone.warning => tones.warning,
+      _NoticeTone.danger => tones.danger,
     };
-    final iconColor = tone == _NoticeTone.accent ? AppColors.orange : fg;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: base.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: base.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 20, color: iconColor),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.35,
-                fontWeight: FontWeight.w500,
-                color: fg,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 20, color: color),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: AppType.second.copyWith(color: color)),
+        ),
+      ],
     );
   }
 }

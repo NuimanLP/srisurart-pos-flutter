@@ -22,6 +22,7 @@ import 'package:intl/intl.dart';
 import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
+import 'page_controls.dart';
 import 'qr_payment_panel.dart';
 import 'scan_keys.dart';
 
@@ -274,6 +275,8 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
       builder: (context, box) {
         // Whole-screen zoom leaves about 320 px of height.
         final compact = box.maxHeight < 520;
+        // An iPad on its side shows all of it, with the bigger keys.
+        final keyHeight = box.maxHeight < 740 ? 64.0 : 76.0;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -282,14 +285,14 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
               child: IgnorePointer(
                 ignoring: _locked,
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _methods(context),
                       const SizedBox(height: 12),
                       switch (widget.method) {
-                        PaymentMethod.cash => _cash(context),
+                        PaymentMethod.cash => _cash(context, keyHeight),
                         PaymentMethod.qr => QrPaymentPanel(
                           accounts: widget.accounts,
                           selected: widget.selectedAccount,
@@ -311,16 +314,21 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
   }
 
   Widget _header(BuildContext context, bool compact) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+    padding: EdgeInsets.fromLTRB(14, compact ? 6 : 14, 14, compact ? 6 : 12),
     child: Row(
       children: [
-        TextButton.icon(
+        PageChip(
           key: const Key('payment-back'),
-          onPressed: _locked ? null : widget.onBack,
-          icon: const Icon(Icons.arrow_back),
-          label: const Text('กลับ'), // agent ร่าง — owner approval
+          onTap: _locked ? null : widget.onBack,
+          child: const Row(
+            spacing: 6,
+            children: [
+              Icon(Icons.arrow_back),
+              Text('กลับ'), // agent ร่าง — owner approval
+            ],
+          ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 12),
         Expanded(
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -330,7 +338,7 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
                 Text(
                   'ยอดชำระ', // agent ร่าง — owner approval
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 17,
                     color: AppTones.of(context).muted,
                   ),
                 ),
@@ -339,8 +347,8 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
                   baht(widget.total),
                   key: const Key('payment-total'),
                   style: TextStyle(
-                    fontSize: compact ? 28 : 44,
-                    height: 1.2,
+                    fontSize: compact ? 28 : 48,
+                    height: 1.1,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -378,11 +386,8 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
       enabled: enabled,
       child: Material(
         key: ValueKey('pay-method-${m.name}'),
-        color: active ? scheme.primary : scheme.surfaceContainer,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: active ? scheme.primary : scheme.outline),
-        ),
+        color: active ? scheme.primary : scheme.surface,
+        borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: enabled ? () => widget.onMethodChanged(m) : null,
@@ -406,7 +411,7 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 17,
                       fontWeight: FontWeight.w600,
                       color: fg,
                     ),
@@ -430,7 +435,7 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
   static const _pickMechanic = 'เลือกช่างก่อน'; // agent ร่าง — owner approval
 
   // ── Cash ──
-  Widget _cash(BuildContext context) {
+  Widget _cash(BuildContext context, double keyHeight) {
     const gap = SizedBox(width: 8, height: 8);
     const rows = [
       ['7', '8', '9'],
@@ -454,6 +459,7 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
                     key: const Key('cash-exact'),
                     // agent ร่าง — owner approval
                     label: 'พอดี ${baht(widget.total)}',
+                    height: keyHeight,
                     fontSize: 18,
                     onTap: () => _quick(widget.total),
                   ),
@@ -462,6 +468,7 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
                     _PadKey(
                       key: ValueKey('cash-note-$v'),
                       label: baht(v),
+                      height: keyHeight,
                       fontSize: 20,
                       onTap: () => _quick(v),
                     ),
@@ -469,7 +476,7 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
                 ],
               ),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
             Expanded(
               flex: 5,
               child: Column(
@@ -484,6 +491,7 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
                             child: _PadKey(
                               key: ValueKey('cash-key-$k'),
                               label: k,
+                              height: keyHeight,
                               icon: k == cashKeyBackspace
                                   ? Icons.backspace_outlined
                                   : null,
@@ -519,9 +527,8 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: scheme.outline),
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
         children: [
@@ -614,9 +621,8 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: scheme.outline),
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -671,19 +677,18 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
       PaymentMethod.credit => 'ลงเครดิตช่าง $total',
     };
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: EdgeInsets.fromLTRB(14, 8, 14, compact ? 8 : 18),
       child: FilledButton(
         key: const Key('payment-confirm'),
         onPressed: _ready ? _submit : null,
         style: FilledButton.styleFrom(
-          minimumSize: Size.fromHeight(compact ? 52 : 72),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          minimumSize: Size.fromHeight(compact ? 52 : 76),
         ),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
             label,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w700),
           ),
         ),
       ),
@@ -696,13 +701,15 @@ class _PadKey extends StatelessWidget {
   const _PadKey({
     super.key,
     required this.label,
+    required this.height,
     required this.onTap,
     this.icon,
-    this.fontSize = 26,
+    this.fontSize = 30,
   });
 
   final String label;
   final IconData? icon;
+  final double height;
   final double fontSize;
   final VoidCallback onTap;
 
@@ -710,16 +717,13 @@ class _PadKey extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: scheme.surfaceContainer,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: scheme.outline),
-      ),
+      color: scheme.surface,
+      borderRadius: BorderRadius.circular(8),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: SizedBox(
-          height: 64,
+          height: height,
           width: double.infinity,
           child: Center(
             child: icon != null

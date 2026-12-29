@@ -264,23 +264,24 @@ void main() {
   test('catColor is stable by category index (palette order)', () async {
     final cats = await repo.getCategories();
     for (var i = 0; i < cats.length; i++) {
-      final color = await repo.catColor(cats[i]);
+      final color = ProductsRepository.catColor(cats[i], cats);
       expect(
         color,
         ProductsRepository.catPalette[i % ProductsRepository.catPalette.length],
       );
     }
     // เครื่องยนต์ is index 0 → first palette color.
-    expect(await repo.catColor('เครื่องยนต์'), '#1E4A80');
+    expect(ProductsRepository.catColor('เครื่องยนต์', cats), '#1E4A80');
     // ไฟฟ้า is index 1 → second palette color.
-    expect(await repo.catColor('ไฟฟ้า'), '#C04E10');
+    expect(ProductsRepository.catColor('ไฟฟ้า', cats), '#C04E10');
   });
 
   test(
     'catColor for an unknown category uses the hash fallback (deterministic)',
     () async {
-      final c1 = await repo.catColor('ไม่รู้จัก');
-      final c2 = await repo.catColor('ไม่รู้จัก');
+      final cats = await repo.getCategories();
+      final c1 = ProductsRepository.catColor('ไม่รู้จัก', cats);
+      final c2 = ProductsRepository.catColor('ไม่รู้จัก', cats);
       expect(c1, c2); // stable
       expect(ProductsRepository.catPalette.contains(c1), isTrue);
     },

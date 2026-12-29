@@ -55,7 +55,7 @@ class CartLine {
 }
 
 /// The rest of an open bill, which lives in the checkout screen: kept here
-/// while the counter goes to the cash drawer and back, or while it is saved.
+/// while the counter looks at another screen, or while it is saved.
 class CheckoutDraft {
   final CustomerRow? customer;
   final MechanicRow? mechanic;
@@ -102,6 +102,26 @@ class CartCubit extends Cubit<List<CartLine>> {
   CheckoutDraft? _draft;
 
   void keepDraft(CheckoutDraft draft) => _draft = draft;
+
+  /// What the open sell screen holds of this bill. It is asked for when that
+  /// screen goes, so the bill is whole again wherever the counter went.
+  CheckoutDraft Function()? _screen;
+
+  /// A sell screen opens: what the last one kept, or holds still (a page that
+  /// is left stays for the time of its animation).
+  CheckoutDraft? openScreen(CheckoutDraft Function() holds) {
+    final draft = takeDraft() ?? _screen?.call();
+    _screen = holds;
+    return draft;
+  }
+
+  /// The screen that [holds] the bill goes. Nothing is kept when another one has
+  /// taken over, or the till was handed over ([signedOut]).
+  void closeScreen(CheckoutDraft Function() holds) {
+    if (_screen != holds) return;
+    _screen = null;
+    if (!saving) _draft = holds();
+  }
 
   /// The kept draft, once; while [saving] as often as a screen opens.
   CheckoutDraft? takeDraft() {
@@ -175,6 +195,7 @@ class CartCubit extends Cubit<List<CartLine>> {
   void signedOut() {
     heldScans.clear();
     if (saveNote?.sold ?? false) saveNote = null;
+    _screen = null;
     clear();
   }
 

@@ -51,7 +51,7 @@ import 'package:path/path.dart' as p;
 /// Method-name prefixes treated as reads (not checked).
 const _readPrefixes = [
   'get', 'watch', 'list', 'is', 'has', 'find', 'search', 'count', 'session',
-  'export', 'cashCountFrom', 'catColor', 'productIdsWith', 'openDocumentRefs',
+  'export', 'cashCountFrom', 'productIdsWith', 'openDocumentRefs',
   // ShiftsRepository's computed expected-cash reads (#580).
   'drawerCash',
 ];

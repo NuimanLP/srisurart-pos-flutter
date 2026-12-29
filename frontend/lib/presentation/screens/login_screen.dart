@@ -15,7 +15,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_type.dart';
 import '../blocs/auth_cubit.dart';
+import '../widgets/app_button.dart';
 import '../widgets/device_enrolment_dialog.dart';
 import '../widgets/login_form.dart';
 
@@ -45,35 +47,41 @@ class LoginScreen extends StatelessWidget {
                       padding: EdgeInsets.all(32),
                       child: Center(child: CircularProgressIndicator()),
                     )
-                  : Card(
+                  : Material(
+                      color: Theme.of(context).colorScheme.surface,
                       clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
+                      borderRadius: BorderRadius.circular(10),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // The shop's navy fascia with the orange rule, as
-                          // on the app's own topbar — the counter knows at a
-                          // glance this is the till's sign-in, not a website.
+                          // The till's navy, as on the rail: the counter knows
+                          // at a glance this is the shop's own sign-in.
                           Container(
-                            padding: const EdgeInsets.fromLTRB(24, 18, 24, 16),
-                            decoration: const BoxDecoration(
-                              color: AppColors.navyDeep,
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: AppColors.orange,
-                                  width: 3,
-                                ),
-                              ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 24,
+                              vertical: 16,
                             ),
-                            child: const Text(
-                              'Srisurart POS',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.white,
+                            color: AppColors.navyDeep,
+                            child: DefaultTextStyle.merge(
+                              style: const TextStyle(color: AppColors.white),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 4,
+                                children: [
+                                  const Text(
+                                    'Srisurart POS',
+                                    style: AppType.second,
+                                  ),
+                                  Text(
+                                    // #443 PR3: LoginForm has swapped to the
+                                    // change-password form (owner-ratified 2026-10-07).
+                                    authState is AuthPasswordChangeRequired
+                                        ? 'ตั้งรหัสผ่านใหม่'
+                                        : 'เข้าสู่ระบบ',
+                                    style: AppType.amount,
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -83,44 +91,19 @@ class LoginScreen extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.lock_outline,
-                                      color: AppColors.orange,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(
-                                        // #443 PR3: LoginForm has swapped to the
-                                        // change-password form (owner-ratified 2026-10-07).
-                                        authState is AuthPasswordChangeRequired
-                                            ? 'ตั้งรหัสผ่านใหม่'
-                                            : 'เข้าสู่ระบบ',
-                                        style: const TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
                                 const LoginForm(),
                                 // ADR-0004: a fresh machine has no device token,
                                 // and enrolment must be reachable before anyone is
                                 // signed in. An enrolled machine does not offer it
                                 // again — rebinding is Settings' job, after login.
                                 if (offerEnrolment) ...[
-                                  const Divider(height: 32),
-                                  TextButton.icon(
+                                  const SizedBox(height: 10),
+                                  AppButton.secondary(
                                     onPressed: () =>
                                         DeviceEnrolmentDialog.show(context),
-                                    icon: const Icon(Icons.devices),
-                                    label: const Text(
-                                      // agent ร่าง — owner approval
-                                      'ผูกเครื่องขายหน้าร้าน (POS)',
-                                    ),
+                                    // agent ร่าง — owner approval
+                                    label: 'ผูกเครื่องขายหน้าร้าน (POS)',
+                                    fullWidth: true,
                                   ),
                                 ],
                               ],
