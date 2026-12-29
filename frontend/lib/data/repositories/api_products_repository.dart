@@ -24,6 +24,7 @@ import '../sync/outbox_ledger_refs.dart' show earlierStamp;
 import '../sync/outbox_product_refs.dart';
 import '../sync/single_pull.dart';
 import 'api/api_wire.dart';
+import 'api/reply_figures.dart';
 import 'movements_repository.dart';
 import 'products_repository.dart';
 
@@ -198,12 +199,7 @@ class ApiProductsRepository extends ProductsRepository {
                     item['updatedAt'],
                   );
                 }
-                if (local != null) {
-                  comp = comp.copyWith(
-                    stock: Value(local.stock),
-                    updatedAt: Value(local.updatedAt),
-                  );
-                }
+                comp = _ownStock(comp, local);
               }
               companions.add(comp);
             }
@@ -367,7 +363,11 @@ class ApiProductsRepository extends ProductsRepository {
     }
     if (res is Map) {
       final comp = _productToCompanion(Map<String, dynamic>.from(res));
-      await db.into(db.products).insertOnConflictUpdate(comp);
+      // One that is here came with a pull, after this answer was made.
+      await db.into(db.products).insert(
+            comp,
+            onConflict: DoNothing(target: [db.products.id]),
+          );
       final row = await (db.select(db.products)..where((t) => t.id.equals(comp.id.value))).getSingle();
       _pendingAdds.close(attempt);
       _addFateUnknown.remove(partKey);
@@ -375,6 +375,17 @@ class ApiProductsRepository extends ProductsRepository {
     }
     throw unreadableResponse();
   }
+
+  /// The server's row [comp] with the stock of [local], which counts an op that
+  /// is not sent yet. It stays as old as it was, so that the pull after that op
+  /// reads the server's.
+  ProductsCompanion _ownStock(ProductsCompanion comp, ProductRow? local) =>
+      local == null
+          ? comp
+          : comp.copyWith(
+              stock: Value(local.stock),
+              updatedAt: Value(local.updatedAt),
+            );
 
   @override
   Future<bool> update(String id, ProductsCompanion patch) async {
@@ -389,10 +400,19 @@ class ApiProductsRepository extends ProductsRepository {
     if (patch.minStock.present) body['minStock'] = patch.minStock.value;
     if (patch.compat.present) body['compat'] = patch.compat.value;
 
+    final figures =
+        await ReplyFigures.before(db, products: [id], again: false);
     final res = await rethrowCounterError(() => apiClient.patch('/api/v1/products/$id', body: body, headers: idempotencyKey()));
     if (res is Map) {
       final comp = _productToCompanion(Map<String, dynamic>.from(res));
-      await db.into(db.products).insertOnConflictUpdate(comp);
+      await db.transaction(() async {
+        if (!await figures.isNewest(id)) return;
+        final local = (await productIdsInOutbox(db)).contains(id)
+            ? await (db.select(db.products)..where((t) => t.id.equals(id)))
+                .getSingleOrNull()
+            : null;
+        await db.into(db.products).insertOnConflictUpdate(_ownStock(comp, local));
+      });
       return true;
     }
     return true;
@@ -430,6 +450,11 @@ class ApiProductsRepository extends ProductsRepository {
     if (note != null) body['note'] = note;
 
     final attempt = _pendingAdjusts.of(jsonEncode([productId, delta, type, note]));
+    final figures = await ReplyFigures.before(
+      db,
+      products: [productId],
+      again: attempt.again,
+    );
     final Object? res;
     try {
       res = await apiClient.post(
@@ -456,11 +481,14 @@ class ApiProductsRepository extends ProductsRepository {
     final resMap = Map<String, dynamic>.from(res);
     final stockAfter = (resMap['stockAfter'] as num?)?.toInt() ?? (p.stock + delta);
     // Patch row directly without client clock stamping on updatedAt (ADR-0010 §5)
-    await (db.update(db.products)..where((t) => t.id.equals(productId))).write(
-      ProductsCompanion(
-        stock: Value(stockAfter),
-      ),
-    );
+    await db.transaction(() async {
+      if (!await figures.isNewest(productId)) return;
+      await (db.update(db.products)..where((t) => t.id.equals(productId))).write(
+        ProductsCompanion(
+          stock: Value(stockAfter),
+        ),
+      );
+    });
 
     final mv = resMap['movement'];
     if (mv is Map<String, dynamic>) {

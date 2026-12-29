@@ -231,6 +231,7 @@ class PendingWrite {
     required this.fingerprint,
     required this.id,
     required this.headers,
+    this.again = false,
   });
 
   /// What identifies "this same action, sent again". See [PendingWrites].
@@ -244,6 +245,10 @@ class PendingWrite {
 
   /// The `Idempotency-Key` header, minted once and reused on every retry.
   final Map<String, String> headers;
+
+  /// This is not the first time it is sent: the answer may be the stored one of
+  /// the first time ([ReplyFigures]).
+  final bool again;
 }
 
 /// The money/stock writes this device has sent and never got a verdict for.
@@ -275,7 +280,10 @@ class PendingWrites {
   PendingWrite of(String fingerprint) {
     final parked = _open[fingerprint];
     if (parked != null && DateTime.now().difference(parked.at) < _ttl) {
-      return parked.write;
+      final PendingWrite(:id, :headers) = parked.write;
+      return PendingWrite._(
+        fingerprint: fingerprint, id: id, headers: headers, again: true,
+      );
     }
     final write = PendingWrite._(
       fingerprint: fingerprint,

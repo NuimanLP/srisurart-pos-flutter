@@ -1,5 +1,5 @@
 // Which of two figures of the server's is the newer one: the stock and running
-// totals in the reply to a sale or refund, or those that are here already.
+// totals in the reply to a write, or those that are here already.
 //
 // 🔴 The reply does not say. It may be the one the server stored for the first
 // press, or be overtaken by a pull that has read a later change; and a pull never
@@ -27,9 +27,9 @@ class ReplyFigures {
   /// Call it before the request is sent; [again] when that is not the first time.
   static Future<ReplyFigures> before(
     AppDatabase db, {
-    required Iterable<String> products,
-    required String? customer,
-    required String? mechanic,
+    Iterable<String> products = const [],
+    String? customer,
+    String? mechanic,
     required bool again,
   }) async {
     final it = ReplyFigures._(db, products.toSet(), customer, mechanic);
@@ -52,8 +52,13 @@ class ReplyFigures {
       m.id: m,
   };
 
-  /// [reply] without the figures that may not be the newest. Call it in the
-  /// transaction that writes them.
+  /// Whether the reply's figure for the row [id] is to be taken. Call it in the
+  /// transaction that writes it.
+  Future<bool> isNewest(String id) async =>
+      _before != null && _before![id] == (await _rows())[id];
+
+  /// [reply] of a sale or refund without the figures that may not be the newest.
+  /// Call it in the transaction that writes them.
   Future<Map<String, dynamic>> newestOf(Map<String, dynamic> reply) async {
     final now = await _rows();
     bool taken(Object? id) => _before != null && _before![id] == now[id];

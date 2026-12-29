@@ -14,6 +14,7 @@ import '../sync/single_pull.dart';
 import '../sync/sync_facade.dart';
 import '../sync/sync_service.dart';
 import 'api/api_wire.dart';
+import 'api/reply_figures.dart';
 import 'customers_repository.dart';
 
 class ApiCustomersRepository extends CustomersRepository {
@@ -299,7 +300,11 @@ class ApiCustomersRepository extends CustomersRepository {
       );
       if (res is Map) {
         final comp = _customerToCompanion(Map<String, dynamic>.from(res));
-        await db.into(db.customers).insertOnConflictUpdate(comp);
+        // One that is here came with a pull, after this answer was made.
+        await db.into(db.customers).insert(
+              comp,
+              onConflict: DoNothing(target: [db.customers.id]),
+            );
         // Closed only after the local apply: if it throws, the attempt stays
         // parked and the next press replays it under the same id + key.
         _pendingAdds.close(attempt);
@@ -407,6 +412,8 @@ class ApiCustomersRepository extends CustomersRepository {
       return;
     }
 
+    final figures =
+        await ReplyFigures.before(db, customer: id, again: attempt.again);
     try {
       final res = await apiClient.patch(
         '/api/v1/customers/$id',
@@ -415,7 +422,12 @@ class ApiCustomersRepository extends CustomersRepository {
       );
       if (res is Map) {
         final comp = _customerToCompanion(Map<String, dynamic>.from(res));
-        await db.into(db.customers).insertOnConflictUpdate(comp);
+        await db.transaction(() async {
+          // Nothing waits in the outbox here: it would have been queued.
+          if (await figures.isNewest(id)) {
+            await db.into(db.customers).insertOnConflictUpdate(comp);
+          }
+        });
         _pendingUpdates.close(attempt);
         return;
       }
