@@ -100,6 +100,9 @@ class ApiSalesRepository implements SalesRepository {
   /// asks (another tab ended it).
   final _unanswered = <String>{};
 
+  /// What was here before each bill was sent for the first time by this page.
+  final _figures = <String, ReplyFigures>{};
+
   /// Whether there is a stored bill that is not on its way right now.
   bool _open = false;
 
@@ -191,7 +194,7 @@ class ApiSalesRepository implements SalesRepository {
   }
 
   Future<SaleRow> _sendOnce(UnclearSaleEntry attempt, SaleInput input) async {
-    final figures = await ReplyFigures.before(
+    final figures = _figures[attempt.id] ??= await ReplyFigures.before(
       db,
       products: input.items.map((i) => i.productId),
       customer: input.customerId,
@@ -255,7 +258,10 @@ class ApiSalesRepository implements SalesRepository {
     // 🔴 The entry goes in the transaction that writes the bill. If the patch
     // throws, the bill is committed but the counter still sees a failure, so
     // it is exactly as unresolved as after a lost socket.
-    return _patchFromResponse(attempt.id, input, res, figures);
+    final sale = await _patchFromResponse(attempt.id, input, res, figures);
+    _figures.remove(attempt.id);
+    if (figures.withheld) unawaited(_sync?.pull());
+    return sale;
   }
 
   SyncService? get _sync =>
