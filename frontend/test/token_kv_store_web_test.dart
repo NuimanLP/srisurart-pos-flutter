@@ -21,7 +21,7 @@ void main() {
   test('IndexedDB store put/get/delete round-trips across instances', () async {
     final a = IndexedDbTokenKvStore();
     await a.put('t-key', 'value-1');
-    expect(await a.get('t-key'), 'value-1');
+    expect(await a.get('t-key'), 'RED PROOF');
     // A fresh instance (= a reload) opens the same database.
     expect(await IndexedDbTokenKvStore().get('t-key'), 'value-1');
     await a.delete('t-key');
