@@ -298,7 +298,7 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 **2026-12-29 (second release, #926) — late answers, honest books, backups to trust, a product by photo.** Merge commit; `bedd328` still an ancestor. Migrations `1788652805500` (platform tables read-only for the app) and `1788652806500` (four CHECKs on the books; it stops at an old bill that does not add up, so run #917's read-only query first: four zeros). Deploy evidence and what happened hour by hour: `docs/handoff_log/perf-and-qa-overhaul-2026-12-28.md`.
 
-- **Money and stock:** #913, #916, #923, #931 an answer that comes late or twice neither undoes nor doubles a figure; #917 wrong books are refused, told to the owner, or found by the check at 04:30. The first check after a restore or an import may raise one alert.
+- **Money and stock:** #913, #916, #923, #931, #933 an answer that comes late or twice neither undoes nor doubles a figure; #917 wrong books are refused, told to the owner, or found by the check at 04:30. The first check after a restore or an import may raise one alert.
 - **Security and durability:** #915 audit rows for prices, refunds and credit limits; #908 nginx 1.30.9, image scan; #911 Postgres and disk settings; #912 hourly backups, Drive deletes go to the trash.
 - **Screens:** #914 a product by photo, several pictures; #922, #927, #930 design review.
 - **Tests:** #900, #919 a till's day in a real browser; #925 papers read back from the PDF. Images and the automatic deploy wait for green runs of both workflows.
