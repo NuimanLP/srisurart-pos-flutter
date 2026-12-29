@@ -122,7 +122,7 @@ pos_deploy() { # <auto|manual> <sha> [VAR=value ...]; the log is $WORK/deploy.lo
 must_deploy() {
   local rc=0
   pos_deploy "$@" || rc=$?
-  # Seen once in seven runs (2026-12-29): port 443 of a fresh runner was taken before our first nginx
+  # Seen once in about a dozen runs (2026-12-29): port 443 of a fresh runner was taken before our first nginx
   # started. That is the machine, not the release, so only this message gets a second try; a release
   # that binds a port twice fails that one too.
   if [[ "$rc" != 0 ]] && grep -q 'address already in use' "$WORK/deploy.log"; then
