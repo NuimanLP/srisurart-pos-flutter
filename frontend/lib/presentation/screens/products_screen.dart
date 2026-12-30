@@ -47,6 +47,7 @@ import '../widgets/bill_history_notice.dart';
 import '../widgets/category_label.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/hue_icon.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/label_printer.dart';
 import '../widgets/lazy_data_table.dart';
@@ -1260,6 +1261,7 @@ class _StockTabState extends State<_StockTab> {
         'ตรวจนับสต็อก', // agent ร่าง
         _busy ? null : _openStocktake,
         icon: Icons.fact_check_outlined,
+        hue: AppColors.goods,
         key: const Key('stocktake-open'),
       ),
       // The dialog starts with every product shown here.
@@ -1268,12 +1270,14 @@ class _StockTabState extends State<_StockTab> {
         'พิมพ์ป้าย',
         () => _printLabels([for (final p in filtered) p.id]),
         icon: Icons.print_outlined,
+        hue: AppColors.goods,
       ),
       _menuItem(
         context,
         'สั่งซื้อ',
         () => context.go(AppRoutes.purchaseOrders),
         icon: Icons.local_shipping_outlined,
+        hue: AppColors.papers,
         key: const Key('products-purchase-orders'),
       ),
       _menuItem(
@@ -1281,30 +1285,35 @@ class _StockTabState extends State<_StockTab> {
         'ซัพพลายเออร์',
         () => widget.onOpen(_View.suppliers),
         icon: Icons.factory_outlined,
+        hue: AppColors.people,
       ),
       _menuItem(
         context,
         'คำนวณราคา',
         () => widget.onOpen(_View.prices),
         icon: Icons.calculate_outlined,
+        hue: AppColors.shop,
       ),
       _menuItem(
         context,
         'รายงานสต็อก',
         () => widget.onOpen(_View.report),
         icon: Icons.bar_chart,
+        hue: AppColors.shop,
       ),
       _menuItem(
         context,
         'ค้นหาตามรุ่นรถ',
         _openVehicleSearch,
         icon: Icons.directions_car_outlined,
+        hue: AppColors.selling,
       ),
       _menuItem(
         context,
         'จัดการประเภท',
         () => setState(() => _showCatMgr = true),
         icon: Icons.category_outlined,
+        hue: AppColors.setup,
       ),
       const Divider(height: 9),
       _menuItem(
@@ -1419,6 +1428,7 @@ Widget _menuItem(
   VoidCallback? onPressed, {
   Key? key,
   IconData? icon,
+  Hue? hue,
   Widget? mark,
   Color? color,
 }) {
@@ -1427,7 +1437,7 @@ Widget _menuItem(
     key: key,
     style: MenuItemButton.styleFrom(
       foregroundColor: color ?? theme.colorScheme.onSurface,
-      iconColor: color ?? AppTones.of(context).muted,
+      iconColor: color ?? hue?.beside(theme.colorScheme.onSurface),
       minimumSize: const Size(200, 48),
       textStyle: theme.textTheme.labelLarge!.copyWith(
         fontSize: 17,
@@ -1463,7 +1473,11 @@ class _ViewHead extends StatelessWidget {
             onTap: onBack,
             child: const Row(
               spacing: 6,
-              children: [Icon(Icons.arrow_back), Text('สินค้า/สต็อก')],
+              children: [
+                Icon(Icons.arrow_back),
+                HueIcon(Icons.inventory_2_outlined, AppColors.goods),
+                Text('สินค้า/สต็อก'),
+              ],
             ),
           ),
         ),

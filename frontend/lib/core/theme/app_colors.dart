@@ -72,6 +72,17 @@ class AppColors {
   static const Color errorBanner = Color(0xFFF8D7DA);
   static const Color errorBannerDark = Color(0xFF4A1015);
 
+  // ── Kinds of work ──
+  // One colour each, on icons only: the menu's places have them, and an entry of
+  // any other menu has the one of its kind. So "the blue one" is a paper wherever
+  // it is. A product category is a square, never an icon.
+  static const selling = Hue(Color(0xFF1A6E1A), Color(0xFF69C95A)); // green
+  static const papers = Hue(Color(0xFF0F48C2), Color(0xFF62A0FF)); // blue
+  static const goods = Hue(Color(0xFF7D3FDA), Color(0xFFCDA2FF)); // violet
+  static const people = Hue(Color(0xFF9A1184), Color(0xFFFA6CCB)); // pink
+  static const shop = Hue(Color(0xFF00707E), Color(0xFF55E3EA)); // teal: money
+  static const setup = Hue(Color(0xFF4A545E), gray300); // grey
+
   // ── Product categories ──
   /// None is orange, yellow or red: those are the main button, low stock and
   /// out of stock.

@@ -11,6 +11,9 @@
   page, no borders, square corners (7-10), no pills. Orange is the one main button of a screen (`FilledButton`), never an icon
   or a second button (`OutlinedButton` = grey block). Yellow = low stock, red = out or debt. Nothing under 13 px, 48 px to
   touch. Colours from `ColorScheme`/`AppTones`, sizes from `AppType`, filters are `PageChip`.
+  Colour to find things by (owner 2026-12-30), always beside its word: a product category is a small square, `CategoryLabel`
+  (the colour comes from its name, `AppColors.catColor`, and stays when others are added or deleted); a kind of work is an icon
+  (`AppColors.selling`/`papers`/`goods`/`people`/`shop`/`setup`), the same in the menu, on the place's pages and in every other menu.
 - **Whole-screen zoom (#686):** `UiZoom` wraps the app in `MaterialApp.builder`. Code that needs the real
   window size must use `MediaQueryData.fromView(View.of(context))`; everything else uses `MediaQuery`
   (the zoomed logical screen). The route smoke test runs every screen at 3x on 1920x1080 and 2x on

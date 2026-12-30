@@ -22,9 +22,9 @@ import 'credit_not_deducted_banner.dart';
 import 'password_changed_banner.dart';
 import 'place_nav.dart';
 
-/// The place's icon, with the owner count on the place that holds that list.
+/// The place's icon beside text in [color], with the owner count on the place that holds that list.
 Widget _placeIcon(NavPlace place, {required Color color, double? size}) {
-  final icon = Icon(place.icon, color: color, size: size);
+  final icon = Icon(place.icon, color: place.hue.beside(color), size: size);
   return place.hasOwnerReview ? OwnerCountBadge(child: icon) : icon;
 }
 
@@ -332,7 +332,13 @@ class _TopBar extends StatelessWidget {
                 child:
                     placeNav ??
                     (place != null
-                        ? name(place.label)
+                        ? Row(
+                            spacing: 8,
+                            children: [
+                              Icon(place.icon, color: place.hue.bright),
+                              Expanded(child: name(place.label)),
+                            ],
+                          )
                         : StreamBuilder(
                             stream: context
                                 .read<SettingsRepository>()
