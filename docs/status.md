@@ -298,6 +298,8 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 **2026-12-30 — `mob04` retired (owner decision).** Its job is out of `deploy.yml`, new APKs point at the Pi, and the owner PC now watches the Pi instead ("Srisurart pi5 watchdog"; both `mob04` tasks disabled, its 60 pulled backup sets kept). Rules: "`mob04` is retired" in `docs/rules/ci-cd-deploy.md`.
 
+**2026-12-30 (fourth release, #951) — colour to find things by.** Merge commit `2739caf1`, on the Pi since 22:27; `bedd328` still an ancestor. #950: each product category, each place of the menu and each entry of the menus inside the pages has a colour (rules in `docs/rules/flutter-client.md`). Labels printed from now on have other category colours than those on the shelf. No migration, no server change.
+
 **2026-12-30 (third release, #947) — an empty page asks again.** Merge commit `6b5d9f2d`, on the Pi since 00:27. #940: when `main.dart.js` does not arrive while the app opens, the page asks for it again and then says so. The rest is tests (#934, #936 to #939). No migration, no server change.
 
 **2026-12-29 (second release, #926) — late answers, honest books, backups to trust, a product by photo.** Merge commit; `bedd328` still an ancestor. Migrations `1788652805500` (platform tables read-only for the app) and `1788652806500` (four CHECKs on the books; it stops at an old bill that does not add up, so run #917's read-only query first: four zeros). Deploy evidence and what happened hour by hour: `docs/handoff_log/perf-and-qa-overhaul-2026-12-28.md`.

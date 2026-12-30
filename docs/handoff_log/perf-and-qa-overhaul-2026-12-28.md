@@ -280,6 +280,15 @@ The owner asked for some colour on the product categories, then on the menus and
 - Labels printed from now on have other category colours than the ones already on the shelf.
 - Open: whether the owner wants it stronger (a larger square, a category mark on the sell cards).
 
+### 2026-12-30 22:27 The fourth release is on the Pi
+
+- Release #951, merge commit `2739caf1`; `bedd328` still an ancestor; the tree of `main` is the tested one. Client only.
+- A second reviewer who had not written it: ship, four nits, none urgent (a manual "Deploy (pi5)" run would wait for a runner that does not exist; the category manager overflows a little with 12 or more categories on a phone; a category deleted on another till can keep a colour in the reports; "อื่นๆ" in the reports gets a square).
+- The deploy rehearsal of #951 failed once, before any container was replaced, and rolled back. The second run of the same commit passed. The reason of the first was not in the log; #952 makes the step print the failed task.
+- The first install attempt stopped at the backup, nothing deployed: Drive refused. **My mistake:** at 21:10 I listed Drive with `sudo rclone`; rclone renewed its token and wrote `rclone.conf` back as root, so `deploy` could not read it. Owner set back to `deploy`; no scheduled backup fell in between; both dumps of the evening are on Drive.
+- Then: backup local and Drive, `deploy.yml` `failed=0`, `.current_sha` = `main`, ready 200, three API instances healthy, no error in their logs, data unchanged (2 products, 0 sales).
+- Not checked: the iPad.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.

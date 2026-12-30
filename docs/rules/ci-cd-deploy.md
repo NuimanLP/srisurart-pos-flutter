@@ -270,6 +270,8 @@
   Stale waiting runs block `deploy-pi5` (cancel them).
   🔴 **Before approving `pi5`, run `ssh pi5-deploy '/opt/pos/scripts/backup-db.sh /opt/pos/backups'`** — CD (the playbook)
   dumps the DB only when a migration is pending; `pos-deploy.sh` takes no backup and stays that way.
+  🔴 **On the Pi run `rclone` only as `deploy`** (`sudo -u deploy rclone --config /opt/pos/rclone/rclone.conf …`), never as root, not even to list:
+  it renews its token and writes the file back as its own, and from then on no backup reaches Drive (2026-12-30).
   Runner setup + rehearsal: `docs/tutorial/pi5-full-stack-tutorial.md` §7.
 - **Tailscale on `mob04` (2026-10-13, `docs/research/tailscale-remote-access-plan-2026-10-13.md`):** subnet router for
   `172.30.58.20/32` only (`tag:pos-server`, Personal plan = non-commercial). 🔴 `--snat-subnet-routes=false` is required —
