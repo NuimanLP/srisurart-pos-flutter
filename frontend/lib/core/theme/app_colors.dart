@@ -72,30 +72,57 @@ class AppColors {
   static const Color errorBanner = Color(0xFFF8D7DA);
   static const Color errorBannerDark = Color(0xFF4A1015);
 
-  // ── Category color palette (CAT_PALETTE from db.js getCatColor) ──
-  // Consistent color per category name (index into the seeded category order).
-  static const List<Color> catPalette = [
-    Color(0xFF1E4A80),
-    Color(0xFFC04E10),
-    Color(0xFF3B6D11),
-    Color(0xFF6B2DA8),
-    Color(0xFF1A6B5C),
-    Color(0xFF8B4513),
-    Color(0xFF1A5C8B),
-    Color(0xFF8B2840),
-    Color(0xFF4A6B1A),
-    Color(0xFF6B4A1A),
+  // ── Product categories ──
+  /// None is orange, yellow or red: those are the main button, low stock and
+  /// out of stock.
+  static const List<Hue> catPalette = [
+    Hue(Color(0xFF3F2DBA), Color(0xFF8E93FF)), // indigo
+    Hue(Color(0xFF734869), Color(0xFFBE9BB1)), // plum
+    Hue(Color(0xFF9A1192), Color(0xFFF773D8)), // magenta
+    Hue(Color(0xFF5B7300), Color(0xFF94B95A)), // olive
+    Hue(Color(0xFF0B5A12), Color(0xFFA2EBA3)), // green
+    Hue(Color(0xFF40464A), Color(0xFFCCDDEE)), // slate
+    Hue(Color(0xFF7D5F48), Color(0xFFD0B49F)), // brown
+    Hue(Color(0xFF0D7471), Color(0xFF44D0D1)), // teal
+    Hue(Color(0xFF126BB9), Color(0xFF46A4DA)), // sky
+    Hue(Color(0xFF8034E0), Color(0xFFCFA3FF)), // violet
   ];
 
-  /// Port of getCatColor(name): index into [catPalette] by the category's
-  /// position in [categories]; falls back to a 31-based char hash for unknowns.
-  static Color catColor(String name, List<String> categories) {
-    final idx = categories.indexOf(name);
-    if (idx >= 0) return catPalette[idx % catPalette.length];
-    int h = 0;
-    for (var i = 0; i < name.length; i++) {
-      h = (h * 31 + name.codeUnitAt(i)) & 0xffffffff;
+  /// The colour of the category [name], on screen and on the printed label.
+  ///
+  /// It comes from the name, not from the place in the list: a colour the shop
+  /// has learned stays when another category is added or deleted. Two names that
+  /// ask for the same one: the earlier in [categories] has it, the later takes
+  /// the next free one, so ten categories have ten colours. Only such a later
+  /// one can change, when the earlier is deleted. (61: with it the shop's seven
+  /// names ask for seven different ones, so none of them ever does.)
+  static Hue catColor(String name, List<String> categories) {
+    var taken = <int>{};
+    var slot = 0;
+    for (final c in [...categories, name]) {
+      if (taken.length == catPalette.length) taken = {};
+      var hash = 0;
+      for (final unit in c.codeUnits) {
+        hash = (hash * 61 + unit) & 0x7fffffff;
+      }
+      slot = hash % catPalette.length;
+      while (!taken.add(slot)) {
+        slot = (slot + 1) % catPalette.length;
+      }
+      if (c == name) break;
     }
-    return catPalette[h.abs() % catPalette.length];
+    return catPalette[slot];
   }
+}
+
+/// A colour for a small mark or an icon beside a word, in two shades: [deep]
+/// for a light surface (white on it reads too), [bright] for a dark one.
+class Hue {
+  const Hue(this.deep, this.bright);
+
+  final Color deep;
+  final Color bright;
+
+  /// The shade for the surface on which text is [ink].
+  Color beside(Color ink) => ink.computeLuminance() > 0.3 ? bright : deep;
 }

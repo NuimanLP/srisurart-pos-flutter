@@ -35,6 +35,7 @@ import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
 import '../../domain/models/product_draft.dart';
 import '../widgets/app_button.dart';
+import '../widgets/category_label.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/number_pad.dart';
 import '../widgets/photo_camera_session.dart';
@@ -1155,6 +1156,7 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
       _Step.category => _choices(
         title: 'เลือกประเภท',
         options: widget.categories,
+        categories: true,
         onChosen: (v) => _setNumber(() => _draft[ProductField.category] = v),
       ),
       _Step.pickCode => _choices(
@@ -1359,6 +1361,7 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
     required String title,
     required List<String> options,
     required ValueChanged<String> onChosen,
+    bool categories = false,
     bool partNo = false,
     bool photo = false,
     String? quietLabel,
@@ -1399,7 +1402,10 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
                         horizontal: 20,
                         vertical: 14,
                       ),
-                      child: Text(o, style: partNo ? _bigCode : AppType.name),
+                      child: DefaultTextStyle.merge(
+                        style: partNo ? _bigCode : AppType.name,
+                        child: categories ? CategoryLabel(o, options) : Text(o),
+                      ),
                     ),
                   ),
                 ),
@@ -1587,6 +1593,7 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
           () => _go(_Step.category),
           key: 'card-category',
           text: d[ProductField.category],
+          category: true,
           unsure: d.isUnsure(ProductField.category),
           missing: 'ยังไม่เลือก',
         ),
@@ -1811,6 +1818,7 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
     required String key,
     required String text,
     String? missing,
+    bool category = false,
     bool unsure = false,
     bool last = false,
     TextStyle style = AppType.amount,
@@ -1840,7 +1848,12 @@ class _AddByPhotoPageState extends State<AddByPhotoPage> {
                 spacing: 8,
                 runSpacing: 2,
                 children: [
-                  if (text.isNotEmpty)
+                  if (text.isNotEmpty && category)
+                    DefaultTextStyle.merge(
+                      style: style,
+                      child: CategoryLabel(text, widget.categories),
+                    )
+                  else if (text.isNotEmpty)
                     Text(text, textAlign: TextAlign.end, style: style)
                   else if (missing != null)
                     _Yellow(missing)

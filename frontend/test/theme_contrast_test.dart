@@ -78,6 +78,36 @@ void main() {
         }
       });
 
+      // Marks and icons need 3:1; only the printed label has text on one.
+      test('category colours on every surface they lie on', () {
+        final on = theme.filledButtonTheme.style!; // the reserved orange
+        final light = name == 'light';
+        final surfaces = {
+          'page': theme.scaffoldBackgroundColor,
+          'sheet': s.surface,
+          'quiet block': Color.alphaBlend(tones.quiet, s.surface),
+          'containerHighest': s.surfaceContainerHighest,
+        };
+        for (final hue in AppColors.catPalette) {
+          final mark = hue.beside(s.onSurface);
+          expect(mark, light ? hue.deep : hue.bright);
+          for (final b in surfaces.entries) {
+            expect(
+              _contrast(mark, b.value),
+              greaterThanOrEqualTo(3),
+              reason: '$mark on ${b.key}',
+            );
+          }
+          // A selected chip.
+          expect(
+            _contrast(hue.beside(s.onPrimary), s.primary),
+            greaterThanOrEqualTo(3),
+          );
+          expect(mark, isNot(on.backgroundColor!.resolve({})));
+          _expectAA('printed label', AppColors.white, hue.deep);
+        }
+      });
+
       test('orange is the next step only', () {
         final filled = theme.filledButtonTheme.style!;
         final fill = filled.backgroundColor!.resolve({})!;

@@ -31,7 +31,7 @@ const _compatLabel = Color(0xFF6B8FAF);
 class LabelPrinter extends StatefulWidget {
   final List<ProductRow> products;
   final List<String> selectedIds;
-  final List<String> categories; // for catColor() parity
+  final List<String> categories; // for AppColors.catColor
   final String shopNameEN;
 
   const LabelPrinter({
@@ -93,7 +93,9 @@ class _LabelPrinterState extends State<LabelPrinter> {
   List<ProductRow> get _printProducts =>
       widget.products.where((p) => _selected.contains(p.id)).toList();
 
-  Color _catColor(String cat) => AppColors.catColor(cat, widget.categories);
+  /// White text on it reads.
+  Color _catColor(String cat) =>
+      AppColors.catColor(cat, widget.categories).deep;
 
   List<ProductRow> get _listed {
     final q = _query.trim().toLowerCase();
