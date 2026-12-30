@@ -141,7 +141,13 @@ must_deploy() {
     echo "who has the port:"
     ss -ltnp '( sport = :80 or sport = :443 )'
   fi
-  [[ "$rc" == 0 ]] || { tail -n 80 "$WORK/deploy.log"; die "deploying $2 failed"; }
+  if [[ "$rc" != 0 ]]; then
+    # The log ends with the rollback, a whole playbook of its own: say first which task failed.
+    echo "what failed:"
+    grep -B 2 -A 15 -E '^(fatal|failed): |::error::' "$WORK/deploy.log" | cut -c 1-3000 | head -n 120 || true
+    tail -n 80 "$WORK/deploy.log"
+    die "deploying $2 failed"
+  fi
   [[ "$(cat "$APP/.current_sha")" == "$2" ]] || { tail -n 80 "$WORK/deploy.log"; die ".current_sha is not $2"; }
 }
 shop() { # <seed|sell>
