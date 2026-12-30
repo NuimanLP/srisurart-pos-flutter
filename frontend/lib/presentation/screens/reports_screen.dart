@@ -30,6 +30,7 @@ import '../repositories/repository_providers.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/bill_history_notice.dart';
+import '../widgets/category_label.dart';
 import '../widgets/closing_report.dart' show costDisclosureLines;
 import '../widgets/empty_state.dart';
 import '../widgets/loading_view.dart';
@@ -122,12 +123,14 @@ class _ReportsData {
   /// cost at sale.
   final List<SaleWithItems> originalSales;
   final List<ProductRow> products;
+  final List<String> categories;
   final double taxRate;
   const _ReportsData({
     required this.sales,
     required this.returns,
     required this.originalSales,
     required this.products,
+    required this.categories,
     required this.taxRate,
   });
 }
@@ -171,6 +174,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         returns.map((r) => r.ret.saleId).where((id) => !inRange.contains(id)),
       ),
       products: await productsRepo.getAll(),
+      categories: await productsRepo.getCachedCategories(),
       taxRate: (await settingsRepo.getSettings()).taxRate,
     );
   }
@@ -329,7 +333,11 @@ class _ReportsView extends StatelessWidget {
         empty: 'ยังไม่มีข้อมูล',
         children: [
           for (final z in zones)
-            _CategoryBar(z.key, z.value, of: zones.first.value),
+            _CategoryBar(
+              CategoryLabel(z.key, data.categories, maxLines: 1),
+              z.value,
+              of: zones.first.value,
+            ),
         ],
       ),
       if (lowStock.isNotEmpty)
@@ -625,7 +633,7 @@ class _ReportRow extends StatelessWidget {
 
 /// A category's revenue over a bar as long as its share of the largest one's.
 class _CategoryBar extends StatelessWidget {
-  final String label;
+  final Widget label;
   final double value;
   final double of;
   const _CategoryBar(this.label, this.value, {required this.of});
@@ -640,11 +648,9 @@ class _CategoryBar extends StatelessWidget {
           spacing: 12,
           children: [
             Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: DefaultTextStyle.merge(
                 style: const TextStyle(fontSize: 16, height: 1.35),
+                child: label,
               ),
             ),
             Text(baht(value), style: AppType.name),

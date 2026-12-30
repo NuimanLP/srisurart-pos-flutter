@@ -22,6 +22,7 @@ import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/device_enrolment_dialog.dart';
+import '../widgets/hue_icon.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/page_controls.dart';
 import '../widgets/status_chip.dart';
@@ -173,6 +174,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                                 spacing: 6,
                                 children: [
                                   Icon(Icons.arrow_back),
+                                  HueIcon(Icons.settings_outlined, AppColors.setup),
                                   Text('ตั้งค่า'),
                                 ],
                               ),

@@ -44,8 +44,10 @@ import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/barcode_scan_button.dart';
 import '../widgets/bill_history_notice.dart';
+import '../widgets/category_label.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/hue_icon.dart';
 import '../widgets/instant_keyboard_inset.dart';
 import '../widgets/label_printer.dart';
 import '../widgets/lazy_data_table.dart';
@@ -652,7 +654,10 @@ class _StockTabState extends State<_StockTab> {
                           padding: EdgeInsets.fromLTRB(14, 0, 14, 12),
                           child: SizedBox(
                             width: double.infinity,
-                            child: Text(_degradedMessage, style: AppType.second),
+                            child: Text(
+                              _degradedMessage,
+                              style: AppType.second,
+                            ),
                           ),
                         ),
                       _filters(filtered),
@@ -865,7 +870,7 @@ class _StockTabState extends State<_StockTab> {
         column('คงเหลือ', _selecting ? 72 : 65),
         const DataColumn(label: Text('สินค้า'), columnWidth: FlexColumnWidth()),
         column('รหัส', 178),
-        column('ประเภท', 110),
+        column('ประเภท', 130),
         column('ราคาขาย', 110, numeric: true),
         column('ทุน', 94, numeric: true),
         column('', 123),
@@ -918,11 +923,9 @@ class _StockTabState extends State<_StockTab> {
         ),
         DataCell(_partNo(p)),
         DataCell(
-          Text(
-            p.category,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+          DefaultTextStyle.merge(
             style: const TextStyle(fontSize: 16),
+            child: CategoryLabel(p.category, _categories, maxLines: 2),
           ),
         ),
         DataCell(money(_priceText(p))),
@@ -1231,7 +1234,10 @@ class _StockTabState extends State<_StockTab> {
 
   Widget _categoryMenu() => _MenuChip(
     key: const Key('products-category'),
-    label: _filterCat ?? 'ทุกประเภท', // owner 2026-12-29 (target-products.png)
+    label: switch (_filterCat) {
+      final c? => CategoryLabel(c, _categories, maxLines: 1),
+      null => const Text('ทุกประเภท'), // owner 2026-12-29 (target-products.png)
+    },
     selected: _filterCat != null,
     items: [
       for (final c in [null, ..._categories])
@@ -1239,13 +1245,14 @@ class _StockTabState extends State<_StockTab> {
           context,
           c ?? 'ทุกประเภท',
           () => setState(() => _filterCat = c),
+          mark: c == null ? null : CategoryMark(c, _categories),
         ),
     ],
   );
 
   Widget _stockMenu(List<ProductRow> filtered) => _MenuChip(
     key: const Key('products-tasks'),
-    label: 'งานสต็อก', // owner 2026-12-29 (target-products.png)
+    label: const Text('งานสต็อก'), // owner 2026-12-29 (target-products.png)
     items: [
       // Counting needs no connection; applying it is refused while Degraded,
       // like ปรับสต็อก.
@@ -1254,6 +1261,7 @@ class _StockTabState extends State<_StockTab> {
         'ตรวจนับสต็อก', // agent ร่าง
         _busy ? null : _openStocktake,
         icon: Icons.fact_check_outlined,
+        hue: AppColors.goods,
         key: const Key('stocktake-open'),
       ),
       // The dialog starts with every product shown here.
@@ -1262,12 +1270,14 @@ class _StockTabState extends State<_StockTab> {
         'พิมพ์ป้าย',
         () => _printLabels([for (final p in filtered) p.id]),
         icon: Icons.print_outlined,
+        hue: AppColors.goods,
       ),
       _menuItem(
         context,
         'สั่งซื้อ',
         () => context.go(AppRoutes.purchaseOrders),
         icon: Icons.local_shipping_outlined,
+        hue: AppColors.papers,
         key: const Key('products-purchase-orders'),
       ),
       _menuItem(
@@ -1275,30 +1285,35 @@ class _StockTabState extends State<_StockTab> {
         'ซัพพลายเออร์',
         () => widget.onOpen(_View.suppliers),
         icon: Icons.factory_outlined,
+        hue: AppColors.people,
       ),
       _menuItem(
         context,
         'คำนวณราคา',
         () => widget.onOpen(_View.prices),
         icon: Icons.calculate_outlined,
+        hue: AppColors.shop,
       ),
       _menuItem(
         context,
         'รายงานสต็อก',
         () => widget.onOpen(_View.report),
         icon: Icons.bar_chart,
+        hue: AppColors.shop,
       ),
       _menuItem(
         context,
         'ค้นหาตามรุ่นรถ',
         _openVehicleSearch,
         icon: Icons.directions_car_outlined,
+        hue: AppColors.selling,
       ),
       _menuItem(
         context,
         'จัดการประเภท',
         () => setState(() => _showCatMgr = true),
         icon: Icons.category_outlined,
+        hue: AppColors.setup,
       ),
       const Divider(height: 9),
       _menuItem(
@@ -1331,7 +1346,9 @@ class _StockTabState extends State<_StockTab> {
                   children: [
                     for (final c in _categories)
                       Chip(
-                        label: Text(c),
+                        backgroundColor: AppTones.of(context).quiet,
+                        side: BorderSide.none,
+                        label: CategoryLabel(c, _categories),
                         deleteIcon: const Icon(Icons.close, size: 18),
                         onDeleted: isDegraded || _busy
                             ? null
@@ -1384,7 +1401,7 @@ class _MenuChip extends StatelessWidget {
     required this.items,
   });
 
-  final String label;
+  final Widget label;
   final bool selected;
   final List<Widget> items;
 
@@ -1399,7 +1416,7 @@ class _MenuChip extends StatelessWidget {
       onTap: () => menu.isOpen ? menu.close() : menu.open(),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 200),
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: label,
       ),
     ),
   );
@@ -1411,6 +1428,8 @@ Widget _menuItem(
   VoidCallback? onPressed, {
   Key? key,
   IconData? icon,
+  Hue? hue,
+  Widget? mark,
   Color? color,
 }) {
   final theme = Theme.of(context);
@@ -1418,14 +1437,14 @@ Widget _menuItem(
     key: key,
     style: MenuItemButton.styleFrom(
       foregroundColor: color ?? theme.colorScheme.onSurface,
-      iconColor: color ?? AppTones.of(context).muted,
+      iconColor: color ?? hue?.beside(theme.colorScheme.onSurface),
       minimumSize: const Size(200, 48),
       textStyle: theme.textTheme.labelLarge!.copyWith(
         fontSize: 17,
         fontWeight: FontWeight.w600,
       ),
     ),
-    leadingIcon: icon == null ? null : Icon(icon),
+    leadingIcon: icon == null ? mark : Icon(icon),
     onPressed: onPressed,
     child: Text(label),
   );
@@ -1454,7 +1473,11 @@ class _ViewHead extends StatelessWidget {
             onTap: onBack,
             child: const Row(
               spacing: 6,
-              children: [Icon(Icons.arrow_back), Text('สินค้า/สต็อก')],
+              children: [
+                Icon(Icons.arrow_back),
+                HueIcon(Icons.inventory_2_outlined, AppColors.goods),
+                Text('สินค้า/สต็อก'),
+              ],
             ),
           ),
         ),
@@ -3366,6 +3389,7 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
               child: DropdownButtonFormField<String>(
                 initialValue: _categoryMissing ? null : _category,
                 isDense: true,
+                isExpanded: true,
                 decoration: InputDecoration(
                   isDense: true,
                   border: const OutlineInputBorder(),
@@ -3385,7 +3409,16 @@ class _ProductEditDialogState extends State<_ProductEditDialog> {
                             _category!,
                           ..._categories,
                         ]
-                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c,
+                            // Smaller rather than cut.
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: CategoryLabel(c, _categories),
+                            ),
+                          ),
+                        )
                         .toList(),
                 onChanged: (v) => setState(() {
                   _category = v ?? _category;

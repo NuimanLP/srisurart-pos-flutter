@@ -2,7 +2,7 @@
 //
 // Implementation of the Products service contract. Ports db.js:
 //   getProducts/saveProducts/addProduct/updateProduct/deleteProduct/adjustStock
-//   getCategories/addCategory/deleteCategory + getCatColor.
+//   getCategories/addCategory/deleteCategory.
 //
 // Behaviour (from db.js):
 //  • getAll/watchAll → on read, migrate legacy `zone` field to `category` using
@@ -15,7 +15,6 @@
 //  • adjustStock → MANUAL adjust CLAMPS at 0 (max(0, stock+delta)), updates the
 //    product, AND logs a movement via MovementsRepository.
 //  • getCategories → Categories ordered by position; SEED_CATEGORIES if empty.
-//  • catColor → CAT_PALETTE[index-in-categories % len], hash fallback for unknown.
 
 import 'dart:convert';
 
@@ -86,20 +85,6 @@ class ProductsRepository {
     'น้ำมัน',
     'เบรก',
     'ตัวถัง',
-  ];
-
-  /// Category color palette — consistent color per category name (db.js CAT_PALETTE).
-  static const List<String> catPalette = [
-    '#1E4A80',
-    '#C04E10',
-    '#3B6D11',
-    '#6B2DA8',
-    '#1A6B5C',
-    '#8B4513',
-    '#1A5C8B',
-    '#8B2840',
-    '#4A6B1A',
-    '#6B4A1A',
   ];
 
   /// Legacy zone → category mapping (db.js getProducts zoneMap).
@@ -176,7 +161,9 @@ class ProductsRepository {
     }
     if (dup) return null;
 
-    final row = data.copyWith(id: Value(newUuid()), partNo: Value(partNo)).stamped;
+    final row = data
+        .copyWith(id: Value(newUuid()), partNo: Value(partNo))
+        .stamped;
     return db.into(db.products).insertReturning(row);
   }
 
@@ -187,9 +174,12 @@ class ProductsRepository {
       final newPart = patch.partNo.value.trim().toLowerCase();
       final bool collides;
       if (_isAsciiOnly(newPart)) {
-        final rows = await (db.select(db.products)..where(
-          (t) => t.id.equals(id).not() & t.partNo.lower().equals(newPart),
-        )).get();
+        final rows =
+            await (db.select(db.products)..where(
+                  (t) =>
+                      t.id.equals(id).not() & t.partNo.lower().equals(newPart),
+                ))
+                .get();
         collides = rows.isNotEmpty;
       } else {
         final all = await db.select(db.products).get();
@@ -417,20 +407,5 @@ class ProductsRepository {
   /// db.js deleteCategory: drop the matching category row.
   Future<void> deleteCategory(String name) async {
     await (db.delete(db.categories)..where((t) => t.name.equals(name))).go();
-  }
-
-  /// Port of db.js getCatColor: CAT_PALETTE[index-in-categories % len]; hash
-  /// fallback for categories not in the list.
-  static String catColor(String name, List<String> cats) {
-    final idx = cats.indexOf(name);
-    if (idx >= 0) return catPalette[idx % catPalette.length];
-    // Fallback: hash for unknown categories, mirrors db.js getCatColor exactly.
-    // JS `& 0xffffffff` coerces to a SIGNED 32-bit int (then Math.abs). Dart ints
-    // are 64-bit, so emulate the signed 32-bit wrap with .toSigned(32).
-    var h = 0;
-    for (var i = 0; i < name.length; i++) {
-      h = (h * 31 + name.codeUnitAt(i)).toSigned(32);
-    }
-    return catPalette[h.abs() % catPalette.length];
   }
 }

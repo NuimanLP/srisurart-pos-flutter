@@ -14,6 +14,7 @@ import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
 import '../blocs/cart_cubit.dart';
 import 'checkout_cart_line.dart';
+import 'hue_icon.dart';
 import 'money_input_formatters.dart';
 import 'sync_status_builder.dart';
 
@@ -206,11 +207,13 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
     final more = w.lines.isNotEmpty && !w.paying;
     final addCustomer = (
       'pick-customer',
+      Icons.person_search,
       'เพิ่มลูกค้า', // agent ร่าง — owner approval
       w.onPickCustomer,
     );
     final addMechanic = (
       'pick-mechanic',
+      Icons.build,
       'เพิ่มช่าง', // agent ร่าง — owner approval
       w.onPickMechanic,
     );
@@ -241,11 +244,13 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
                           changes: [
                             (
                               'mechanic-other',
+                              Icons.build,
                               'เลือกช่างคนอื่น', // agent ร่าง — owner approval
                               w.onPickMechanic,
                             ),
                             (
                               'mechanic-chip-clear',
+                              Icons.person_remove_outlined,
                               'เอาช่างออก', // agent ร่าง — owner approval
                               w.onClearMechanic,
                             ),
@@ -264,11 +269,13 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
                           changes: [
                             (
                               'customer-other',
+                              Icons.person_search,
                               'เลือกลูกค้าคนอื่น', // agent ร่าง — owner approval
                               w.onPickCustomer,
                             ),
                             (
                               'customer-chip-clear',
+                              Icons.person_remove_outlined,
                               'เอาลูกค้าออก', // agent ร่าง — owner approval
                               w.onClearCustomer,
                             ),
@@ -349,7 +356,8 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
     required String changeKey,
     required List<String> label,
     required String name,
-    required List<(String key, String text, VoidCallback action)> changes,
+    required List<(String key, IconData icon, String text, VoidCallback action)>
+    changes,
   }) => Row(
     spacing: 10,
     children: [
@@ -386,8 +394,15 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
         tooltip: '',
         onSelected: (action) => action(),
         itemBuilder: (_) => [
-          for (final (key, text, action) in changes)
-            PopupMenuItem(key: Key(key), value: action, child: Text(text)),
+          for (final (key, icon, text, action) in changes)
+            PopupMenuItem(
+              key: Key(key),
+              value: action,
+              child: ListTile(
+                leading: HueIcon(icon, AppColors.people),
+                title: Text(text),
+              ),
+            ),
         ],
         child: Container(
           constraints: const BoxConstraints(minHeight: 48),
@@ -422,7 +437,7 @@ class _CheckoutBillPaneState extends State<CheckoutBillPane> {
           enabled: !isDegraded,
           value: widget.onQuote,
           child: const ListTile(
-            leading: Icon(Icons.description_outlined),
+            leading: HueIcon(Icons.description_outlined, AppColors.papers),
             title: Text('ใบเสนอราคา'),
           ),
         ),

@@ -17,7 +17,7 @@ part number and need three answers: is it here, how many, how much. So the numbe
 | ink | `#0B2444` navy | muted text `#4A6070` |
 | rail | `#071A33` | the current place is a white block with navy icon and text |
 | action | `#C24A0E` | **one per screen**: the main button. No other orange, not on icons, lines or the menu |
-| low / out | `#FFE9A8` on `#5F4700` / `#C0392B` with white | colour means state only; categories have no colours |
+| low / out | `#FFE9A8` on `#5F4700` / `#C0392B` with white | a block of colour means state only (small marks for categories and menu icons: owner 2026-12-30, `docs/rules/flutter-client.md`) |
 Dark theme: same layout, the existing navy surfaces. Text stays ≥ 4.5:1 (`theme_contrast_test.dart`).
 Type: Sarabun; **Barlow Condensed Bold for stock numbers and part numbers only** (Latin and digits, no Thai glyphs).
 Name 17/700, second line 14.5, price 20–21/700, total 42/700. Nothing under 13. Radius: 10 for sheets and big buttons,

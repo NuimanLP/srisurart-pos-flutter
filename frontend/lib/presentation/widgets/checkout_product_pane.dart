@@ -13,6 +13,7 @@ import '../../data/db/database.dart';
 import '../../data/repositories/favorites_repository.dart';
 import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
+import 'category_label.dart';
 import 'checkout_product_card.dart';
 import 'icon_in_text.dart';
 import 'instant_keyboard_inset.dart';
@@ -162,7 +163,7 @@ class CheckoutProductPane extends StatelessWidget {
         PageChip(
           selected: category == c,
           onTap: () => onCategory(c),
-          child: Text(c),
+          child: CategoryLabel(c, categories),
         ),
     ];
     return Padding(

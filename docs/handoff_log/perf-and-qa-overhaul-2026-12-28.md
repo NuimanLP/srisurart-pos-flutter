@@ -270,6 +270,16 @@ The owner asked why Discord shows several bots, then to take `mob04` out.
 - Left for the owner: remove `mob04-pos` in Tailscale, the offline runner `mob04-demo` and the environment `demo` on GitHub.
 - iPad "server connection error": Tailscale on the iPad was off (last seen 25 days before); no request from it had reached the Pi.
 
+### 2026-12-30 21:55 Colour for the categories, the places and the menus
+
+The owner asked for some colour on the product categories, then on the menus and pages too, so that each is easy to spot.
+
+- A category is a small coloured square beside its word (`CategoryLabel`), the same on the products page, sell page, add by photo, stock count, sales report and printed label. The colour comes from the name, so adding a category changes no other.
+- A kind of work is a coloured icon: the six places of the menu, their pages, the stock work menu, the bill menus, the settings topics and the payment methods. Orange, yellow and red keep their meaning.
+- Checked: whole `flutter test` 3,176 passed; `dart analyze` clean; the real web build in Chrome at 1180x820, light and dark, no page error. Not checked on the iPad.
+- Labels printed from now on have other category colours than the ones already on the shelf.
+- Open: whether the owner wants it stronger (a larger square, a category mark on the sell cards).
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.

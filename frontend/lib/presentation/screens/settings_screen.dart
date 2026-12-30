@@ -57,6 +57,7 @@ import '../widgets/app_card.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/device_enrolment_dialog.dart';
 import '../widgets/font_scale_controller.dart';
+import '../widgets/hue_icon.dart';
 import '../widgets/login_dialog.dart';
 import '../widgets/offline_pin_setup_dialog.dart';
 import '../widgets/page_controls.dart';
@@ -276,29 +277,50 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  // (key, label, what it is for) — the JS TABS + the account and QR topics.
+  // (key, icon, its colour, label, what it is for) — the JS TABS + the account
+  // and QR topics.
   static const _topics = [
     (
       'general',
+      Icons.storefront_outlined,
+      AppColors.shop,
       'ทั่วไป',
       // owner-ratified 2026-10-12, like the other lines here
       'ชื่อร้าน ที่อยู่ และค่าที่ใช้พิมพ์บนใบเสร็จและใบเสนอราคา',
     ),
     (
       'account',
+      Icons.person_outline,
+      AppColors.people,
       'บัญชี / ผูกเครื่อง',
       'ผู้ที่เข้าสู่ระบบ บทบาทของเครื่องนี้ และ PIN สำหรับขายตอนออฟไลน์',
     ),
     // เจ้าของรับรอง 2026-10-10
-    ('qr', 'บัญชีรับเงิน QR', 'บัญชีที่ลูกค้าสแกนจ่ายเงินตอนคิดเงิน'),
-    ('theme', 'ธีม', 'สีพื้นหลัง ขนาดตัวอักษร และการขยายหน้าจอ'),
+    (
+      'qr',
+      Icons.qr_code,
+      AppColors.shop,
+      'บัญชีรับเงิน QR',
+      'บัญชีที่ลูกค้าสแกนจ่ายเงินตอนคิดเงิน',
+    ),
+    (
+      'theme',
+      Icons.palette_outlined,
+      AppColors.setup,
+      'ธีม',
+      'สีพื้นหลัง ขนาดตัวอักษร และการขยายหน้าจอ',
+    ),
     (
       'backup',
+      Icons.save_outlined,
+      AppColors.papers,
       'สำรอง/กู้คืน',
       'เก็บสำเนาข้อมูลร้านไว้เป็นไฟล์ หรือนำไฟล์สำรองกลับมาใช้',
     ),
     (
       'export',
+      Icons.table_chart_outlined,
+      AppColors.papers,
       'ส่งออก CSV',
       'ดาวน์โหลดยอดขายและสต็อกเป็นไฟล์ CSV เปิดใน Excel ได้',
     ),
@@ -329,8 +351,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       for (final t in _topics)
                         _TopicRow(
-                          label: t.$2,
-                          about: t.$3,
+                          icon: t.$2,
+                          hue: t.$3,
+                          label: t.$4,
+                          about: t.$5,
                           selected: open == t.$1,
                           onTap: () => setState(() => _open = t.$1),
                         ),
@@ -376,12 +400,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onTap: () => setState(() => _open = null),
                       child: const Row(
                         spacing: 6,
-                        children: [Icon(Icons.arrow_back), Text('ตั้งค่า')],
+                        children: [
+                          Icon(Icons.arrow_back),
+                          HueIcon(Icons.settings_outlined, AppColors.setup),
+                          Text('ตั้งค่า'),
+                        ],
                       ),
                     ),
                     Expanded(
                       child: Text(
-                        _topics.firstWhere((t) => t.$1 == open).$2,
+                        _topics.firstWhere((t) => t.$1 == open).$4,
                         style: AppType.amount,
                       ),
                     ),
@@ -399,11 +427,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 /// One topic in the list: navy when it is the open one.
 class _TopicRow extends StatelessWidget {
+  final IconData icon;
+  final Hue hue;
   final String label;
   final String about;
   final bool selected;
   final VoidCallback onTap;
   const _TopicRow({
+    required this.icon,
+    required this.hue,
     required this.label,
     required this.about,
     required this.selected,
@@ -426,6 +458,13 @@ class _TopicRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             child: Row(
               children: [
+                Icon(
+                  icon,
+                  color: hue.beside(
+                    selected ? scheme.onPrimary : scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
