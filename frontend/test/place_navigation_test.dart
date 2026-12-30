@@ -50,7 +50,11 @@ import 'package:srisurart_pos/presentation/screens/returns_screen.dart';
 import 'package:srisurart_pos/presentation/screens/settings_screen.dart';
 import 'package:srisurart_pos/presentation/screens/vehicle_search_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/app_shell.dart';
+import 'package:srisurart_pos/presentation/widgets/category_label.dart';
 import 'package:srisurart_pos/presentation/widgets/font_scale_controller.dart';
+import 'package:srisurart_pos/presentation/widgets/hue_icon.dart';
+import 'package:srisurart_pos/presentation/widgets/page_controls.dart';
+import 'package:srisurart_pos/presentation/widgets/place_nav.dart';
 import 'package:srisurart_pos/presentation/widgets/theme_controller.dart';
 
 import 'support/fake_sync_facade.dart';
@@ -350,6 +354,63 @@ void main() {
     });
   });
 
+  testWidgets('a place has one colour: in the menu and on all its pages', (
+    tester,
+  ) async {
+    await withApp(tester, _landscape, () async {
+      for (final (path, _, placeName) in _screens) {
+        goTo(tester, path);
+        await settle(tester);
+        final rail = find.byKey(const Key('app-shell-rail'));
+        for (final p in [...navPlaces, navSettings]) {
+          final icon = tester.widget<Icon>(
+            find.descendant(of: rail, matching: find.byIcon(p.icon)),
+          );
+          expect(
+            icon.color,
+            p.label == placeName ? p.hue.deep : p.hue.bright,
+            reason: '$path: ${p.label}',
+          );
+        }
+        // The switcher's own button, or the way back to the place.
+        final place = navPlaces.where((p) => p.label == placeName).firstOrNull;
+        if (place == null || (!place.switcher && place.home == path)) continue;
+        final head = tester.widget<HueIcon>(
+          find.descendant(
+            of: find.byType(PageChip),
+            matching: find.byType(HueIcon),
+          ),
+        );
+        expect((head.icon, head.hue), (place.icon, place.hue), reason: path);
+      }
+    });
+  });
+
+  testWidgets('a category has the same colour on สินค้า and on ขาย', (
+    tester,
+  ) async {
+    await withApp(tester, _landscape, () async {
+      Set<Color?> marks() => {
+        for (final e in find.widgetWithText(CategoryLabel, 'ไฟฟ้า').evaluate())
+          (tester
+                      .widget<Container>(
+                        find.descendant(
+                          of: find.byWidget(e.widget),
+                          matching: find.byType(Container),
+                        ),
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color,
+      };
+      final onSell = marks();
+      expect(onSell, hasLength(1));
+      goTo(tester, AppRoutes.products);
+      await settle(tester);
+      expect(marks(), onSell);
+    });
+  });
+
   testWidgets('the menu and the switcher are there for a screen reader', (
     tester,
   ) async {
@@ -556,7 +617,9 @@ void main() {
     },
   );
 
-  testWidgets('ค้นหารุ่น has no switcher over it but a way back', (tester) async {
+  testWidgets('ค้นหารุ่น has no switcher over it but a way back', (
+    tester,
+  ) async {
     await withApp(tester, const Size(390, 844), () async {
       goTo(tester, AppRoutes.vehicleSearch);
       await settle(tester);
@@ -609,48 +672,51 @@ void main() {
     },
   );
 
-  testWidgets('a switcher button pressed while the keyboard closes still works, '
-      'and the row keeps its scroll position', (tester) async {
-    await withApp(tester, const Size(390, 844), () async {
-      goTo(tester, AppRoutes.cashDrawer);
-      await settle(tester);
-      tester.view.viewInsets = const FakeViewPadding(bottom: 336);
-      await settle(tester);
-      ScrollPosition row() => tester
-          .state<ScrollableState>(
-            find
-                .ancestor(
-                  of: segment(AppRoutes.reports),
-                  matching: find.byType(Scrollable),
-                )
-                .first,
-          )
-          .position;
-      await tester.drag(segment(AppRoutes.cashDrawer), const Offset(-180, 0));
-      await settle(tester);
-      final put = row().pixels;
-      expect(put, greaterThan(100));
+  testWidgets(
+    'a switcher button pressed while the keyboard closes still works, '
+    'and the row keeps its scroll position',
+    (tester) async {
+      await withApp(tester, const Size(390, 844), () async {
+        goTo(tester, AppRoutes.cashDrawer);
+        await settle(tester);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+        await settle(tester);
+        ScrollPosition row() => tester
+            .state<ScrollableState>(
+              find
+                  .ancestor(
+                    of: segment(AppRoutes.reports),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        await tester.drag(segment(AppRoutes.cashDrawer), const Offset(-180, 0));
+        await settle(tester);
+        final put = row().pixels;
+        expect(put, greaterThan(100));
 
-      // The press takes the focus, so the keyboard closes under the finger.
-      final press = await tester.startGesture(
-        tester.getCenter(segment(AppRoutes.reports)),
-      );
-      await tester.pump(const Duration(milliseconds: 200));
-      tester.view.viewInsets = FakeViewPadding.zero;
-      await settle(tester);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('app-shell-top-bar')),
-          matching: segment(AppRoutes.reports),
-        ),
-        findsNothing,
-      );
-      expect(row().pixels, put);
-      await press.up();
-      await settle(tester);
-      expect(find.byType(ReportsScreen), findsOneWidget);
-    });
-  });
+        // The press takes the focus, so the keyboard closes under the finger.
+        final press = await tester.startGesture(
+          tester.getCenter(segment(AppRoutes.reports)),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await settle(tester);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('app-shell-top-bar')),
+            matching: segment(AppRoutes.reports),
+          ),
+          findsNothing,
+        );
+        expect(row().pixels, put);
+        await press.up();
+        await settle(tester);
+        expect(find.byType(ReportsScreen), findsOneWidget);
+      });
+    },
+  );
 
   testWidgets(
     'a hand-scrolled switcher stays put when the owner count changes',
@@ -722,9 +788,7 @@ void main() {
   });
 
   testWidgets('ช่าง opens on who owes, largest balance on top; a search looks '
-      'through everyone', (
-    tester,
-  ) async {
+      'through everyone', (tester) async {
     await withApp(
       tester,
       _landscape,

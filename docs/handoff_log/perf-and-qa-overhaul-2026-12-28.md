@@ -243,6 +243,43 @@ PC `main` = GitHub `main` = Pi = `23f14ca3fa5dd3263e63821ed7a82004e8d5c9ed` (#92
 
 No migration, no server change.
 
+### 2026-12-30 00:27 The third release is on the Pi
+
+PC `main` = GitHub `main` = Pi = `6b5d9f2df2955b292dba175ef6b073a28034a2a6` (#947, merge commit, 58 checks green, `bedd328` still an ancestor).
+
+- Backup at 00:23 on the Pi and on Drive, then the deploy: `failed=0`, `/health/ready` 200, 2 products, 9 pieces, 0 sales, no alert, no error in the logs. Data checksums still on.
+- Also in it: #944 a weekly mutation run over the money code, #941 a cache for the slowest layer of throwaway test images (browser job: the image takes 59 s instead of about 2m40).
+- The browser test of #940 was flaky: the service worker could answer the second try, and the test did not count that. The trace shows the page's own retry 1.1 s after the failure. The test now blocks the service worker: green 20 of 20 on the new page, red 5 of 5 on the old one.
+
+**Left, known**
+
+- One of CanvasKit's own files that fails to load can still leave the page empty: the retry covers `flutter_bootstrap.js` and `main.*.dart.js` only.
+- The first mutation run leaves the most open in sales (118 survived, 60 not covered) and voids (38 and 40).
+- WebKit in the browser tests does not block yet; after 20 clean runs in a row it can.
+
+**Cleaned up:** 43 branches on GitHub and this work's own branches, worktrees and containers on the PC; every SHA is in `ops/branches-deleted-2026-12-26.txt` on the PC. Older worktrees and branches that this work did not make are left alone.
+
+### 2026-12-30 07:00 `mob04` is out
+
+The owner asked why Discord shows several bots, then to take `mob04` out.
+
+- Two senders: Grafana on the Pi (one block per API instance; the 23:17 "Resolved" was our two restarts at 23:01 and 23:05) and the watchdog on the PC, which still watched `mob04`.
+- PC: "Srisurart pi5 watchdog" installed, two runs OK. "Srisurart mob04 watchdog" and "Srisurart mob04 backup pull" disabled, not deleted; 60 backup sets kept.
+- GitHub: the `mob04` job and the `target` input are gone from `deploy.yml`; the APK default is the Pi.
+- The Pi has nothing that names `mob04` (timers, Gatus and Prometheus settings checked).
+- Left for the owner: remove `mob04-pos` in Tailscale, the offline runner `mob04-demo` and the environment `demo` on GitHub.
+- iPad "server connection error": Tailscale on the iPad was off (last seen 25 days before); no request from it had reached the Pi.
+
+### 2026-12-30 21:55 Colour for the categories, the places and the menus
+
+The owner asked for some colour on the product categories, then on the menus and pages too, so that each is easy to spot.
+
+- A category is a small coloured square beside its word (`CategoryLabel`), the same on the products page, sell page, add by photo, stock count, sales report and printed label. The colour comes from the name, so adding a category changes no other.
+- A kind of work is a coloured icon: the six places of the menu, their pages, the stock work menu, the bill menus, the settings topics and the payment methods. Orange, yellow and red keep their meaning.
+- Checked: whole `flutter test` 3,176 passed; `dart analyze` clean; the real web build in Chrome at 1180x820, light and dark, no page error. Not checked on the iPad.
+- Labels printed from now on have other category colours than the ones already on the shelf.
+- Open: whether the owner wants it stronger (a larger square, a category mark on the sell cards).
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.

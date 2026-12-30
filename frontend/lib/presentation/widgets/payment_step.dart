@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_tones.dart';
 import '../../core/utils/money.dart';
 import '../../data/db/database.dart';
@@ -29,13 +30,14 @@ import 'scan_keys.dart';
 /// The payment methods. [label] is the text shown and also the exact value
 /// stored in `SaleInput.paymentMethod` — do not reword.
 enum PaymentMethod {
-  cash('เงินสด', Icons.payments_outlined),
-  qr('โอน/QR', Icons.qr_code),
-  credit('เครดิตช่าง', Icons.credit_score);
+  cash('เงินสด', Icons.payments_outlined, AppColors.selling),
+  qr('โอน/QR', Icons.qr_code, AppColors.shop),
+  credit('เครดิตช่าง', Icons.credit_score, AppColors.people);
 
-  const PaymentMethod(this.label, this.icon);
+  const PaymentMethod(this.label, this.icon, this.hue);
   final String label;
   final IconData icon;
+  final Hue hue;
 
   /// The method stored as [label]; an unknown or missing value is cash, as in
   /// a parked bill without one.
@@ -374,6 +376,7 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
     final scheme = Theme.of(context).colorScheme;
     final active = widget.method == m;
     final enabled = m != PaymentMethod.credit || widget.mechanic != null;
+    final warn = m == PaymentMethod.credit && _overLimit;
     // Navy, not orange: orange is the confirm button.
     final fg = active
         ? scheme.onPrimary
@@ -400,11 +403,9 @@ class _PaymentStepState extends State<PaymentStep> with ScanUndo {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    m == PaymentMethod.credit && _overLimit
-                        ? Icons.warning_amber_rounded
-                        : m.icon,
+                    warn ? Icons.warning_amber_rounded : m.icon,
                     size: 22,
-                    color: fg,
+                    color: enabled && !warn ? m.hue.beside(fg) : fg,
                   ),
                   Text(
                     m.label,

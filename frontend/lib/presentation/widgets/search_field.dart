@@ -13,6 +13,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_tones.dart';
+import 'place_nav.dart';
 
 /// 48 px high, or 60 ([big]) on the screens where searching is the work.
 InputDecoration searchDecoration(
@@ -35,7 +36,11 @@ InputDecoration searchDecoration(
     fillColor: scheme.surface,
     prefixIcon: Padding(
       padding: EdgeInsets.only(left: big ? 16 : 12, right: big ? 12 : 8),
-      child: Icon(icon, size: big ? 28 : 22),
+      child: Icon(
+        icon,
+        size: big ? 28 : 22,
+        color: placeOf(context)?.hue.beside(scheme.onSurface),
+      ),
     ),
     // At least; a larger text makes it higher.
     constraints: BoxConstraints(minHeight: big ? 60 : 48),

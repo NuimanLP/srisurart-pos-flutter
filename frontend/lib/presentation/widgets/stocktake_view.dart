@@ -43,6 +43,7 @@ import '../../data/db/database.dart';
 import '../../data/repositories/products_repository.dart';
 import '../../domain/search/product_search.dart';
 import 'barcode_scan_button.dart';
+import 'category_label.dart';
 import 'checkout_cart_line.dart' show thaiNameFirst;
 import 'confirm_dialog.dart';
 import 'low_stock_alert.dart' show StockLevel, stockLevel;
@@ -527,7 +528,9 @@ class _StocktakePageState extends State<StocktakePage> {
                       }
                       _scope = c;
                     }),
-                    child: Text(c ?? 'ทั้งหมด'),
+                    child: c == null
+                        ? const Text('ทั้งหมด')
+                        : CategoryLabel(c, _categories),
                   ),
                 ),
             ],
@@ -688,9 +691,7 @@ class _StocktakePageState extends State<StocktakePage> {
                   leading: l.product.id == failedId
                       ? Icon(Icons.error, color: AppTones.of(context).danger)
                       : null,
-                  title: Text(
-                    thaiNameFirst(l.product.nameTH, l.product.name),
-                  ),
+                  title: Text(thaiNameFirst(l.product.nameTH, l.product.name)),
                   subtitle: Text(
                     // agent ร่าง
                     '${l.product.partNo} · ในระบบ ${l.product.stock} → นับได้ ${l.counted}',

@@ -20,6 +20,7 @@ import '../../data/repositories/shifts_repository.dart';
 import '../../data/sync/sync_facade.dart';
 import '../blocs/review_count_cubit.dart';
 import 'device_role_banner.dart';
+import 'hue_icon.dart';
 import 'page_controls.dart';
 
 class NavScreen {
@@ -36,6 +37,9 @@ class NavScreen {
 
 class NavPlace {
   final IconData icon;
+
+  /// Of its icon, in the menu and at the head of its pages.
+  final Hue hue;
   final String label;
 
   /// The first one is where the menu opens the place.
@@ -44,7 +48,13 @@ class NavPlace {
   /// False: the first screen has its own buttons to the others, and they have
   /// one back.
   final bool switcher;
-  const NavPlace(this.icon, this.label, this.screens, {this.switcher = true});
+  const NavPlace(
+    this.icon,
+    this.hue,
+    this.label,
+    this.screens, {
+    this.switcher = true,
+  });
 
   String get home => screens.first.path;
   bool contains(String location) => screens.any((s) => s.matches(location));
@@ -57,29 +67,29 @@ class NavPlace {
 // labels they had in the old menu.
 const List<NavPlace> navPlaces = [
   // agent ร่าง — owner approval
-  NavPlace(Icons.point_of_sale_outlined, 'ขาย', [
+  NavPlace(Icons.point_of_sale_outlined, AppColors.selling, 'ขาย', [
     NavScreen(AppRoutes.checkout, 'ขายสินค้า'),
     NavScreen(AppRoutes.vehicleSearch, 'ค้นหารุ่น'),
   ], switcher: false),
   // agent ร่าง — owner approval
-  NavPlace(Icons.receipt_long_outlined, 'บิล', [
+  NavPlace(Icons.receipt_long_outlined, AppColors.papers, 'บิล', [
     NavScreen(AppRoutes.bills, 'บิลทั้งหมด', ownControls: true),
     NavScreen(AppRoutes.returns, 'คืนสินค้า', ownControls: true),
     NavScreen(AppRoutes.quotes, 'ใบเสนอราคา', ownControls: true),
   ]),
   // agent ร่าง — owner approval
-  NavPlace(Icons.inventory_2_outlined, 'สินค้า', [
+  NavPlace(Icons.inventory_2_outlined, AppColors.goods, 'สินค้า', [
     NavScreen(AppRoutes.products, 'สินค้า/สต็อก'),
     NavScreen(AppRoutes.purchaseOrders, 'สั่งซื้อ', ownControls: true),
   ], switcher: false),
   // Opens on ช่าง: only mechanics can owe the shop money.
   // agent ร่าง — owner approval
-  NavPlace(Icons.people_outlined, 'ลูกค้า·ช่าง', [
+  NavPlace(Icons.people_outlined, AppColors.people, 'ลูกค้า·ช่าง', [
     NavScreen(AppRoutes.mechanics, 'ช่าง', ownControls: true),
     NavScreen(AppRoutes.customers, 'ลูกค้า', ownControls: true),
   ]),
   // agent ร่าง — owner approval
-  NavPlace(Icons.storefront_outlined, 'ร้านวันนี้', [
+  NavPlace(Icons.storefront_outlined, AppColors.shop, 'ร้านวันนี้', [
     NavScreen(AppRoutes.cashDrawer, 'ลิ้นชัก', ownControls: true),
     NavScreen(AppRoutes.reports, 'รายงาน', ownControls: true),
     // agent ร่าง — owner approval
@@ -89,9 +99,26 @@ const List<NavPlace> navPlaces = [
 ];
 
 /// Kept apart, at the bottom of the menu.
-const NavPlace navSettings = NavPlace(Icons.settings_outlined, 'ตั้งค่า', [
-  NavScreen(AppRoutes.settings, 'ตั้งค่า'),
-]);
+const NavPlace navSettings = NavPlace(
+  Icons.settings_outlined,
+  AppColors.setup,
+  'ตั้งค่า',
+  [NavScreen(AppRoutes.settings, 'ตั้งค่า')],
+);
+
+/// The place of the page [context] is on; null in a dialog and in screen tests.
+/// By the name go_router gives the page: its path. Not GoRouterState.of(context):
+/// that loops for ever (go_router 17.3) in a page that is first built up after it
+/// was left, when its data comes during the way out.
+NavPlace? placeOf(BuildContext context) {
+  final location = ModalRoute.settingsOf(context)?.name;
+  return location == null
+      ? null
+      : [
+          ...navPlaces,
+          navSettings,
+        ].where((p) => p.contains(location)).firstOrNull;
+}
 
 /// Opens [place] from the menu. Tapping the place you are already in does
 /// nothing, as in the old menu — it must not throw away a half-typed form.
@@ -158,10 +185,7 @@ class PlaceNav extends StatelessWidget {
   /// Null where there is nothing to go to: a place of one screen, the first
   /// screen of a place without a switcher, a route outside the menu.
   ///
-  /// Without [location] it is the page [context] is on, by the name go_router
-  /// gives the page: its path. Not GoRouterState.of(context): that loops for
-  /// ever (go_router 17.3) in a page that is first built up after it was left,
-  /// when its data comes during the way out.
+  /// Without [location] it is the page [context] is on, as in [placeOf].
   static PlaceNav? maybeOf(
     BuildContext context, {
     Key? key,
@@ -194,6 +218,7 @@ class PlaceNav extends StatelessWidget {
           spacing: 6,
           children: [
             const Icon(Icons.arrow_back),
+            HueIcon(place.icon, place.hue),
             Text(place.screens.first.label),
           ],
         ),
@@ -281,19 +306,25 @@ class _PlaceSwitcherState extends State<PlaceSwitcher> {
         selected: selected,
         onNavy: widget.onNavy,
         onTap: selected ? null : () => context.go(screen.path),
-        child: switch (screen.path) {
-          AppRoutes.ownerReview => OwnerCountBadge(
-            offset: const Offset(17, -4),
-            child: label,
-          ),
-          AppRoutes.cashDrawer => Row(
-            children: [
-              label,
-              _ShiftStatus(plain: widget.onNavy || selected),
-            ],
-          ),
-          _ => label,
-        },
+        child: Row(
+          spacing: 8,
+          children: [
+            if (selected) HueIcon(widget.place.icon, widget.place.hue),
+            switch (screen.path) {
+              AppRoutes.ownerReview => OwnerCountBadge(
+                offset: const Offset(17, -4),
+                child: label,
+              ),
+              AppRoutes.cashDrawer => Row(
+                children: [
+                  label,
+                  _ShiftStatus(plain: widget.onNavy || selected),
+                ],
+              ),
+              _ => label,
+            },
+          ],
+        ),
       ),
     );
   }

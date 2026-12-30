@@ -10,6 +10,7 @@ import 'package:srisurart_pos/core/theme/app_theme.dart';
 import 'package:srisurart_pos/core/theme/app_tones.dart';
 import 'package:srisurart_pos/presentation/widgets/app_button.dart';
 import 'package:srisurart_pos/presentation/widgets/confirm_dialog.dart';
+import 'package:srisurart_pos/presentation/widgets/place_nav.dart';
 import 'package:srisurart_pos/presentation/widgets/status_chip.dart';
 
 double _contrast(Color a, Color b) {
@@ -75,6 +76,57 @@ void main() {
             filled.foregroundColor!.resolve(states)!,
             filled.backgroundColor!.resolve(states)!,
           );
+        }
+      });
+
+      // Marks and icons need 3:1; only the printed label has text on one.
+      test('category and place colours on every surface they lie on', () {
+        final light = name == 'light';
+        final places = [
+          for (final p in [...navPlaces, navSettings]) p.hue,
+        ];
+        expect({for (final h in places) h.deep}, hasLength(places.length));
+        expect({for (final h in places) h.bright}, hasLength(places.length));
+        for (final hue in places) {
+          // The rail is navy in both themes, its selected tile white.
+          for (final (mark, back) in [
+            (hue.beside(AppColors.gray300), AppColors.navyDeep),
+            (hue.beside(AppColors.navy), AppColors.white),
+          ]) {
+            expect(_contrast(mark, back), greaterThanOrEqualTo(4.5));
+          }
+        }
+        // Orange, yellow and red mean something else.
+        for (final hue in [...places, ...AppColors.catPalette]) {
+          final c = HSVColor.fromColor(hue.deep);
+          expect(
+            c.saturation < 0.45 || (c.hue > 70 && c.hue < 325),
+            isTrue,
+            reason: '${hue.deep}',
+          );
+        }
+        final surfaces = {
+          'page': theme.scaffoldBackgroundColor,
+          'sheet': s.surface,
+          'quiet block': Color.alphaBlend(tones.quiet, s.surface),
+          'containerHighest': s.surfaceContainerHighest,
+        };
+        for (final hue in [...places, ...AppColors.catPalette]) {
+          final mark = hue.beside(s.onSurface);
+          expect(mark, light ? hue.deep : hue.bright);
+          for (final b in surfaces.entries) {
+            expect(
+              _contrast(mark, b.value),
+              greaterThanOrEqualTo(3),
+              reason: '$mark on ${b.key}',
+            );
+          }
+          // A selected chip.
+          expect(
+            _contrast(hue.beside(s.onPrimary), s.primary),
+            greaterThanOrEqualTo(3),
+          );
+          _expectAA('printed label', AppColors.white, hue.deep);
         }
       });
 
