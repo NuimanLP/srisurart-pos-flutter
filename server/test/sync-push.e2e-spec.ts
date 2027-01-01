@@ -3107,6 +3107,30 @@ describe('POST /sync/push (e2e)', () => {
     });
   });
 
+  it('a bill that meets a deadlock while it is written is kept and sent again, never refused for good', async () => {
+    await seedOpenShift(admin, TENANT, fixture.posDeviceId);
+    await seedProduct(admin, TENANT, { id: testId('p1'), partNo: 'DL-1', name: 'd', price: 100, cost: 40, stock: 5 });
+    const ops = [{
+      opId: testId('op_deadlock'), idempotencyKey: 'k_deadlock', type: 'sale.create',
+      payload: {
+        id: testId('s_deadlock'), date: new Date().toISOString(), subtotal: '100.00', discount: '0.00', total: '100.00',
+        paymentMethod: 'เงินสด', items: [{ lineNo: 1, productId: testId('p1'), name: 'd', qty: 1, price: '100.00' }],
+      },
+    }];
+    await admin.query(`CREATE FUNCTION test_deadlock() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = 'deadlock_detected'; END $$`);
+    try {
+      await admin.query(`CREATE TRIGGER test_deadlock BEFORE INSERT ON sales FOR EACH ROW
+        WHEN (NEW.id = '${testId('s_deadlock')}') EXECUTE FUNCTION test_deadlock()`);
+      expect((await push({ outboxRemaining: 1, ops })).body.data.results).toMatchObject([{ status: 'retry' }]);
+    } finally {
+      await admin.query(`DROP FUNCTION test_deadlock CASCADE`);
+    }
+    expect((await push({ outboxRemaining: 1, ops })).body.data.results).toMatchObject([
+      { status: 'applied', response: { products: [{ id: testId('p1'), stock: 4 }] } },
+    ]);
+  });
+
   describe('a part deleted in the office while the till was offline', () => {
     const P = testId('p_gone');
     const bill = (sale: string, qty: number) => ({
@@ -3147,6 +3171,22 @@ describe('POST /sync/push (e2e)', () => {
         { type: 'adjustment-in', delta: 2, stock_after: 3 },
         { type: 'sale', delta: -3, stock_after: 0 },
       ]);
+    });
+
+    it('only the pieces that are missing of that part: none when its stock covers it, whatever else is on the bill', async () => {
+      await deletedWith(2);
+      const other = testId('p_kept');
+      await seedProduct(admin, TENANT, { id: other, partNo: 'KEPT-1', name: 'k', price: 100, cost: 40, stock: 9 });
+      const sale = op('s_gone', 2);
+      sale.payload = {
+        ...sale.payload, subtotal: '900.00', total: '900.00',
+        items: [{ lineNo: 1, productId: other, partNo: 'KEPT-1', name: 'k', qty: 7, price: '100.00' }, { ...sale.payload.items[0], lineNo: 2 }],
+      };
+      const res = await push({ outboxRemaining: 1, ops: [sale] });
+      expect(res.body.data.results).toMatchObject([
+        { status: 'applied', response: { products: [{ id: other, stock: 2 }, { id: P, stock: 0 }] } },
+      ]);
+      expect(await ledger()).toEqual([{ type: 'sale', delta: -2, stock_after: 0 }]);
     });
 
     it('a part still on sale is refused as before when it is short', async () => {

@@ -327,6 +327,21 @@ describe('POST /sales — ledger effects (e2e)', () => {
     expect(await overrideAudits()).toEqual([]);
   });
 
+  it('the limit is for credit only, and a bill may fill it exactly', async () => {
+    const m3 = { mechanicId: testId('m3'), mechanicName: 'Tight Limit' };
+    expect((await post(bill(chain(), m3))).status).toBe(201);
+    const fills = { productId: testId('p3'), name: 'Drive Chain #520', qty: 1, price: '200.00' };
+    const res = await post(bill([fills], { ...m3, paymentMethod: 'เครดิตช่าง' }));
+    expect([res.status, res.body.data?.mechanicCreditBalanceAfter]).toEqual([201, '1000.00']);
+  });
+
+  it('a credit bill for a mechanic this shop does not have: 400, and nothing is written', async () => {
+    const res = await post(bill(chain(), { paymentMethod: 'เครดิตช่าง', mechanicId: testId('m-none') }));
+    expect(res.status).toBe(400);
+    expect(await saleCount()).toBe(0);
+    expect(await stockOf(testId('p3'))).toBe(20);
+  });
+
   it('over the limit with the flag: 201, the tab moves, and exactly one audit row says who', async () => {
     const res = await post(
       bill(chain(), {
@@ -353,6 +368,8 @@ describe('POST /sales — ledger effects (e2e)', () => {
       creditBalanceBefore: '800.00',
       creditBalanceAfter: '1150.00',
     });
+    // The counter asked before it sold. Only a bill sold offline is the owner's to look at.
+    expect(await admin.query(`SELECT kind FROM owner_review_items WHERE tenant_id = $1::uuid`, [TENANT])).toEqual([]);
   });
 
   it('the counter path: 409, the dialog, the same bill and the same key resent with the flag', async () => {
