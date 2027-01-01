@@ -4,9 +4,8 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 
 ## Now
 
-- **Live on the Pi:** `2b547e90` (release #886, 2026-12-29 01:33) = #881 to #885. Backup taken first, copy on Google Drive confirmed. No migration.
-- **`main`:** `2b547e90`; **`develop`:** `28b7690e` (#888 on top).
-- **Running (2026-12-29 evening):** the new look (log 11) on `feat/new-look`; QA overhaul with two Opus engineers (log 10).
+- **Live on the Pi:** `41d8644f` (release #955, 2027-01-01 13:56) = `main`.
+- **`develop`:** the leftovers below on top, not released. One migration (`1788652806600`, a trigger; reads and changes no row).
 
 ## Next, in this order
 
@@ -301,6 +300,22 @@ The owner asked for some colour on the product categories, then on the menus and
 - Release #955, merge commit `41d8644f`: #952, #953, #954. 38 checks passed, none failed, the deploy rehearsal on its first run. `bedd328` still an ancestor; the tree of `main` is the tested one.
 - Backup local and Drive, `deploy.yml` `failed=0`, `.current_sha` = `main`, ready 200, three API instances healthy, no error in their logs, data unchanged (2 products, 0 sales). No open Dependabot alert.
 - Not part of this release: at 13:32 another session on this PC moved Home Assistant from 2026.10.4 to 2026.12.4 and turned `matter-server` off on purpose (end of life; the reason is in `/opt/homeassistant/compose.yml`). Home Assistant answers 200. Left alone.
+
+### 2027-01-01 15:00 The small leftovers
+
+In `develop`, **not on the Pi**. Two Opus engineers (client, server), the third part and the review by the orchestrator.
+
+- **#958 ops:** a manual "Deploy (pi5)" run without a runner is red at once and says why. No default names `mob04` any more: certificates and Gatus. The Pi sets its own; its certificate stays.
+- **#959 client:** the category manager scrolls; a category deleted on another till goes away here too; "อื่นๆ" in the report has no colour; CanvasKit that does not load gives the message with the button instead of an empty page; the stock page shows what is on the till at once, and changing anything waits for the server.
+- **Server (`fix/server-leftovers`):** the database refuses a credit bill without a mechanic (a trigger, not a CHECK: old ones must stay voidable and importable). Mutation tests, survived plus not covered: sales 175 to 57, voids 78 to 15. No bug found.
+- **Already right when looked at:** points left over after a refund in parts (`thisNotesShare`).
+
+**Left, on purpose**
+
+- WebKit does not block yet: 9 clean runs in a row in CI, the rule is 20. Count by the step "container logs": skipped = clean.
+- Changing a drawer entry after an error makes a second entry; a pull waits while a refused bill waits for the owner.
+- A mechanic's payment history and the open shift do not come to a new device. Both need new server work, not a small fix.
+- Not checked on an iPad: all of the above. The slow stock page is covered by widget tests only.
 
 ## On this PC
 
