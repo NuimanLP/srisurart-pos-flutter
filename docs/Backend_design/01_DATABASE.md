@@ -1211,7 +1211,8 @@ IndexedDB ก้อนเดียวกับ counter — **ล้าง storag
   ตอบ `creditNotDeducted` และลงรายการตรวจ `credit_not_deducted` ในทรานแซกชันเดียวกัน ทั้งออนไลน์และออฟไลน์
 * **CHECK เงินของบิล/ใบลดหนี้** (migration 1788652806500): `ck_sales_money` (ไม่ติดลบ และ `total` = `subtotal − discount` ±0.02 โดยหยุดที่ 0),
   `ck_returns_money` (ผลต่าง ±0.02 เท่านั้น — ไฟล์เก่าอาจติดลบได้), `ck_sale_items_price`, `ck_return_items_price` ·
-  บิลเครดิตที่ไม่มีช่าง server ปฏิเสธแล้ว แต่ยังไม่มี CHECK เพราะ release ก่อนหน้าเขียนได้
+  บิลเครดิตที่ไม่มีช่าง: server ปฏิเสธ และ trigger `tg_sales_credit_mechanic` (migration 1788652806600) กันอีกชั้นเฉพาะ role `pos_app` ·
+  ไม่ใช้ CHECK เพราะ CHECK ตรวจแถวใหม่ทุก UPDATE → บิลเก่าแบบนี้จะ void/คืนไม่ได้ และไฟล์ backup ที่มีบิลแบบนี้จะ import ไม่เข้า
   · import: pre-flight ใช้กติกาเดียวกันและบอก id · ไฟล์ที่ไม่มี subtotal/discount คำนวณจากตัวเลขที่เหลือ, `total` ไม่เดาให้
 * คืนครบทั้งบิล → `sales.voided = TRUE` อัตโนมัติ
 * บิลที่ `voided` แล้วห้ามคืนซ้ำ (`Bill already voided`)
