@@ -135,6 +135,14 @@ describe('the books (e2e)', () => {
       expect(await reviewItems()).toMatchObject([{ ref_id: b.id, details: { cnNo: null, notDeducted: '1000.00' } }]);
     });
 
+    it('the void of a cash bill says nothing: it was never on the tab', async () => {
+      const b = bill([line(await part(1), 10)], { mechanicId: await mechanic(), mechanicName: 'ช่าง' });
+      expect((await post('/sales', b)).status).toBe(201);
+      const res = await post(`/sales/${b.id}/void`, { reason: 'x' });
+      expect(res.body.data).toMatchObject({ voided: true, creditNotDeducted: '0.00' });
+      expect(await reviewItems()).toEqual([]);
+    });
+
     it('so do a return and a void made offline', async () => {
       const first = await paidBill('300.00');
       const returned = await push('return.create', first.note);
