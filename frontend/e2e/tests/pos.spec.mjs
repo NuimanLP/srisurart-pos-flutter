@@ -112,6 +112,41 @@ test.describe('the first visit, before the service worker holds the files', () =
     await openApp(page);
     expect(asked).toBe(2);
   });
+
+  for (const file of ['canvaskit.js', 'canvaskit.wasm']) {
+    test(`${file} does not load: the clerk is told, and ลองใหม่ opens the till`, async ({ page }) => {
+      const failure = page.locator('#pwa-load-failed');
+      let loads = 0;
+      page.on('framenavigated', () => { loads++; });
+      await page.route(`**/${file}`, (route) => route.abort());
+      await page.goto('/');
+      await expect(failure).toBeVisible();
+      await page.waitForTimeout(3000);
+      expect(loads, 'reloaded by itself').toBe(1);
+      await page.unroute(`**/${file}`);
+      await failure.getByRole('button', { name: 'ลองใหม่' }).click();
+      await expect(page.locator('flt-semantics-placeholder')).toBeAttached();
+      await expect(failure).toBeHidden();
+    });
+  }
+
+  test('a promise that fails while CanvasKit is on its way is not taken for it', async ({ page }) => {
+    let arrive;
+    const gate = new Promise((resolve) => { arrive = resolve; });
+    await page.route('**/canvaskit.wasm', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    const asked = page.waitForRequest('**/canvaskit.wasm');
+    await page.goto('/');
+    await asked;
+    await page.evaluate(() => { Promise.reject(new TypeError('Failed to fetch')); });
+    await page.waitForTimeout(1000);
+    await expect(page.locator('#pwa-load-failed')).toBeHidden();
+    arrive();
+    await expect(page.locator('flt-semantics-placeholder')).toBeAttached();
+    await expect(page.locator('#pwa-load-failed')).toBeHidden();
+  });
 });
 
 test('a new release: the open till is asked first, then runs it', async ({ page, browserName }) => {

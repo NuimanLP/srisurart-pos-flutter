@@ -369,6 +369,10 @@
       document.body.appendChild(script);
     }
 
+    function showLoadFailed() {
+      document.getElementById('pwa-load-failed').style.display = 'flex';
+    }
+
     // A script that fails to load (a network that changes, a server that restarts) is not asked for
     // again by the browser or by Flutter's loader: the page stayed empty. Ask again a few times, then say
     // so. The page never reloads by itself, and nothing stored is touched.
@@ -379,7 +383,7 @@
         if (!(failed instanceof HTMLScriptElement)) return;
         if (!/\/(flutter_bootstrap|main(\.\w+)?\.dart)\.js$/.test(failed.src)) return;
         if (pauses.length === 0) {
-          document.getElementById('pwa-load-failed').style.display = 'flex';
+          showLoadFailed();
           return;
         }
         setTimeout(() => {
@@ -388,6 +392,20 @@
           failed.replaceWith(again);
         }, pauses.shift());
       }, true); // a failed load does not bubble
+    }
+
+    // CanvasKit, which draws the app, comes by import() and fetch(): no script element says that one of its
+    // files failed, and without the .wasm Flutter's loader waits for ever. Nothing starts without it, so
+    // this never covers a running app. The first compile is the loader's; any later one is left alone.
+    function watchCanvasKit() {
+      const compile = WebAssembly.compileStreaming;
+      WebAssembly.compileStreaming = (source) => {
+        WebAssembly.compileStreaming = compile;
+        const wasm = compile.call(WebAssembly, source);
+        // The loader sets flutterCanvasKitLoaded right after this call.
+        setTimeout(() => Promise.all([wasm, window.flutterCanvasKitLoaded]).catch(showLoadFailed));
+        return wasm;
+      };
     }
 
     function showAlreadyOpenScreen() {
@@ -449,6 +467,7 @@
     initStoragePersistence();
     initServiceWorker();
     retryProgramFiles();
+    watchCanvasKit();
     acquireSingleTabLockAndBoot();
   </script>
 </body>
