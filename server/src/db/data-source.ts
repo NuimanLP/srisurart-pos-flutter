@@ -29,6 +29,7 @@ import { RefreshFamilies1788652805300 } from './migrations/1788652805300-Refresh
 import { ReviewItemProductCreated1788652805400 } from './migrations/1788652805400-ReviewItemProductCreated.js';
 import { PlatformTablesReadOnly1788652805500 } from './migrations/1788652805500-PlatformTablesReadOnly.js';
 import { BooksStayRight1788652806500 } from './migrations/1788652806500-BooksStayRight.js';
+import { CreditBillNamesMechanic1788652806600 } from './migrations/1788652806600-CreditBillNamesMechanic.js';
 
 /** Static list — no glob, so it survives the dist/ build unchanged. Append new migrations here. */
 export const MIGRATIONS = [
@@ -62,6 +63,7 @@ export const MIGRATIONS = [
   ReviewItemProductCreated1788652805400,
   PlatformTablesReadOnly1788652805500,
   BooksStayRight1788652806500,
+  CreditBillNamesMechanic1788652806600,
 ];
 
 /**

@@ -68,6 +68,8 @@ const ROWS = (f: TenantFixture): [table: string, rows: Row[]][] => [
   ['sales', [
     { id: id('s1'), receipt_no: 'RC01-2569-11-0001', subtotal: 100, discount: 10, total: 90, payment_method: 'เครดิตช่าง', customer_id: id('c'), customer_name: 'cn', mechanic_id: id('m'), mechanic_name: 'mn', mechanic_delta: -1.5, points_granted: 9, date: at(5), voided: true, voided_at: at(6), shift_id: id('sh'), user_id: f.userId, device_id: f.posDeviceId, sold_offline: true, void_reason: 'r' },
     { id: id('s2'), receipt_no: 'RC01-2569-11-0002', subtotal: 50, discount: 0, total: 50, payment_method: 'โอน/QR', date: at(5), payment_account_id: id('pa1') },
+    // Releases before #906 took a credit bill without a mechanic, and its backup must still go in.
+    { id: id('s3'), receipt_no: 'RC01-2569-11-0003', subtotal: 50, discount: 0, total: 50, payment_method: 'เครดิตช่าง', date: at(5), device_id: f.posDeviceId },
   ]],
   ['sale_items', [{ sale_id: id('s1'), line_no: 1, product_id: id('p1'), part_no: 'P-1', name: 'n', name_th: 'nt', qty: 2, price: 50, cost_at_sale: 3.25 }]],
   ['returns', [{ id: id('r'), cn_no: 'CN01-2569-11-0001', sale_id: id('s1'), receipt_no: 'RC01-2569-11-0001', refund_subtotal: 50, refund_discount: 5, refund_total: 45, refund_method: 'เงินสด', reason: 'r', customer_id: id('c'), mechanic_id: id('m'), mechanic_name: 'mn', date: at(5), shift_id: id('sh') }]],
@@ -200,7 +202,7 @@ describe('a backup gives back every column (e2e)', () => {
       for (const r of file[store]) strip([...(r.entries ?? []), ...(store === 'sa_returns' ? r.items : [])]);
     }
     await importInto(OTHER_SHOP, file);
-    expect(await read('sales', OTHER_SHOP)).toHaveLength(2);
+    expect(await read('sales', OTHER_SHOP)).toHaveLength(3);
     expect(await read('returns', OTHER_SHOP)).toMatchObject([{ shift_id: null }]);
   });
 });
