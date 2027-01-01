@@ -1,8 +1,8 @@
 #!/bin/sh
 # certgen: a private CA plus a server certificate it signs, for Nginx's TLS.
 #
-# Why a CA and not one self-signed cert: the Android API build reaches mob04 as
-# https://172.30.58.20, and Dart's HttpClient refuses a cert it cannot chain to a trusted root or
+# Why a CA and not one self-signed cert: the Android API build reaches the host by its
+# IP address, and Dart's HttpClient refuses a cert it cannot chain to a trusted root or
 # whose SAN lacks that IP. The app bundles ca.crt (frontend/assets/certs/pos-ca.crt) and trusts it
 # next to the system roots — never a badCertificateCallback (07_CICD_DEPLOY.md, "TLS").
 #
@@ -22,12 +22,11 @@ set -eu
 CERTS_DIR="${CERTS_DIR:-/certs}"
 CA_DIR="${CA_DIR:-/ca}"
 # localhost / 127.0.0.1: dev and platform-ui (proxy_ssl_name localhost). The host IPs come from
-# CERT_SAN_IPS (comma-separated IPv4, set in the host .env); unset or empty = 172.30.58.20
-# (mob04), so the SAN string is unchanged there and nothing is reissued. Whitespace is trimmed,
-# duplicates dropped (input order kept). Changing the list reissues the server cert on the next
-# run; the CA stays. Every entry is validated before any file is touched: a bad one exits 1.
+# CERT_SAN_IPS (comma-separated IPv4, set in the host .env); unset or empty = none, so a host
+# that other devices reach must set it. Whitespace is trimmed, duplicates dropped (input order
+# kept). Changing the list reissues the server cert on the next run; the CA stays. Every entry is
+# validated before any file is touched: a bad one exits 1.
 ips="${CERT_SAN_IPS:-}"
-[ -n "$(printf '%s' "$ips" | tr -d ' \t\r,')" ] || ips="172.30.58.20"
 SAN="DNS:localhost,IP:127.0.0.1"
 seen=","
 old_ifs="$IFS"
@@ -35,7 +34,7 @@ IFS=","
 # No globbing while splitting: an entry such as '*' must be rejected, not expanded to file names.
 set -f
 for ip in $ips; do
-  # \r too: a CRLF-edited .env must not change the SAN (or reissue the cert on mob04).
+  # \r too: a CRLF-edited .env must not change the SAN (or reissue the cert).
   ip=$(printf '%s' "$ip" | tr -d ' \t\r')
   [ -n "$ip" ] || continue
   # The `case` rejects anything but digits and dots first: grep matches line by line, so an

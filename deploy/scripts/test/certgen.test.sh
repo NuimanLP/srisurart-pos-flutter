@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for server/docker/certgen/certgen.sh against the host's openssl (3.x): a fresh volume gets
-# a CA + a server cert it signs with the mob04 IP in its SAN, a re-run changes nothing, and an
+# a CA + a server cert it signs, a re-run changes nothing, and an
 # existing volume holding the old CN=localhost self-signed cert gets a CA-signed one without the
 # CA changing. Usage: deploy/scripts/test/certgen.test.sh
 set -uo pipefail
@@ -37,8 +37,8 @@ not_ca() { openssl x509 -in "$1" -noout -ext basicConstraints | grep -q 'CA:FALS
 # 1. Fresh volumes.
 check "fresh run succeeds" run_certgen
 check "server cert verifies against the CA" verifies
-check "SAN is localhost, 127.0.0.1 and 172.30.58.20" \
-  test "$(san)" = "DNS:localhost, IP Address:127.0.0.1, IP Address:172.30.58.20"
+check "SAN is localhost and 127.0.0.1" \
+  test "$(san)" = "DNS:localhost, IP Address:127.0.0.1"
 check "server key matches server cert" key_matches_cert
 check "CA cert is a CA" is_ca "$CA_DIR/ca.crt"
 check "server cert is not a CA" not_ca "$CERTS_DIR/server.crt"
@@ -66,8 +66,8 @@ check "old self-signed cert does not verify (precondition)" not_verifies
 check "upgrade run succeeds" run_certgen
 check "upgraded cert verifies against the unchanged CA" verifies
 check "upgrade kept the CA" test "$(fp "$CA_DIR/ca.crt")" = "$ca_fp"
-check "upgraded SAN is localhost, 127.0.0.1 and 172.30.58.20" \
-  test "$(san)" = "DNS:localhost, IP Address:127.0.0.1, IP Address:172.30.58.20"
+check "upgraded SAN is localhost and 127.0.0.1" \
+  test "$(san)" = "DNS:localhost, IP Address:127.0.0.1"
 check "upgraded key matches cert" key_matches_cert
 check "upgraded server.crt is rollback-safe too" verifies_against_itself
 
@@ -80,7 +80,7 @@ check "foreign cert run succeeds" run_certgen
 check "foreign cert replaced by one this CA signed" verifies
 
 # 5. CERT_SAN_IPS. DEF is today's SAN; unset and empty both give it, and neither reissues.
-DEF="DNS:localhost, IP Address:127.0.0.1, IP Address:172.30.58.20"
+DEF="DNS:localhost, IP Address:127.0.0.1"
 unset CERT_SAN_IPS
 run_certgen >/dev/null
 check "unset: default SAN" test "$(san)" = "$DEF"
@@ -90,19 +90,23 @@ check "empty: no reissue" test "$(fp "$CERTS_DIR/server.crt")" = "$leaf_fp"
 check "empty: default SAN" test "$(san)" = "$DEF"
 CERT_SAN_IPS=" , " run_certgen
 check "blank-only list: no reissue" test "$(fp "$CERTS_DIR/server.crt")" = "$leaf_fp"
-CERT_SAN_IPS="$(printf '172.30.58.20\r')" run_certgen
-check "CRLF .env value: no reissue" test "$(fp "$CERTS_DIR/server.crt")" = "$leaf_fp"
+CERT_SAN_IPS="$(printf '\r')" run_certgen
+check "empty CRLF .env value: no reissue" test "$(fp "$CERTS_DIR/server.crt")" = "$leaf_fp"
 
-CERT_SAN_IPS=172.30.58.20,192.168.1.50 run_certgen
-check "two IPs: both in SAN" test "$(san)" = "$DEF, IP Address:192.168.1.50"
+CERT_SAN_IPS=192.168.1.40,192.168.1.50 run_certgen
+check "two IPs: both in SAN" test "$(san)" = "$DEF, IP Address:192.168.1.40, IP Address:192.168.1.50"
 check "two IPs: reissued" test "$(fp "$CERTS_DIR/server.crt")" != "$leaf_fp"
 check "two IPs: same CA" test "$(fp "$CA_DIR/ca.crt")" = "$ca_fp"
 check "two IPs: verifies" verifies
 leaf2="$(fp "$CERTS_DIR/server.crt")"
-CERT_SAN_IPS=172.30.58.20,192.168.1.50 run_certgen
+CERT_SAN_IPS=192.168.1.40,192.168.1.50 run_certgen
 check "two IPs again: no reissue" test "$(fp "$CERTS_DIR/server.crt")" = "$leaf2"
-CERT_SAN_IPS=" 172.30.58.20 , 192.168.1.50,172.30.58.20 ,192.168.1.50" run_certgen
+CERT_SAN_IPS=" 192.168.1.40 , 192.168.1.50,192.168.1.40 ,192.168.1.50" run_certgen
 check "whitespace/duplicates: same SAN, no reissue" \
+  test "$(fp "$CERTS_DIR/server.crt")" = "$leaf2"
+
+CERT_SAN_IPS="$(printf '192.168.1.40,192.168.1.50\r')" run_certgen
+check "CRLF .env value: same SAN, no reissue" \
   test "$(fp "$CERTS_DIR/server.crt")" = "$leaf2"
 
 unset CERT_SAN_IPS
@@ -114,7 +118,7 @@ check "back to default: same CA" test "$(fp "$CA_DIR/ca.crt")" = "$ca_fp"
 leaf3="$(fp "$CERTS_DIR/server.crt")"
 key3="$(cksum <"$CERTS_DIR/server.key")"
 nl_bad="$(printf '1.2.3.4\nsubjectAltName=DNS:evil')"
-for bad in foo 999.1.1.1 1.2.3 1.2.3.4.5 "172.30.58.20,256.0.0.1" 01.2.3.4 "*" "$nl_bad"; do
+for bad in foo 999.1.1.1 1.2.3 1.2.3.4.5 "192.168.1.40,256.0.0.1" 01.2.3.4 "*" "$nl_bad"; do
   if CERT_SAN_IPS="$bad" sh "$SCRIPT" >"$WORK/out" 2>&1; then
     echo "FAIL - '$bad' should exit 1"
     fails=$((fails + 1))
