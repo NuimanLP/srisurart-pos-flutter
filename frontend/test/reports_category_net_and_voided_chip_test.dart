@@ -21,6 +21,7 @@ import 'package:srisurart_pos/domain/models/aggregates.dart';
 import 'package:srisurart_pos/domain/reports/net_sales.dart';
 import 'package:srisurart_pos/presentation/repositories/repository_providers.dart';
 import 'package:srisurart_pos/presentation/screens/reports_screen.dart';
+import 'package:srisurart_pos/presentation/widgets/category_label.dart';
 import 'package:srisurart_pos/presentation/widgets/status_chip.dart';
 
 Future<void> _seedLiveData(AppDatabase db) async {
@@ -140,6 +141,62 @@ void main() {
     expect(find.text('ยกเลิกบิล'), findsOneWidget);
     expect(find.text('เครื่องยนต์'), findsWidgets);
     expect(find.text('อื่นๆ'), findsNothing);
+    await tester.runAsync(db.close);
+  });
+
+  testWidgets('รายได้ตามประเภท: a colour only for a category of the shop', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final db = AppDatabase(NativeDatabase.memory());
+    Future<void> open() => tester.runAsync(() async {
+      await tester.pumpWidget(
+        MultiRepositoryProvider(
+          key: UniqueKey(),
+          providers: repositoryProviders(db),
+          child: const MaterialApp(home: ReportsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+    });
+    Finder squareOf(String name) => find.descendant(
+      of: find.ancestor(of: find.text(name), matching: find.byType(Row)).first,
+      matching: find.byType(CategoryMark),
+    );
+
+    await tester.runAsync(() async {
+      await _seedLiveData(db);
+      final gone = (await db.select(db.products).get()).first;
+      await SalesRepository(db).saveSale(
+        SaleInput(
+          subtotal: 70,
+          discount: 0,
+          total: 70,
+          paymentMethod: 'เงินสด',
+          items: [
+            SaleLineInput(
+              productId: gone.id,
+              partNo: gone.partNo,
+              name: gone.name,
+              qty: 1,
+              price: 70,
+            ),
+          ],
+        ),
+      );
+      await (db.delete(db.products)..where((p) => p.id.equals(gone.id))).go();
+    });
+    await open();
+    expect(find.text('อื่นๆ'), findsOneWidget);
+    expect(squareOf('อื่นๆ'), findsNothing);
+    expect(squareOf('เครื่องยนต์'), findsOneWidget);
+
+    // A shop may have a category of that name.
+    await tester.runAsync(() => ProductsRepository(db).addCategory('อื่นๆ'));
+    await open();
+    expect(squareOf('อื่นๆ'), findsOneWidget);
     await tester.runAsync(db.close);
   });
 }

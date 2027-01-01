@@ -1,5 +1,8 @@
 // Unit tests for ApiProductsRepository (Ticket #55 / ADR-0010).
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,7 @@ import 'package:srisurart_pos/core/errors/pos_exception.dart';
 import 'package:srisurart_pos/core/network/api_client.dart';
 import 'package:srisurart_pos/data/db/database.dart';
 import 'package:srisurart_pos/data/repositories/api_products_repository.dart';
+import 'package:srisurart_pos/data/repositories/products_repository.dart';
 
 void main() {
   late AppDatabase db;
@@ -339,5 +343,66 @@ void main() {
     // Excluded from getAll
     final all = await (db.select(db.products)..where((t) => t.deletedAt.isNull())).get();
     expect(all.any((p) => p.id == 'p_del'), isFalse);
+  });
+
+  group('getCategories', () {
+    Future<List<String>> here() =>
+        ProductsRepository(db).getCachedCategories();
+    http.Response list(Object names) => http.Response(
+          jsonEncode({
+            'status': 'success',
+            'data': names is List
+                ? [for (final n in names) n is String ? {'name': n} : n]
+                : names,
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+    ApiProductsRepository repo(
+            Future<http.Response> Function(http.Request request) answer) =>
+        ApiProductsRepository(
+            db, ApiClient(httpClient: MockClient(answer)));
+
+    test('a category deleted on another till goes here too', () async {
+      var names = ['เบรก', 'ยาง', 'ไฟฟ้า'];
+      final r = repo((_) async => list(names));
+      await r.getCategories();
+      expect(await here(), names);
+      names = ['ไฟฟ้า', 'เบรก'];
+      expect(await r.getCategories(), names);
+      expect(await here(), names);
+    });
+
+    for (final (what, answer) in [
+      ('an empty list', list(const [])),
+      ('something else than a list', list(const {'x': 1})),
+      ('a list with a name that is none', list(const ['เบรก', {'name': null}])),
+      ('a list of nothing', list(const [null])),
+      ('an error', http.Response('<html>', 502)),
+    ]) {
+      test('$what leaves what is here', () async {
+        final before = await here();
+        expect(before, hasLength(greaterThan(1)));
+        expect(await repo((_) async => answer).getCategories(), before);
+        expect(await here(), before);
+      });
+    }
+
+    test('a list asked for before this till added or deleted one is not used',
+        () async {
+      final gate = Completer<void>();
+      final r = repo((req) async {
+        if (req.method != 'GET') return list({'name': 'ใหม่'});
+        await gate.future;
+        return list(['เบรก', 'ยาง']);
+      });
+      await repo((_) async => list(['เบรก', 'ยาง'])).getCategories();
+      final asked = r.getCategories();
+      await r.addCategory('ใหม่');
+      await r.deleteCategory('ยาง');
+      gate.complete();
+      expect(await asked, ['เบรก', 'ใหม่']);
+      expect(await here(), ['เบรก', 'ใหม่']);
+    });
   });
 }
