@@ -298,6 +298,8 @@ third item — load-time RAM of the full stack on `mob04` — says "measured in 
 
 **2026-12-30 — `mob04` retired (owner decision).** Its job is out of `deploy.yml`, new APKs point at the Pi, and the owner PC now watches the Pi instead ("Srisurart pi5 watchdog"; both `mob04` tasks disabled, its 60 pulled backup sets kept). Rules: "`mob04` is retired" in `docs/rules/ci-cd-deploy.md`.
 
+**2027-01-01 (sixth release, #962) — the small leftovers.** Merge commit `4d2ccf0e`, on the Pi since 22:56; `bedd328` still an ancestor. #959 (category manager, deleted categories, report colour, stock page on a slow server, a message instead of an empty page), #960 (the database refuses a credit bill without a mechanic), #958 (no default names `mob04`). One migration: `1788652806600`, a trigger, no row changed.
+
 **2027-01-01 (fifth release, #955) — development tools without known holes.** Merge commit `41d8644f`, on the Pi since 13:56; `bedd328` still an ancestor. #954 (`minimatch`, `tar`), #952 (a failed rehearsal says why), #953 (notes). No migration, no change in the client or the server code. The Pi's system packages, Docker and Tailscale were updated the same day.
 
 **2026-12-30 (fourth release, #951) — colour to find things by.** Merge commit `2739caf1`, on the Pi since 22:27; `bedd328` still an ancestor. #950: each product category, each place of the menu and each entry of the menus inside the pages has a colour (rules in `docs/rules/flutter-client.md`). Labels printed from now on have other category colours than those on the shelf. No migration, no server change.

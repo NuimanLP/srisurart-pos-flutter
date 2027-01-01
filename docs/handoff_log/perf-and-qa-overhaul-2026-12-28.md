@@ -4,8 +4,7 @@ Written while the work goes on. The newest state is in "Now"; the log below is i
 
 ## Now
 
-- **Live on the Pi:** `41d8644f` (release #955, 2027-01-01 13:56) = `main`.
-- **`develop`:** the leftovers below on top, not released. One migration (`1788652806600`, a trigger; reads and changes no row).
+- **Live on the Pi:** `4d2ccf0e` (release #962, 2027-01-01 22:56) = `main`. Nothing but notes in `develop` on top.
 
 ## Next, in this order
 
@@ -303,11 +302,11 @@ The owner asked for some colour on the product categories, then on the menus and
 
 ### 2027-01-01 15:00 The small leftovers
 
-In `develop`, **not on the Pi**. Two Opus engineers (client, server), the third part and the review by the orchestrator.
+On the Pi since 22:56 (next entry). Two Opus engineers (client, server), the third part and the review by the orchestrator.
 
 - **#958 ops:** a manual "Deploy (pi5)" run without a runner is red at once and says why. No default names `mob04` any more: certificates and Gatus. The Pi sets its own; its certificate stays.
 - **#959 client:** the category manager scrolls; a category deleted on another till goes away here too; "อื่นๆ" in the report has no colour; CanvasKit that does not load gives the message with the button instead of an empty page; the stock page shows what is on the till at once, and changing anything waits for the server.
-- **Server (`fix/server-leftovers`):** the database refuses a credit bill without a mechanic (a trigger, not a CHECK: old ones must stay voidable and importable). Mutation tests, survived plus not covered: sales 175 to 57, voids 78 to 15. No bug found.
+- **#960 server:** the database refuses a credit bill without a mechanic (a trigger, not a CHECK: old ones must stay voidable and importable). Mutation tests, survived plus not covered: sales 175 to 57, voids 78 to 15. No bug found.
 - **Already right when looked at:** points left over after a refund in parts (`thisNotesShare`).
 
 **Left, on purpose**
@@ -316,6 +315,14 @@ In `develop`, **not on the Pi**. Two Opus engineers (client, server), the third 
 - Changing a drawer entry after an error makes a second entry; a pull waits while a refused bill waits for the owner.
 - A mechanic's payment history and the open shift do not come to a new device. The first needs a new server endpoint, the second client work on the shift rules: features, not small fixes.
 - Not checked on an iPad: all of the above. The slow stock page is covered by widget tests only.
+
+### 2027-01-01 22:56 The sixth release is on the Pi
+
+- Release #962, merge commit `4d2ccf0e`: #957 to #961. 38 checks passed, none failed, the rehearsal on its first run. `bedd328` still an ancestor; the tree of `main` is the tested one.
+- A reviewer who had not written it: ship, no blocker.
+- Backup local and Drive, then a second dump by the playbook before the migration. `failed=0`, `.current_sha` = `main`, ready 200, three API instances healthy, no error in their logs, the trigger is on, the certificate unchanged (valid to 2029-01-26), data unchanged (2 products, 0 sales).
+- **Left from the review:** after a failed product load on weak Wi-Fi the stock page works with the old figures and does not say so (labels with an old price; the release before did the same); `pc-watchdog.ps1`, `install-pc-watchdog.ps1` and `pc-pull-backups.ps1` still default to `mob04`'s address; the message for CanvasKit is not tested on WebKit; a comment in `server/docker-compose.yml:179` still names `mob04`.
+- Not checked: the iPad.
 
 ## On this PC
 
