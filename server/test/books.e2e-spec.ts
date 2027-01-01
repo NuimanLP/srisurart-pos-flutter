@@ -135,6 +135,14 @@ describe('the books (e2e)', () => {
       expect(await reviewItems()).toMatchObject([{ ref_id: b.id, details: { cnNo: null, notDeducted: '1000.00' } }]);
     });
 
+    it('the void of a cash bill says nothing: it was never on the tab', async () => {
+      const b = bill([line(await part(1), 10)], { mechanicId: await mechanic(), mechanicName: 'ช่าง' });
+      expect((await post('/sales', b)).status).toBe(201);
+      const res = await post(`/sales/${b.id}/void`, { reason: 'x' });
+      expect(res.body.data).toMatchObject({ voided: true, creditNotDeducted: '0.00' });
+      expect(await reviewItems()).toEqual([]);
+    });
+
     it('so do a return and a void made offline', async () => {
       const first = await paidBill('300.00');
       const returned = await push('return.create', first.note);
@@ -241,6 +249,27 @@ describe('the books (e2e)', () => {
       }
     });
 
+    it('refuses a credit bill without a mechanic, from the app only', async () => {
+      const b = bill([line(await part(1), 2)]);
+      expect((await post('/sales', b)).status).toBe(201);
+      const onCredit = (run: QueryRunner) =>
+        run.query(`UPDATE sales SET payment_method = '${CREDIT}' WHERE id = $1`, [b.id]);
+      const insert = (run: QueryRunner) =>
+        run.query(
+          `INSERT INTO sales (tenant_id, id, receipt_no, subtotal, discount, total, payment_method)
+           VALUES ($1, $2, 'X', 1, 0, 1, '${CREDIT}')`,
+          [TENANT, newUuid()],
+        );
+      for (const work of [onCredit, insert]) {
+        await expect(asApp(work)).rejects.toMatchObject({ code: '23514', constraint: 'tg_sales_credit_mechanic' });
+      }
+
+      // One that is already there, from an older release or an import, can still be undone.
+      await admin.query(`UPDATE sales SET payment_method = '${CREDIT}' WHERE id = $1`, [b.id]);
+      const res = await post(`/sales/${b.id}/void`, { reason: 'x' });
+      expect([res.status, res.body.data.voided, res.body.data.creditNotDeducted]).toEqual([200, true, '0.00']);
+    });
+
     it('takes what the old app could write', async () => {
       const b = bill([line(await part(1), 1)]);
       await post('/sales', b);
@@ -289,7 +318,8 @@ describe('the books (e2e)', () => {
         [`UPDATE mechanics SET total_sales = 1 WHERE id = '${m}'`, ['14']],
         [`UPDATE customers SET total_spend = 1 WHERE id = '${c}'`, ['15']],
         [`UPDATE customers SET points = points + 1 WHERE id = '${c}'`, ['16']],
-        [`UPDATE sales SET mechanic_id = NULL WHERE id = '${onCredit.id}'`, ['13', '14', '17']],
+        // The app's own role is refused this one.
+        [`RESET ROLE; UPDATE sales SET mechanic_id = NULL WHERE id = '${onCredit.id}'; SET LOCAL ROLE pos_app`, ['13', '14', '17']],
         [`UPDATE sales SET shift_id = NULL WHERE id = '${cash.id}'`, ['18 money taken outside any shift (sale)']],
         [`UPDATE sales SET shift_id = '${newUuid()}' WHERE id = '${cash.id}'`, ['19']],
         [`UPDATE shifts SET opened_at = now() + interval '1 day'`, ['20']],

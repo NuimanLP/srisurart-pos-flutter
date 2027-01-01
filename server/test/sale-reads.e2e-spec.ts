@@ -436,6 +436,17 @@ describe('sale reads and void (e2e)', () => {
     expect(await ledger()).toEqual(before);
   });
 
+  it('takes a markup off again, and leaves the discounts given before alone', async () => {
+    await seedLedgerParties();
+    const before = await ledger();
+    const sale = await ringUp(4, {
+      mechanicId: testId('m-void'), mechanicName: 'Chang Somsak', mechanicDelta: '30.00', paymentMethod: 'เครดิตช่าง',
+    });
+    expect(await ledger()).toMatchObject({ total_markup: '50.00', total_discount: '60.00' });
+    expect((await voidSale(sale.id, { pin: PIN })).status).toBe(200);
+    expect(await ledger()).toEqual(before);
+  });
+
   it('clamps every running total at zero instead of driving it negative', async () => {
     await seedLedgerParties();
     const sale = await onTheTab('เครดิตช่าง');

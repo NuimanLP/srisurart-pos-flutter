@@ -542,6 +542,37 @@ describe('schema (e2e) — #15 migrations, RLS, seed', () => {
     }
   });
 
+  it('a database that holds a credit bill without a mechanic still migrates, and the bill can change (…6600)', async () => {
+    const ds = createMigrationDataSource(OWNER_URL);
+    await ds.initialize();
+    try {
+      const names = MIGRATIONS.map((m) => new m().name);
+      const from6600 = names.slice(names.indexOf('CreditBillNamesMechanic1788652806600'));
+      for (let i = 0; i < from6600.length; i++) await ds.undoLastMigration({ transaction: 'each' });
+      const insert = (c: Client, id: string) =>
+        c.query(
+          `INSERT INTO sales (tenant_id, id, receipt_no, subtotal, discount, total, payment_method)
+           VALUES ($1, $2, $3, 10, 0, 10, 'เครดิตช่าง')`,
+          [TENANT_A, id, `RC-${id}`],
+        );
+      await app.query('BEGIN');
+      await app.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT_A]);
+      await insert(app, S1);
+      await app.query('COMMIT');
+
+      expect((await ds.runMigrations({ transaction: 'each' })).map((m) => m.name)).toEqual(from6600);
+
+      await app.query('BEGIN');
+      await app.query(`SELECT set_config('app.tenant_id', $1, true)`, [TENANT_A]);
+      expect((await app.query(`UPDATE sales SET voided = TRUE WHERE id = $1`, [S1])).rowCount).toBe(1);
+      await expect(insert(app, testId('s-credit'))).rejects.toMatchObject({ code: '23514' });
+    } finally {
+      await app.query('ROLLBACK').catch(() => undefined);
+      await owner.query(`DELETE FROM sales WHERE id = $1`, [S1]);
+      await ds.destroy();
+    }
+  });
+
   it('owner_review_items: deleting the reviewer nulls only reviewed_by, the item keeps its tenant (…4200)', async () => {
     const user = await owner.query<{ id: string }>(
       `INSERT INTO users (tenant_id, username, password_hash, display_name, role)

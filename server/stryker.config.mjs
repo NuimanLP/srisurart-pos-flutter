@@ -6,15 +6,35 @@
 //
 // Read reports/mutation/<area>.html. Races are not in the lists: they are slow and see a
 // missing lock, which Stryker does not remove from a SQL string.
+//
+// A changed constant at the top of a file (an error code, `MECHANIC_CREDIT`) is listed as survived
+// although tests do fail on it: Stryker does not switch that change on. Try such a one by hand.
 const AREAS = {
   arithmetic: {
     mutate: ['src/common/money.ts', 'src/purchasing/weighted-average.ts'],
     tests: ['src/common/money.spec.ts', 'src/purchasing/weighted-average.spec.ts'],
   },
-  sales: { mutate: ['src/sales/sales.service.ts'], tests: ['test/sales.e2e-spec.ts'] },
+  sales: {
+    mutate: ['src/sales/sales.service.ts'],
+    tests: [
+      'test/sales.e2e-spec.ts',
+      'test/sales-ledger.e2e-spec.ts',
+      'test/sale-reads.e2e-spec.ts',
+      'test/payment-accounts.e2e-spec.ts',
+      'test/sync-push.e2e-spec.ts',
+      'test/books.e2e-spec.ts',
+      'test/cache-invalidation.e2e-spec.ts',
+    ],
+  },
   voids: {
     mutate: ['src/sales/void.service.ts'],
-    tests: ['test/sales.e2e-spec.ts', 'test/idempotency-money.e2e-spec.ts'],
+    tests: [
+      'test/sale-reads.e2e-spec.ts',
+      'test/sales.e2e-spec.ts',
+      'test/idempotency-money.e2e-spec.ts',
+      'test/books.e2e-spec.ts',
+      'test/cache-invalidation.e2e-spec.ts',
+    ],
   },
   returns: { mutate: ['src/returns/returns.service.ts'], tests: ['test/returns.e2e-spec.ts'] },
   credit: {

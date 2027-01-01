@@ -361,7 +361,7 @@ node-exporter 64m · Gatus 64m (§10.5, 2026-10-13) → **≈ 4.3 GB จาก 6
 * **CA** อยู่ใน volume `certs-ca` (mount เฉพาะ `certgen`) — สร้างครั้งแรกครั้งเดียว อายุ 10 ปี **ไม่สร้างใหม่เอง**
   เพราะทุก APK ฝัง public cert ของมันไว้ · `ca.key` ไม่ออกจาก VM: ไม่อยู่ใน git, ไม่อยู่ใน CI, nginx/platform-ui ก็อ่านไม่ได้
 * **server cert** ใน volume `certs` (`server.crt`/`server.key` ที่ nginx เสิร์ฟ + สำเนา `ca.crt` ให้ platform-ui trust)
-  SAN = `DNS:localhost, IP:127.0.0.1` + IP ของ host จาก `CERT_SAN_IPS` (ไม่ตั้ง/ว่าง = `IP:172.30.58.20` เหมือนเดิมทุกไบต์ → `mob04` ไม่ออกใบใหม่) อายุ 825 วัน · `certgen` ออกใบใหม่เองทุกครั้งที่รัน (= ทุก deploy)
+  SAN = `DNS:localhost, IP:127.0.0.1` + IP ของ host จาก `CERT_SAN_IPS` (ไม่ตั้ง/ว่าง = ไม่มี IP อื่น ตั้งแต่ 2027-01-01; เดิมเติม `IP:172.30.58.20` ของ `mob04`) อายุ 825 วัน · `certgen` ออกใบใหม่เองทุกครั้งที่รัน (= ทุก deploy)
   ถ้าใบไม่มี / CA นี้ไม่ได้เซ็น / SAN ไม่ตรงลิสต์ / เหลือ < 30 วัน — volume `certs` เดิมบน `mob04` (ใบ `CN=localhost`)
   จึงได้ใบใหม่ใน deploy แรกหลัง merge โดยไม่ต้องแตะ volume อื่น และ nginx/platform-ui ถูก force-recreate ในรอบเดียวกันอยู่แล้ว
 * **host ที่ IP ต่างจาก `mob04` (เช่น Raspberry Pi 5):** ใส่ `CERT_SAN_IPS=<ip>[,<ip>…]` (IPv4 คั่นด้วย `,` ตัดช่องว่าง/ตัดซ้ำให้
@@ -1195,10 +1195,10 @@ cadvisor 256m) ขณะที่เพดานรวมของ stack บน 
 * Gatus: config mount เป็น**โฟลเดอร์** (`GATUS_CONFIG_PATH=/config`) ไม่ใช่ไฟล์เดี่ยว (inode เก่า, #148) · trust CA ส่วนตัวด้วย
   `SSL_CERT_DIR=/pos-ca` (Go อ่านเพิ่มจาก bundle ระบบ — **ไม่ใช่** `SSL_CERT_FILE` ที่จะแทน bundle จน TLS ไป Discord พัง) ·
   `deploy/gatus-ca/` มีแค่ public cert — **ห้าม mount `certs-ca`/`certs`** · `user: 65534`, `read_only`, `mem_limit: 64m`, ผูก `127.0.0.1:3300`
-* `POS_URL` = `${GATUS_POS_URL:-https://172.30.58.20}` — container ต่อ IP ของ host เองผ่าน port 443 ที่ publish ไว้ (SAN มี IP นี้) ·
+* `POS_URL` = `${GATUS_POS_URL:-https://gatus-pos-url-not-set.invalid}` (2027-01-01) — container ต่อ IP ของ host เองผ่าน port 443 ที่ publish ไว้ (SAN มี IP นี้) ·
   host อื่น (Pi 5) ตั้ง `GATUS_POS_URL=https://<ip ของ Pi>` **และ** ถ้า Pi มี CA ของตัวเอง ตั้ง `GATUS_CA_DIR=<โฟลเดอร์ที่มี ca.crt
-  (public) ของ Pi>` (เช่น `/opt/pos/gatus-ca-local`, 0755 + ไฟล์ 0644) — ไม่งั้น check แรกแดงด้วย x509 error · ห้ามชี้ไปที่ volume `certs`/`certs-ca` · 🔴 ไม่ตั้ง `GATUS_POS_URL` บน Pi = Gatus ของ Pi
-  **เฝ้า `mob04` เงียบ ๆ** (ค่า default) ไม่ใช่ตัวเอง · โฟลเดอร์ของ `GATUS_CA_DIR` ต้อง**มีก่อน deploy แรก** (ไม่มี = Docker สร้างโฟลเดอร์ว่างของ root ให้)
+  (public) ของ Pi>` (เช่น `/opt/pos/gatus-ca-local`, 0755 + ไฟล์ 0644) — ไม่งั้น check แรกแดงด้วย x509 error · ห้ามชี้ไปที่ volume `certs`/`certs-ca` · ไม่ตั้ง `GATUS_POS_URL` = check แดงตลอด
+  (เดิมเฝ้า `mob04` เงียบ ๆ) · โฟลเดอร์ของ `GATUS_CA_DIR` ต้อง**มีก่อน deploy แรก** (ไม่มี = Docker สร้างโฟลเดอร์ว่างของ root ให้)
   แล้วค่อยใส่ `ca.crt` หลัง certgen ของ deploy แรก + `--force-recreate gatus` (ขั้นเต็ม: `docs/tutorial/pi5-full-stack-tutorial.md`)
 * 🔴 **Gatus อยู่บนเครื่องเดียวกับที่มันเฝ้า — เครื่องดับทั้งเครื่อง Gatus ไม่รู้** (สิ่งเดียวที่ Healthchecks.io เคยให้) · ตั้งแต่ 2026-10-18 มี
   PC watchdog (ข้อถัดไป) เฝ้าจากนอกเครื่อง แต่**เฉพาะตอน PC ของ owner เปิดและล็อกอินอยู่** — PC ปิด = เครื่องดับไม่มีใครรู้ — **บันทึกไว้ ไม่ได้อ้างว่าทำได้**
@@ -1252,7 +1252,7 @@ cadvisor 256m) ขณะที่เพดานรวมของ stack บน 
 **PDPA:** dump ใน `/opt/pos/backups-pre-migrate` มีข้อมูลลูกค้าทั้งร้าน เหมือน backup กลางคืน — เก็บ 30 วัน (run กลางคืนลบให้) บนดิสก์ VM
 เดียว ไม่ออกนอกเครื่อง (PC ของ owner ดึงเฉพาะ `/opt/pos/backups` — §7a.1) · ระยะเก็บ 30 วัน owner รับรองแล้ว 2026-10-18 เช่นเดียวกับที่สำเนา pre-import เป็นการตัดสินใจของ owner
 
-**Pi 5:** `GATUS_POS_URL=https://<ip ของ Pi>` เสมอ (ไม่ตั้ง = เฝ้า `mob04`) · สร้าง `/opt/pos/gatus-ca-local` (owner `deploy`, 0755) **ก่อน** deploy แรก ·
+**Pi 5:** `GATUS_POS_URL=https://<ip ของ Pi>` เสมอ (ไม่ตั้ง = check แดงตลอด) · สร้าง `/opt/pos/gatus-ca-local` (owner `deploy`, 0755) **ก่อน** deploy แรก ·
 หลัง deploy แรก copy `ca.crt` (public) จาก volume `certs-ca` เข้าโฟลเดอร์นั้น แล้ว `--force-recreate gatus` · webhook **แยก**จากของ `mob04` ·
 ขั้นเต็มใน `docs/tutorial/pi5-full-stack-tutorial.md`
 

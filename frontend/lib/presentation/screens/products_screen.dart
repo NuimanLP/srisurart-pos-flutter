@@ -117,12 +117,17 @@ class _StockTabState extends State<_StockTab> {
   List<ProductRow> _products = [];
   ProductSearchIndex? _index; // of _products, built at the first search
   List<String> _categories = [];
-  bool _loading = true;
+
+  /// The server has answered, or that failed: as current as it gets. Until then
+  /// the list is what was on this device: to look at, not to work from.
+  bool _current = false;
+  int _loads = 0;
 
   String _search = '';
   String? _filterCat; // null = all
   StockLevel? _level; // null = all
   bool _showCatMgr = false;
+  final _catMgrKey = GlobalKey();
   final _newCatCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
 
@@ -135,7 +140,8 @@ class _StockTabState extends State<_StockTab> {
   /// A delete flow (bulk or single) is running — from the first await to the
   /// end. Set BEFORE the first await so a double tap cannot open two dialogs,
   /// and every other product write on this tab is disabled while it holds.
-  bool _busy = false;
+  bool _working = false;
+  bool get _busy => _working || !_current;
 
   @override
   void initState() {
@@ -173,15 +179,32 @@ class _StockTabState extends State<_StockTab> {
   }
 
   Future<void> _load() async {
+    final load = ++_loads;
     final repo = context.read<ProductsRepository>();
-    final products = await repo.getAll();
-    final cats = await repo.getCategories();
-    if (!mounted) return;
+    if (!_current) {
+      final here = await repo.getCached();
+      // Nothing here is not "no products": that waits for the answer.
+      if (here != null && here.isNotEmpty) {
+        _show(load, here, await repo.getCachedCategories(), current: false);
+      }
+    }
+    final (products, cats) = await (repo.getAll(), repo.getCategories()).wait;
+    _show(load, products, cats, current: true);
+  }
+
+  /// What [load] found, unless a later one has begun.
+  void _show(
+    int load,
+    List<ProductRow> products,
+    List<String> cats, {
+    required bool current,
+  }) {
+    if (!mounted || load != _loads) return;
     setState(() {
       _products = products;
       _index = null;
       _categories = cats;
-      _loading = false;
+      _current = current;
       // A product deleted elsewhere can no longer be selected.
       final live = products.map((p) => p.id).toSet();
       _selected.retainWhere(live.contains);
@@ -269,10 +292,10 @@ class _StockTabState extends State<_StockTab> {
     final draft = ProductDraft();
     if (partNo != null) draft[ProductField.partNo] = partNo;
     // The Drift build has nobody to read a photo and nowhere to keep it.
-    _busy = true; // a double tap opens one camera
+    _working = true; // a double tap opens one camera
     final photos =
         await context.read<ProductsRepository>().getImageUrls() != null;
-    _busy = false;
+    _working = false;
     if (!mounted) return;
     final touch =
         defaultTargetPlatform == TargetPlatform.iOS ||
@@ -331,6 +354,15 @@ class _StockTabState extends State<_StockTab> {
   Future<void> _openEdit(ProductRow p) async {
     if (context.isDegraded) {
       _showDegradedWarning();
+      return;
+    }
+    if (!_current) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          // The sell screen's words. agent ร่าง — owner approval
+          content: Text('กำลังตรวจราคากับระบบ รอสักครู่แล้วลองอีกครั้ง'),
+        ),
+      );
       return;
     }
     // A delete flow is running (a row tap reaches here; its buttons are off).
@@ -425,7 +457,7 @@ class _StockTabState extends State<_StockTab> {
       return false;
     }
     if (_busy) return false;
-    setState(() => _busy = true);
+    setState(() => _working = true);
     try {
       final repo = context.read<ProductsRepository>();
       final ok = await showConfirm(
@@ -450,7 +482,7 @@ class _StockTabState extends State<_StockTab> {
       }
       return true;
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _working = false);
     }
   }
 
@@ -479,13 +511,13 @@ class _StockTabState extends State<_StockTab> {
       return;
     }
     if (_busy || _selected.isEmpty) return;
-    setState(() => _busy = true);
+    setState(() => _working = true);
     try {
       await _bulkDeleteFlow();
     } finally {
       if (mounted) {
         setState(() {
-          _busy = false;
+          _working = false;
           _deleting = false;
         });
       }
@@ -625,7 +657,22 @@ class _StockTabState extends State<_StockTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const LoadingView();
+    if (!_current && _products.isEmpty) return const LoadingView();
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _page(),
+        // Why the buttons are grey. Over the page: nothing moves when it goes.
+        if (!_current)
+          const Align(
+            alignment: Alignment.topCenter,
+            child: LinearProgressIndicator(minHeight: 3),
+          ),
+      ],
+    );
+  }
+
+  Widget _page() {
     return SyncStatusBuilder(
       builder: (context, status, isDegraded) {
         final theme = Theme.of(context);
@@ -661,11 +708,11 @@ class _StockTabState extends State<_StockTab> {
                           ),
                         ),
                       _filters(filtered),
+                      if (_showCatMgr) _catManagerPanel(theme, isDegraded),
                     ],
                   ),
                 ),
               ),
-              if (_showCatMgr) _catManagerPanel(theme, isDegraded),
               Expanded(
                 child: filtered.isEmpty
                     ? _nothingFound(isDegraded)
@@ -812,12 +859,13 @@ class _StockTabState extends State<_StockTab> {
   }
 
   Widget _nothingFound(bool isDegraded) {
+    if (!_current) return const LoadingView();
     // No เพิ่มสินค้ารหัสนี้ either: the part may well be there.
     if (!context.read<ProductsRepository>().upToDate) {
       return NotLoaded.products(
         none: _products.isEmpty,
         onRetry: () {
-          setState(() => _loading = true);
+          setState(() => _current = false);
           _load();
         },
       );
@@ -1268,7 +1316,7 @@ class _StockTabState extends State<_StockTab> {
       _menuItem(
         context,
         'พิมพ์ป้าย',
-        () => _printLabels([for (final p in filtered) p.id]),
+        _busy ? null : () => _printLabels([for (final p in filtered) p.id]),
         icon: Icons.print_outlined,
         hue: AppColors.goods,
       ),
@@ -1311,7 +1359,7 @@ class _StockTabState extends State<_StockTab> {
       _menuItem(
         context,
         'จัดการประเภท',
-        () => setState(() => _showCatMgr = true),
+        _openCatManager,
         icon: Icons.category_outlined,
         hue: AppColors.setup,
       ),
@@ -1327,8 +1375,18 @@ class _StockTabState extends State<_StockTab> {
     ],
   );
 
+  void _openCatManager() {
+    setState(() => _showCatMgr = true);
+    // On a small screen it opens below what is in sight.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final panel = _catMgrKey.currentContext;
+      if (panel != null) Scrollable.ensureVisible(panel);
+    });
+  }
+
   Widget _catManagerPanel(ThemeData theme, bool isDegraded) {
     return Padding(
+      key: _catMgrKey,
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
       child: Material(
         color: theme.colorScheme.surface,

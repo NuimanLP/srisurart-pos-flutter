@@ -669,31 +669,38 @@ class ApiProductsRepository extends ProductsRepository {
     _pendingImages.close(attempt);
   }
 
+  /// Goes up with each category this till added or deleted on the server.
+  int _categoryWrites = 0;
+
   @override
   Future<List<String>> getCategories() async {
     final gen = db.cacheGeneration;
+    final writes = _categoryWrites;
     try {
-      final res = await apiClient.get('/api/v1/categories');
-      if (res is List) {
-        final categoryNames = <String>[];
-        // A reply from before a tenant switch is the old shop's list.
-        final current = await db.writeCacheIfCurrent(gen, () async {
-          for (var i = 0; i < res.length; i++) {
-            final item = res[i];
-            final name =
-                item is Map ? item['name'] as String? : item.toString();
-            if (name != null && name.isNotEmpty) {
-              categoryNames.add(name);
-              await db.into(db.categories).insert(
-                    CategoriesCompanion.insert(name: name, position: i),
-                    onConflict: DoUpdate(
-                        (old) => CategoriesCompanion(position: Value(i))),
-                  );
-            }
+      // The whole list, in its order; one unreadable name: none of it is used.
+      final res = await apiClient.get('/api/v1/categories') as List;
+      final names = [
+        for (final item in res) (item is Map ? item['name'] : item) as String,
+      ];
+      // A reply from before a tenant switch is the old shop's list, and one asked
+      // for before a write of this till may not know of it.
+      var current = false;
+      if (names.isNotEmpty) {
+        await db.writeCacheIfCurrent(gen, () async {
+          if (writes != _categoryWrites) return;
+          for (final (i, name) in names.indexed) {
+            await db.into(db.categories).insert(
+                  CategoriesCompanion.insert(name: name, position: i),
+                  onConflict: DoUpdate(
+                      (old) => CategoriesCompanion(position: Value(i))),
+                );
           }
+          // Deleted on another till.
+          await (db.delete(db.categories)..where((t) => t.name.isNotIn(names))).go();
+          current = true;
         });
-        if (current && categoryNames.isNotEmpty) return categoryNames;
       }
+      if (current) return names;
     } catch (_) {}
 
     return super.getCategories();
@@ -705,6 +712,7 @@ class ApiProductsRepository extends ProductsRepository {
     if (trimmed.isEmpty) return;
 
     await rethrowCounterError(() => apiClient.post('/api/v1/categories', body: {'name': trimmed}, headers: idempotencyKey()));
+    _categoryWrites++;
     final count = await (db.select(db.categories)).get().then((l) => l.length);
     await db.into(db.categories).insert(
           CategoriesCompanion.insert(name: trimmed, position: count),
@@ -715,6 +723,7 @@ class ApiProductsRepository extends ProductsRepository {
   @override
   Future<void> deleteCategory(String name) async {
     await rethrowCounterError(() => apiClient.delete('/api/v1/categories/$name', headers: idempotencyKey()));
+    _categoryWrites++;
     await (db.delete(db.categories)..where((t) => t.name.equals(name))).go();
   }
 }

@@ -556,6 +556,28 @@ describe('POST /sales (e2e)', () => {
     expect(near.body.data.pointsGranted).toBe(16);
   });
 
+  it('a discount comes off the total and the points, and the three figures are checked with it', async () => {
+    const discounted = (money: Record<string, string>) =>
+      post(bill([{ productId: testId('p1'), name: 'Oil Filter', qty: 2, price: '85.00' }], money));
+
+    for (const money of [
+      // The discount is on the bill and was not taken off.
+      { subtotal: '170.00', discount: '20.00', total: '170.00' },
+      // The total is right, the sum above it is not.
+      { subtotal: '190.00', discount: '20.00', total: '150.00' },
+    ]) {
+      const off = await discounted(money);
+      expect([off.status, off.body.error.code]).toEqual([409, 'TOTAL_MISMATCH']);
+    }
+    expect(await stockOf(testId('p1'))).toBe(48);
+
+    const sold = await discounted({ subtotal: '170.00', discount: '20.00', total: '150.00' });
+    expect(sold.status).toBe(201);
+    expect(sold.body.data).toMatchObject({ total: '150.00', pointsGranted: 15 });
+    // One satang out in the sum: taken, like one in the total.
+    expect((await discounted({ subtotal: '170.01', discount: '20.00', total: '150.00' })).status).toBe(201);
+  });
+
   it('never compares a line price against the catalogue price', async () => {
     // Sold at 60 when the catalogue says 85: haggling is an ordinary day here.
     const res = await post(
@@ -684,6 +706,34 @@ describe('POST /sales (e2e)', () => {
     const replay = await post(body, { key: `k-fresh-${Date.now()}` });
     expect(replay.status).toBe(201);
     expect(replay.body.data.receiptNo).toBe(first.body.data.receiptNo);
+    expect(await saleCount()).toBe(1);
+    expect(await stockOf(testId('p1'))).toBe(46);
+  });
+
+  it('one bill sent twice at the same moment under two keys: one sale, and the other is told its id is taken', async () => {
+    const body = bill([{ productId: testId('p1'), name: 'Oil Filter', qty: 2, price: '85.00' }]);
+    // Both are past the look for an existing bill before either can write: they wait for the part.
+    const holder = admin.createQueryRunner();
+    await holder.connect();
+    try {
+      await holder.startTransaction();
+      await holder.query(`SELECT id FROM products WHERE tenant_id = $1::uuid AND id = $2 FOR UPDATE`, [TENANT, testId('p1')]);
+      const both = Promise.all([post(body).then((r) => r), post(body).then((r) => r)]);
+      await vi.waitFor(async () => {
+        const [{ n }] = await admin.query(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE usename = 'pos_app' AND wait_event_type = 'Lock' AND query LIKE '%FROM products%FOR UPDATE%'`,
+        );
+        expect(n).toBe(2);
+      }, { timeout: 10_000, interval: 50 });
+      await holder.commitTransaction();
+
+      const [ok, taken] = (await both).sort((a, b) => a.status - b.status);
+      expect([ok.status, taken.status, taken.body.error?.code]).toEqual([201, 409, 'SALE_ID_REUSED']);
+    } finally {
+      if (holder.isTransactionActive) await holder.rollbackTransaction();
+      await holder.release();
+    }
     expect(await saleCount()).toBe(1);
     expect(await stockOf(testId('p1'))).toBe(46);
   });

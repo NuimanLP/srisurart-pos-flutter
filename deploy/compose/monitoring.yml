@@ -147,9 +147,9 @@ services:
       # replace the bundle).
       SSL_CERT_DIR: /pos-ca
       ALERT_DISCORD_WEBHOOK: ${ALERT_DISCORD_WEBHOOK:-http://127.0.0.1:9/alert-discord-webhook-not-set}
-      # The VM's own address, through Nginx + TLS like the app (the cert SAN holds it). Another
-      # host (Pi 5) sets GATUS_POS_URL to its own https://<ip>.
-      POS_URL: ${GATUS_POS_URL:-https://172.30.58.20}
+      # The host's own address, through Nginx + TLS like the app (the cert SAN holds it): .env sets
+      # GATUS_POS_URL to https://<ip>. Not set = a name that cannot exist, so the check is red.
+      POS_URL: ${GATUS_POS_URL:-https://gatus-pos-url-not-set.invalid}
     volumes:
       - ${MONITORING_CONFIG_DIR:-../deploy}/gatus:/config:ro
       # Only the PUBLIC CA cert (a copy of frontend/assets/certs/pos-ca.crt = mob04's CA, CI checks
