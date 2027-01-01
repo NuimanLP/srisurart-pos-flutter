@@ -5,7 +5,7 @@
 name: homeassistant
 services:
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:2026.10.4@sha256:23f4dfbb69ce76315dbc4de7915504f1c2dcecd7ca2648113a493a385972e133
+    image: ghcr.io/home-assistant/home-assistant:2026.12.4@sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea
     container_name: homeassistant
     restart: unless-stopped
     network_mode: host # LAN device discovery (mDNS/SSDP); serves :8123
@@ -23,7 +23,11 @@ services:
 
   # Matter controller for HA's Matter integration (HA Container has no add-ons). Add the integration in HA with
   # URL ws://localhost:5580/ws. Commission devices from the HA Companion app (phone on the shop LAN).
+  # OFF since 2027-01-01 (the profile keeps `up -d` from starting it): this image is end-of-life and ships a
+  # vulnerable orjson that will not be fixed. No Matter device was paired. Before pairing one, move to its
+  # successor, https://github.com/matter-js/matterjs-server, instead of turning this back on.
   matter-server:
+    profiles: [matter]
     image: ghcr.io/home-assistant-libs/python-matter-server:stable@sha256:170aa093ce91c76cde4cc390918307590f0f5558fcec93f913af3cb019e6562a # tracks 8.1.x
     container_name: matter-server
     restart: unless-stopped
