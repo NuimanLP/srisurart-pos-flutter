@@ -289,6 +289,13 @@ The owner asked for some colour on the product categories, then on the menus and
 - Then: backup local and Drive, `deploy.yml` `failed=0`, `.current_sha` = `main`, ready 200, three API instances healthy, no error in their logs, data unchanged (2 products, 0 sales).
 - Not checked: the iPad.
 
+### 2027-01-01 13:25 Updates of the Pi, and four alerts
+
+- Pi, all 9 waiting packages, after a backup (local and Drive): `libtirpc` (the one Ubuntu security update), Docker 29.9.2 to 29.10.2, containerd 2.4.3, Compose 5.6.1 to 5.8.1, Tailscale 1.104.6 to 1.106.6. Docker restarted every container once; nobody was using the app. No kernel, no reboot.
+- After: 0 packages waiting, every container up, ready 200, no error in the logs, data unchanged (2 products, 0 sales), release still `2739caf1`.
+- SSH to the Pi works only over Tailscale (the LAN address times out from the PC), so both updates ran as a systemd unit that does not stop when the connection drops.
+- Four Dependabot alerts (#76 to #79, one medium, three low), all in development tools: `minimatch` 11.0.25, `tar` 8.2.2. Not the newest versions, which were hours old. `pnpm audit` 0.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
