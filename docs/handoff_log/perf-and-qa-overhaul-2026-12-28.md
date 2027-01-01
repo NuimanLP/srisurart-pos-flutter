@@ -296,6 +296,12 @@ The owner asked for some colour on the product categories, then on the menus and
 - SSH to the Pi works only over Tailscale (the LAN address times out from the PC), so both updates ran as a systemd unit that does not stop when the connection drops.
 - Four Dependabot alerts (#76 to #79, one medium, three low), all in development tools: `minimatch` 11.0.25, `tar` 8.2.2. Not the newest versions, which were hours old. `pnpm audit` 0.
 
+### 2027-01-01 13:56 The fifth release is on the Pi
+
+- Release #955, merge commit `41d8644f`: #952, #953, #954. 38 checks passed, none failed, the deploy rehearsal on its first run. `bedd328` still an ancestor; the tree of `main` is the tested one.
+- Backup local and Drive, `deploy.yml` `failed=0`, `.current_sha` = `main`, ready 200, three API instances healthy, no error in their logs, data unchanged (2 products, 0 sales). No open Dependabot alert.
+- Not part of this release: at 13:32 another session on this PC moved Home Assistant from 2026.10.4 to 2026.12.4 and turned `matter-server` off on purpose (end of life; the reason is in `/opt/homeassistant/compose.yml`). Home Assistant answers 200. Left alone.
+
 ## On this PC
 
 - Test copy: containers `perfaudit-*`, ports 18443, 18444, 18001, 15432, 16379, 16380. Remove with `docker rm -f perfaudit-ng-old`, then `docker compose -p perfaudit -f dc.yml -f override.yml down -v` in the scratchpad's `perf-backend/stack/server`.
