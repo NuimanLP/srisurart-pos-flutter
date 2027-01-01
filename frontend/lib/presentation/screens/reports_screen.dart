@@ -334,7 +334,14 @@ class _ReportsView extends StatelessWidget {
         children: [
           for (final z in zones)
             _CategoryBar(
-              CategoryLabel(z.key, data.categories, maxLines: 1),
+              // The colour is a category's; อื่นๆ and an old zone are none.
+              data.categories.contains(z.key)
+                  ? CategoryLabel(z.key, data.categories, maxLines: 1)
+                  : Text(
+                      z.key,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
               z.value,
               of: zones.first.value,
             ),
