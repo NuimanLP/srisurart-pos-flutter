@@ -560,9 +560,9 @@ rm ~/secrets/jwt.key ~/secrets/jwt.pub
 
 | คีย์ | ค่าบน Pi | ทำไม |
 |---|---|---|
-| `CERT_SAN_IPS` | `<PI_IP>` เท่านั้น | `certgen.sh` ใส่ IP ใน SAN ของใบ server · ไม่ตั้ง = `172.30.58.20` (ของ `mob04`) → เบราว์เซอร์/แอปที่เรียก `<PI_IP>` จะ `IP address mismatch` · ค่าที่ไม่ใช่ IPv4 = certgen exit 1 · 🔴 **ห้ามใส่ `172.30.58.20`** (§4.1) |
+| `CERT_SAN_IPS` | `<PI_IP>` เท่านั้น | `certgen.sh` ใส่ IP ใน SAN ของใบ server · ไม่ตั้ง = มีแค่ `localhost`/`127.0.0.1` → เบราว์เซอร์/แอปที่เรียก `<PI_IP>` จะ `IP address mismatch` · ค่าที่ไม่ใช่ IPv4 = certgen exit 1 · 🔴 **ห้ามใส่ `172.30.58.20`** (§4.1) |
 | `CORS_ORIGINS` | `https://<PI_IP>` | origin ของ Pi เอง · ตั้งแต่ #367 ค่าที่ตั้งแต่ว่างทำให้ api ไม่ boot |
-| `GATUS_POS_URL` | `https://<PI_IP>` — **ตั้งเสมอ** | Gatus เช็ก `/health/ready` ผ่าน Nginx + TLS ของเครื่องตัวเอง · 🔴 ไม่ตั้ง = ค่า default `https://172.30.58.20` → Gatus ของ Pi **เฝ้า `mob04` เงียบ ๆ** (ไม่มี warning ใด ๆ) แทนตัวเอง |
+| `GATUS_POS_URL` | `https://<PI_IP>` — **ตั้งเสมอ** | Gatus เช็ก `/health/ready` ผ่าน Nginx + TLS ของเครื่องตัวเอง · ไม่ตั้ง = ชื่อที่ไม่มีจริง → check แดงตลอด (ตั้งแต่ 2027-01-01; ก่อนหน้านั้นเฝ้า `mob04` แทน) |
 | `GATUS_CA_DIR` | `/opt/pos/gatus-ca-local` | โฟลเดอร์ (0755, owner `deploy`) ที่มี `ca.crt` **public** ของ Pi (0644) — **สร้างก่อน deploy แรก** (§8 ข้อ 5b: ไม่มี = Docker สร้างโฟลเดอร์ว่างของ root ให้) แล้วใส่ `ca.crt` หลัง deploy แรก (§8 ข้อ 7b) — CA ของ Pi ≠ `mob04` · ไม่ตั้ง = Gatus ใช้ CA ของ `mob04` → check `pos-api-ready` แดงด้วย x509 · 🔴 ห้ามชี้ไปที่ volume `certs`/`certs-ca` |
 | `ALERT_DISCORD_WEBHOOK` | webhook **แยก**ของ Pi (สร้างใหม่) หรือไม่ใส่ | ห้ามใช้ webhook ของ `mob04` — แยกช่อง/ชื่อให้รู้ว่า alert มาจากเครื่องไหน และ rotate แยกกันได้ · ~~`HEALTHCHECKS_PING_URL`~~ ปลดแล้ว 2026-10-13 |
 | `PLATFORM_ADMINS` | `admin:<hex ใหม่ 24 ตัว>` (สร้างข้างบน) | ไม่มี = platform-ui ไม่มี admin ให้ login · 🔴 **ห้ามใช้รหัสเดียวกับ `mob04`** |
@@ -635,7 +635,7 @@ job `deploy-pi5` รอใน environment **`pi5`** จนกว่า `NuimanLP
 (ตัวเดียวกับ `mob04`: `ansible_connection=local`, rollback อัตโนมัติ, `ROLLBACK_FLOOR`, ไม่ถอยหลังตอน auto, SHA ซ้ำ = ข้าม) ·
 job ของ `mob04` (`deploy`, environment `demo`) ยังรันเหมือนเดิม — **สอง host อนุมัติแยกกัน** ในหน้า Review deployments ติ๊กเฉพาะเครื่องที่จะ deploy ·
 กดเองได้: Actions → `Deploy (demo)` → Run workflow → `target` = `demo` (ค่าเริ่ม) / `pi5` / `both` · `image_tag` เก่า = rollback (`manual`) ·
-🔴 **ทางอัตโนมัติปิดอยู่จนกว่าตั้ง repo variable `PI5_CD=true`** (ข้อ 7) — ยังไม่ตั้ง = merge เข้า `main` ไม่สร้าง job ของ Pi เลย · กด Run workflow `target=pi5` ได้เสมอ
+🔴 **ทางอัตโนมัติปิดอยู่จนกว่าตั้ง repo variable `PI5_CD=true`** (ข้อ 7) — ยังไม่ตั้ง = merge เข้า `main` ไม่สร้าง job ของ Pi เลย · ตั้งแต่ 2027-01-01 กด Run workflow ตอนยังไม่ตั้ง = แดงทันทีพร้อมเหตุผล (เดิมรอ runner ที่ไม่มีไปเรื่อย ๆ)
 
 ทำ **หลัง §8** (Pi มี `.current_sha` แล้ว — ไม่มี = deploy ที่ล้มจะไม่มีอะไรให้ rollback) · ทั้งหมด owner ทำเอง (`sudo` ของ `cloud` ถามรหัส):
 
@@ -695,6 +695,7 @@ ssh -t pi5 'sudo -u gha-runner sudo -n -u deploy /usr/local/bin/pos-deploy 2>&1 
 
 **6. ซ้อมจริง: rollout SHA เดิมทั้งชุด** — `.env` เปลี่ยน = playbook ไม่หยุดที่ duplicate-release check แต่ rolling restart SHA เดิม (api-1→3, web, nginx):
 
+0. ตั้ง `PI5_CD` = `true` ตามข้อ 7 ก่อน (ข้อ 4 ต้อง `online` แล้ว) — ยังไม่ deploy เอง ต้องกด Approve ที่ environment `pi5` ทุกครั้ง · ซ้อมไม่ผ่าน = ลบตัวแปร
 1. backup ก่อน (ข้อ 8): `ssh pi5-deploy '/opt/pos/scripts/backup-db.sh /opt/pos/backups && ls -lt /opt/pos/backups | head -3'`
 2. ในนาม `deploy` เติมบรรทัดว่างท้าย `.env` (ไม่แก้ค่าใด): `ssh pi5-deploy 'echo >> /opt/pos/.env && tail -c 3 /opt/pos/.env | od -c | head -1'` ✅ ลงท้าย `\n  \n`
 3. Actions → `Deploy (demo)` → Run workflow → `target=pi5`, `image_tag` ว่าง → Review deployments → ติ๊ก **`pi5` เท่านั้น** → Approve
@@ -708,7 +709,7 @@ ssh pi5-deploy 'cat /opt/pos/.current_sha; curl -sk -o /dev/null -w "health_read
 
 ✅ `.current_sha` = SHA เดิม · `health_ready=200` · api-1..3 / worker / nginx `Up … (healthy)` (หรือ `Up`) · log ค้างที่ `/home/deploy/pos-deploy/last-deploy.log`
 
-**7. เปิดทางอัตโนมัติ** — เฉพาะเมื่อข้อ 4 `online` และข้อ 6 ผ่าน: Settings → Secrets and variables → Actions → Variables → New repository variable
+**7. ตัวแปร `PI5_CD`** — ตั้งเมื่อข้อ 4 `online` คงไว้เมื่อข้อ 6 ผ่าน: Settings → Secrets and variables → Actions → Variables → New repository variable
 `PI5_CD` = `true` (ไม่ใช่ secret) · ปิด = ลบตัวแปรหรือตั้งค่าอื่น · เก็บกวาด `git -C "$MAIN" worktree remove ../pos-runner`
 
 **8. 🔴 ทุก release: backup ก่อนกด Approve `pi5`:**
@@ -837,7 +838,7 @@ ssh pi5-deploy "docker image inspect ghcr.io/nuimanlp/srisurart-pos-server:$TAG 
 openssl s_client -connect "$PI_IP:443" </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName
 ```
 
-✅ มี `IP Address:<PI_IP>` และ **ไม่มี** `172.30.58.20` · ❌ มีแค่ `172.30.58.20` → `CERT_SAN_IPS` ไม่ถึง `/opt/pos/.env` (กลับ §5 + provision ใหม่ แล้ว deploy ซ้ำ — `.env` เปลี่ยน = deploy SHA เดิมซ้ำเอง)
+✅ มี `IP Address:<PI_IP>` และ **ไม่มี** `172.30.58.20` · ❌ มีแค่ `localhost`/`127.0.0.1` → `CERT_SAN_IPS` ไม่ถึง `/opt/pos/.env` (กลับ §5 + provision ใหม่ แล้ว deploy ซ้ำ — `.env` เปลี่ยน = deploy SHA เดิมซ้ำเอง)
 
 เปิด `https://<PI_IP>` ในเบราว์เซอร์ → หน้า login ขึ้น (เตือนใบรับรอง = ปกติ ดู §9) · ตรวจต่อ (etcd, migration, รูปสินค้า) ตามคู่มือ VM §4 —
 🔴 คำสั่งในนั้นเป็น `ssh mob04-deploy ...` ทั้งหมด: **พิมพ์ใหม่เป็น `ssh pi5-deploy ...` ทีละบรรทัด** ห้ามวางทั้งก้อน

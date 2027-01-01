@@ -245,7 +245,7 @@
   `qemu-aarch64 -cpu cortex-a76` — + Trivy) pass; `server-ci-status` is red if `publish-image` was skipped on a `main` code push.
   Web: pushed for both platforms by one buildx build (no per-arch legs, no Trivy).
   Releases before `5c7f210` are amd64 only. `verify-ghcr-tags.sh <sha> [linux/amd64|linux/arm64]` (no platform = old check).
-  `CERT_SAN_IPS` (comma-separated IPv4; unset = `172.30.58.20`, byte-identical SAN on `mob04`). `deploy/scripts/host-setup.sh`
+  `CERT_SAN_IPS` (comma-separated IPv4; unset = `localhost`/`127.0.0.1` only since 2027-01-01, before that also `mob04`'s address). `deploy/scripts/host-setup.sh`
   runs before `provision.yml`: **never formats** (prints `sfdisk`/`mkfs.ext4` for the owner), refuses page size ≠ 4096
   (Raspberry Pi OS on a Pi 5 = 16K; use Ubuntu Server 26.04/24.04), mounts the data disk at `/srv/pos-data` and moves Docker
   `data-root` to `/srv/pos-data/docker` with a `RequiresMountsFor=/srv/pos-data` drop-in (plus `log-driver local`; Docker is restarted only when `daemon.json`/drop-in actually change, so a re-run is safe) — 🔴 never remove it (Docker would
@@ -261,9 +261,9 @@
   `NuimanLP`), concurrency group `deploy-pi5`. A GitHub-hosted `pi5-images` job first runs
   `verify-ghcr-tags.sh <sha> linux/arm64` and is red for a release with no arm64 image, before any Approve. Then the
   same `sudo -n -u deploy /usr/local/bin/pos-deploy auto|manual <sha>` as `mob04` had (rollback, `ROLLBACK_FLOOR`,
-  never-older on auto, duplicate-SHA skip). The **automatic** path needs repo variable **`PI5_CD=true`** (both Pi jobs' `if:`) — set it only
-  after the runner is online and the tutorial §7 rehearsal passed; unset = no Pi job waits on a missing runner. A
-  dispatch works without it. 2026-12-30: neither the runner nor the variable exists, releases go by hand. Environment `pi5` exists (2026-11-27: reviewer `NuimanLP`,
+  never-older on auto, duplicate-SHA skip). Both paths need repo variable **`PI5_CD=true`** (both Pi jobs' `if:`) — set it only
+  once the runner is online; unset = no Pi job waits on a missing runner, and a manual run is red at once and says why
+  (2027-01-01). 2026-12-30: neither the runner nor the variable exists, releases go by hand. Environment `pi5` exists (2026-11-27: reviewer `NuimanLP`,
   `main`-only branch policy) — 🔴 never delete/recreate it bare: GitHub auto-creates a missing environment with **no**
   protection rule, and the Pi would deploy unapproved.
   Approving through the API: pick the pending deployment by **`.environment.name`** (`pi5`), never by position.
