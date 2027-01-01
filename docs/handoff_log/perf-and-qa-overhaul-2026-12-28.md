@@ -314,7 +314,7 @@ In `develop`, **not on the Pi**. Two Opus engineers (client, server), the third 
 
 - WebKit does not block yet: 9 clean runs in a row in CI, the rule is 20. Count by the step "container logs": skipped = clean.
 - Changing a drawer entry after an error makes a second entry; a pull waits while a refused bill waits for the owner.
-- A mechanic's payment history and the open shift do not come to a new device. Both need new server work, not a small fix.
+- A mechanic's payment history and the open shift do not come to a new device. The first needs a new server endpoint, the second client work on the shift rules: features, not small fixes.
 - Not checked on an iPad: all of the above. The slow stock page is covered by widget tests only.
 
 ## On this PC
