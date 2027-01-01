@@ -22,6 +22,7 @@ import 'package:srisurart_pos/presentation/screens/products_screen.dart';
 import 'package:srisurart_pos/presentation/widgets/lazy_data_table.dart';
 import 'package:srisurart_pos/presentation/widgets/ui_zoom.dart';
 
+import 'support/real_fonts.dart';
 import 'support/stock_tasks.dart';
 
 void main() {
@@ -34,6 +35,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     double zoom = 1,
+    double textScale = 1,
   }) async {
     await tester.pumpWidget(
       MultiRepositoryProvider(
@@ -46,7 +48,11 @@ void main() {
           ],
           child: MaterialApp(
             home: const Scaffold(body: ProductsScreen()),
-            builder: (context, child) => UiZoom(zoom: zoom, child: child!),
+            builder: (context, child) => MediaQuery.withClampedTextScaling(
+              minScaleFactor: textScale,
+              maxScaleFactor: textScale,
+              child: UiZoom(zoom: zoom, child: child!),
+            ),
           ),
         ),
       ),
@@ -193,4 +199,48 @@ void main() {
       await db.close();
     });
   });
+
+  for (final (size, textScale) in [
+    (const Size(320, 568), 1.5),
+    (const Size(375, 667), 2.0),
+    (const Size(667, 375), 1.0),
+    (const Size(820, 1180), 1.5),
+  ]) {
+    testWidgets('จัดการประเภท with 30 categories fits $size at $textScale', (
+      tester,
+    ) async {
+      await loadRealFonts();
+      setSize(tester, size);
+      final db = AppDatabase(NativeDatabase.memory());
+      await tester.runAsync(() async {
+        final repo = ProductsRepository(db);
+        for (var i = 0; i < 25; i++) {
+          await repo.addCategory('ประเภทสินค้า $i');
+        }
+        await pumpScreen(tester, db, textScale: textScale);
+        await tapStockTask(tester, find.text('จัดการประเภท'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final close = find.byTooltip('ปิด');
+        expect(close.hitTestable(), findsOneWidget, reason: 'opened in sight');
+
+        final field = find.widgetWithText(TextField, 'ประเภทใหม่…');
+        await tester.ensureVisible(field);
+        await tester.pumpAndSettle();
+        await tester.enterText(field, 'ใหม่');
+        await tester.ensureVisible(find.text('+ เพิ่ม'));
+        await tester.tap(find.text('+ เพิ่ม'));
+        await tester.pumpAndSettle();
+        expect(await repo.getCategories(), contains('ใหม่'));
+
+        await tester.ensureVisible(close);
+        await tester.pumpAndSettle();
+        await tester.tap(close);
+        await tester.pumpAndSettle();
+        expect(field, findsNothing);
+        expect(tester.takeException(), isNull);
+        await db.close();
+      });
+    });
+  }
 }

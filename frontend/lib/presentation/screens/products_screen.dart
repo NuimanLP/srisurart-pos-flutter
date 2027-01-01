@@ -123,6 +123,7 @@ class _StockTabState extends State<_StockTab> {
   String? _filterCat; // null = all
   StockLevel? _level; // null = all
   bool _showCatMgr = false;
+  final _catMgrKey = GlobalKey();
   final _newCatCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
 
@@ -661,11 +662,11 @@ class _StockTabState extends State<_StockTab> {
                           ),
                         ),
                       _filters(filtered),
+                      if (_showCatMgr) _catManagerPanel(theme, isDegraded),
                     ],
                   ),
                 ),
               ),
-              if (_showCatMgr) _catManagerPanel(theme, isDegraded),
               Expanded(
                 child: filtered.isEmpty
                     ? _nothingFound(isDegraded)
@@ -1311,7 +1312,7 @@ class _StockTabState extends State<_StockTab> {
       _menuItem(
         context,
         'จัดการประเภท',
-        () => setState(() => _showCatMgr = true),
+        _openCatManager,
         icon: Icons.category_outlined,
         hue: AppColors.setup,
       ),
@@ -1327,8 +1328,18 @@ class _StockTabState extends State<_StockTab> {
     ],
   );
 
+  void _openCatManager() {
+    setState(() => _showCatMgr = true);
+    // On a small screen it opens below what is in sight.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final panel = _catMgrKey.currentContext;
+      if (panel != null) Scrollable.ensureVisible(panel);
+    });
+  }
+
   Widget _catManagerPanel(ThemeData theme, bool isDegraded) {
     return Padding(
+      key: _catMgrKey,
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
       child: Material(
         color: theme.colorScheme.surface,
